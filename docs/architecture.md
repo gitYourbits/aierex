@@ -1,0 +1,67 @@
+# Architecture Overview
+
+This document captures the initial modular architecture for Expertease. The
+system is designed as a **knowledge-executing platform** with a bounded,
+deterministic core and optional LLM synthesis.
+
+## Core components
+
+1. **Smart Knowledge Base (KB)**
+   - Precomputed semantic substrate, not storage.
+   - Multi-representation indices: vector, graph, category, temporal.
+   - KB memory for derived knowledge and contradictions.
+   - Ingestion pipeline for semantic distillation and precomputation.
+
+2. **Memory System**
+   - KB memory (system-level).
+   - User memory (preferences, expertise, trust).
+   - Session memory (active reasoning state).
+   - Feedback memory (explicit/implicit signals).
+
+3. **Query Understanding Engine**
+   - Deterministic-first parsing into a Structured Query Plan (SQP).
+   - Intent classification, decomposition, scope resolution.
+   - Cached plans with feedback-aware refinement.
+
+4. **Retrieval Engine**
+   - Plan-driven retrieval (graph -> vector -> memory).
+   - Evidence bundles and confidence signals.
+   - Contradiction and novelty checks.
+
+## Modules (initial)
+
+- `core/ingestion.py` distillation and ingestion interfaces.
+- `core/indices.py` vector/graph/category/temporal index interfaces.
+- `core/planning.py` plan cache and feedback refiners.
+- `core/store.py` knowledge atom store abstraction.
+- `core/policy.py` response policy thresholds.
+- `core/community_graph.py` trust graph and thread index interfaces.
+- `impl/simple.py` in-memory adapters and heuristic ingestion for local prototyping.
+- `api.py` minimal service layer (ingest/plan/retrieve/answer).
+- Persistence hooks are defined on indices and stores for future adapters.
+- `serialization.py` provides API-safe output structures.
+- `cli.py` demo CLI for ingestion and querying.
+- `storage.py` saves/loads indices and atom store snapshots.
+- Community graph persistence is supported via thread/trust snapshots.
+
+5. **Analysis Orchestrator**
+   - Evidence scoring, conflict detection, confidence estimation.
+   - Decide: answer, clarify, defer, or escalate to community.
+
+6. **Brain (Policy + Behavioral Layer)**
+   - Adapt tone, depth, and assertiveness.
+   - Detect subconscious intent.
+   - Human-in-the-loop routing and attribution.
+
+7. **Community & Validation**
+   - Threads tied to KB concepts.
+   - Reputation-weighted feedback.
+   - Trust graph updates and drift detection.
+
+## Pipeline (macro)
+
+Ingestion -> Smart KB
+User Query -> Query Understanding -> SQP
+-> Plan-Driven Retrieval -> Analysis Orchestrator
+-> Brain/Policy -> Response + Feedback
+-> Memory + KB refinement

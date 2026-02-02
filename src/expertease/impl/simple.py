@@ -1,0 +1,1144 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+import re
+import time
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+from expertease.core.analysis import AnalysisOrchestrator
+from expertease.core.brain import BrainPolicy
+from expertease.core.community import CommunityRouter
+from expertease.core.community_graph import ThreadIndex, TrustGraph
+from expertease.core.ingestion import (
+    CategoryAssigner,
+    IngestionPipeline,
+    RelationBuilder,
+    SemanticDistiller,
+)
+from expertease.core.indices import CategoryIndex, GraphIndex, TemporalIndex, VectorIndex
+from expertease.core.kb import KnowledgeBase
+from expertease.core.memory import MemoryStore
+from expertease.core.models import (
+    ActionType,
+    Depth,
+    DistilledDocument,
+    Evidence,
+    EvidenceBundle,
+    Intent,
+    KnowledgeAtom,
+    KnowledgeEdge,
+    PlanFeedback,
+    Query,
+    Response,
+    RetrievalResult,
+    StructuredQueryPlan,
+)
+from expertease.core.policy import ResponsePolicy, SimpleResponsePolicy
+from expertease.core.planning import FeedbackRefiner, PlanCache
+from expertease.core.query import QueryUnderstandingEngine
+from expertease.core.retrieval import RetrievalEngine
+from expertease.core.store import KnowledgeAtomStore
+from expertease.pipeline import DefaultPipeline
+
+
+@dataclass
+class SimpleKnowledgeBase(KnowledgeBase):
+    documents: List[str] = field(default_factory=list)
+
+    def ingest(self, documents: Iterable[str], *, source: Optional[str] = None) -> None:
+        for doc in documents:
+            self.documents.append(doc)
+
+    def search(self, query: Query, *, limit: int = 8) -> List[Evidence]:
+        matches = []
+        for idx, doc in enumerate(self.documents):
+            if query.text.lower() in doc.lower():
+                matches.append(
+                    Evidence(
+                        evidence_id=f"doc-{idx}",
+                        content=doc,
+                        source="simple-kb",
+                        score=0.5,
+                        metadata={"match": "substring"},
+                    )
+                )
+        return matches[:limit]
+
+    def update_kb_memory(self, signals: dict) -> None:
+        _ = signals
+
+
+@dataclass
+class SimpleDistiller(SemanticDistiller):
+    _counter: int = 0
+
+    def distill(self, document: str, *, source: Optional[str] = None) -> DistilledDocument:
+        atoms: List[KnowledgeAtom] = []
+        for sentence in (s.strip() for s in document.split(".") if s.strip()):
+            self._counter += 1
+            atoms.append(
+                KnowledgeAtom(
+                    atom_id=f"atom-{self._counter}",
+                    text=sentence,
+                    kind="concept",
+                    source=source,
+                    metadata={"distiller": "simple"},
+                )
+            )
+        return DistilledDocument(source=source, atoms=atoms, metadata={"raw_length": len(document)})
+
+
+@dataclass
+class SimpleIngestionPipeline(IngestionPipeline):
+    distiller: SemanticDistiller = field(default_factory=SimpleDistiller)
+
+    def ingest(self, documents: Iterable[str], *, source: Optional[str] = None) -> List[DistilledDocument]:
+        return [self.distiller.distill(doc, source=source) for doc in documents]
+
+
+@dataclass
+class HeuristicDistiller(SemanticDistiller):
+    _counter: int = 0
+
+    def distill(self, document: str, *, source: Optional[str] = None) -> DistilledDocument:
+        atoms: List[KnowledgeAtom] = []
+        sentences = [s.strip() for s in document.split(".") if s.strip()]
+        for sentence in sentences:
+            self._counter += 1
+            lowered = sentence.lower()
+            if "must" in lowered or "should" in lowered:
+                kind = "constraint"
+            elif "how to" in lowered or "step" in lowered or "procedure" in lowered:
+                kind = "procedure"
+            elif "is" in lowered or "are" in lowered:
+                kind = "definition"
+            else:
+                kind = "claim"
+            metadata = {"distiller": "heuristic"}
+            evidence = self._extract_evidence(sentence)
+            if evidence:
+                metadata["evidence"] = evidence
+            author = self._extract_author(sentence)
+            if author:
+                metadata["author"] = author
+            timestamp = self._extract_timestamp(sentence)
+            if timestamp:
+                metadata["timestamp"] = timestamp
+            atoms.append(
+                KnowledgeAtom(
+                    atom_id=f"atom-{self._counter}",
+                    text=sentence,
+                    kind=kind,
+                    source=source,
+                    metadata=metadata,
+                )
+            )
+        return DistilledDocument(source=source, atoms=atoms, metadata={"raw_length": len(document)})
+
+    @staticmethod
+    def _extract_author(sentence: str) -> Optional[str]:
+        match = re.search(r"\[author:\s*([^\]]+)\]", sentence, flags=re.IGNORECASE)
+        if match:
+            return match.group(1).strip()
+        return None
+
+    @staticmethod
+    def _extract_timestamp(sentence: str) -> Optional[str]:
+        match = re.search(r"\b(19|20)\d{2}\b", sentence)
+        if match:
+            return match.group(0)
+        return None
+
+    @staticmethod
+    def _extract_evidence(sentence: str) -> Optional[str]:
+        lowered = sentence.lower()
+        triggers = ("because", "evidence", "data shows", "study", "experiment")
+        if any(trigger in lowered for trigger in triggers):
+            return sentence
+        return None
+
+
+@dataclass
+class HeuristicRelationBuilder(RelationBuilder):
+    def build(self, atoms: Sequence[KnowledgeAtom]) -> List[KnowledgeEdge]:
+        edges: List[KnowledgeEdge] = []
+        for idx, atom in enumerate(atoms):
+            if idx + 1 < len(atoms):
+                edges.append(
+                    KnowledgeEdge(
+                        source_id=atom.atom_id,
+                        target_id=atoms[idx + 1].atom_id,
+                        relation="follows",
+                        metadata={"builder": "heuristic"},
+                    )
+                )
+            for jdx in range(idx + 1, min(idx + 4, len(atoms))):
+                edges.append(
+                    KnowledgeEdge(
+                        source_id=atom.atom_id,
+                        target_id=atoms[jdx].atom_id,
+                        relation="related",
+                        metadata={"builder": "heuristic"},
+                    )
+                )
+            contradiction = self._find_contradiction(atom, atoms[idx + 1 :])
+            if contradiction:
+                edges.append(
+                    KnowledgeEdge(
+                        source_id=atom.atom_id,
+                        target_id=contradiction.atom_id,
+                        relation="contradicts",
+                        metadata={"builder": "heuristic"},
+                    )
+                )
+            supersession = self._find_supersession(atom, atoms[idx + 1 :])
+            if supersession:
+                edges.append(
+                    KnowledgeEdge(
+                        source_id=atom.atom_id,
+                        target_id=supersession.atom_id,
+                        relation="supersedes",
+                        metadata={"builder": "heuristic"},
+                    )
+                )
+            conflict = self._find_constraint_conflict(atom, atoms[idx + 1 :])
+            if conflict:
+                edges.append(
+                    KnowledgeEdge(
+                        source_id=atom.atom_id,
+                        target_id=conflict.atom_id,
+                        relation="conflicts",
+                        metadata={"builder": "heuristic"},
+                    )
+                )
+        return edges
+
+    @staticmethod
+    def _find_contradiction(atom: KnowledgeAtom, candidates: Sequence[KnowledgeAtom]) -> Optional[KnowledgeAtom]:
+        tokens = set(re.findall(r"[a-zA-Z]{4,}", atom.text.lower()))
+        for candidate in candidates:
+            if "not" in candidate.text.lower() or "no " in candidate.text.lower():
+                overlap = tokens.intersection(re.findall(r"[a-zA-Z]{4,}", candidate.text.lower()))
+                if len(overlap) >= 2:
+                    return candidate
+            if atom.kind == "constraint" and candidate.kind == "procedure":
+                if "not" in candidate.text.lower():
+                    return candidate
+        return None
+
+    @staticmethod
+    def _find_supersession(atom: KnowledgeAtom, candidates: Sequence[KnowledgeAtom]) -> Optional[KnowledgeAtom]:
+        atom_year = HeuristicRelationBuilder._year_from(atom)
+        if not atom_year:
+            return None
+        tokens = set(re.findall(r"[a-zA-Z]{4,}", atom.text.lower()))
+        for candidate in candidates:
+            candidate_year = HeuristicRelationBuilder._year_from(candidate)
+            if candidate_year and candidate_year > atom_year:
+                overlap = tokens.intersection(re.findall(r"[a-zA-Z]{4,}", candidate.text.lower()))
+                if len(overlap) >= 3:
+                    return candidate
+        return None
+
+    @staticmethod
+    def _find_constraint_conflict(atom: KnowledgeAtom, candidates: Sequence[KnowledgeAtom]) -> Optional[KnowledgeAtom]:
+        if atom.kind not in {"constraint", "claim"}:
+            return None
+        tokens = set(re.findall(r"[a-zA-Z]{4,}", atom.text.lower()))
+        for candidate in candidates:
+            if {atom.kind, candidate.kind} == {"constraint", "claim"}:
+                overlap = tokens.intersection(re.findall(r"[a-zA-Z]{4,}", candidate.text.lower()))
+                if len(overlap) >= 3 and HeuristicRelationBuilder._modality_conflict(
+                    atom.text, candidate.text
+                ):
+                    return candidate
+        return None
+
+    @staticmethod
+    def _year_from(atom: KnowledgeAtom) -> Optional[int]:
+        timestamp = atom.metadata.get("timestamp")
+        if isinstance(timestamp, str) and timestamp.isdigit():
+            return int(timestamp)
+        return None
+
+    @staticmethod
+    def _modality_conflict(text_a: str, text_b: str) -> bool:
+        modalities = {
+            "must": {"must", "must not", "cannot"},
+            "should": {"should", "should not"},
+            "may": {"may", "may not"},
+            "can": {"can", "cannot"},
+        }
+        normalized_a = text_a.lower()
+        normalized_b = text_b.lower()
+        for group in modalities.values():
+            if any(token in normalized_a for token in group) and any(
+                token in normalized_b for token in group
+            ):
+                if ("not" in normalized_a) != ("not" in normalized_b):
+                    return True
+        return False
+
+
+@dataclass
+class HeuristicCategoryAssigner(CategoryAssigner):
+    def assign(self, atoms: Sequence[KnowledgeAtom]) -> List[Sequence[str]]:
+        assignments: List[Sequence[str]] = []
+        for atom in atoms:
+            categories = {atom.kind}
+            if "definition" in atom.kind:
+                categories.add("reference")
+            if atom.kind in {"procedure", "constraint"}:
+                categories.add("actionable")
+            assignments.append(sorted(categories))
+        return assignments
+
+
+@dataclass
+class AdvancedIngestionPipeline(IngestionPipeline):
+    distiller: SemanticDistiller = field(default_factory=HeuristicDistiller)
+    relation_builder: RelationBuilder = field(default_factory=HeuristicRelationBuilder)
+    category_assigner: CategoryAssigner = field(default_factory=HeuristicCategoryAssigner)
+
+    def ingest(self, documents: Iterable[str], *, source: Optional[str] = None) -> List[DistilledDocument]:
+        distilled_docs = []
+        for doc in documents:
+            distilled = self.distiller.distill(doc, source=source)
+            edges = self.relation_builder.build(distilled.atoms)
+            categories = self.category_assigner.assign(distilled.atoms)
+            category_map = {
+                atom.atom_id: categories[idx] for idx, atom in enumerate(distilled.atoms)
+            }
+            derived_atoms, derived_edges, derived_categories = self._derive_provenance(distilled.atoms)
+            if derived_atoms:
+                distilled.atoms.extend(derived_atoms)
+                edges.extend(derived_edges)
+                category_map.update(derived_categories)
+            distilled.metadata["edges"] = edges
+            distilled.metadata["category_map"] = category_map
+            distilled_docs.append(distilled)
+        return distilled_docs
+
+    @staticmethod
+    def _derive_provenance(
+        atoms: Sequence[KnowledgeAtom],
+    ) -> Tuple[List[KnowledgeAtom], List[KnowledgeEdge], Dict[str, Sequence[str]]]:
+        derived_atoms: List[KnowledgeAtom] = []
+        derived_edges: List[KnowledgeEdge] = []
+        derived_categories: Dict[str, Sequence[str]] = {}
+        counter = 0
+        for atom in atoms:
+            author = atom.metadata.get("author")
+            if author:
+                counter += 1
+                author_atom = KnowledgeAtom(
+                    atom_id=f"author-{counter}",
+                    text=author,
+                    kind="author",
+                    source=atom.source,
+                    metadata={"derived": True},
+                )
+                derived_atoms.append(author_atom)
+                derived_categories[author_atom.atom_id] = ["author", "reference"]
+                derived_edges.append(
+                    KnowledgeEdge(
+                        source_id=atom.atom_id,
+                        target_id=author_atom.atom_id,
+                        relation="authored_by",
+                        metadata={"derived": True},
+                    )
+                )
+            evidence = atom.metadata.get("evidence")
+            if evidence:
+                counter += 1
+                evidence_atom = KnowledgeAtom(
+                    atom_id=f"evidence-{counter}",
+                    text=evidence,
+                    kind="evidence",
+                    source=atom.source,
+                    metadata={"derived": True},
+                )
+                derived_atoms.append(evidence_atom)
+                derived_categories[evidence_atom.atom_id] = ["evidence", "reference"]
+                derived_edges.append(
+                    KnowledgeEdge(
+                        source_id=atom.atom_id,
+                        target_id=evidence_atom.atom_id,
+                        relation="supported_by",
+                        metadata={"derived": True},
+                    )
+                )
+        return derived_atoms, derived_edges, derived_categories
+
+
+@dataclass
+class InMemoryVectorIndex(VectorIndex):
+    _atoms: List[KnowledgeAtom] = field(default_factory=list)
+
+    def add(self, atoms: Iterable[KnowledgeAtom]) -> None:
+        self._atoms.extend(atoms)
+
+    def search(self, query: Query, *, limit: int = 8) -> List[Evidence]:
+        matches = []
+        for atom in self._atoms:
+            if query.text.lower() in atom.text.lower():
+                matches.append(
+                    Evidence(
+                        evidence_id=atom.atom_id,
+                        content=atom.text,
+                        source=atom.source or "in-memory",
+                        score=0.5,
+                        metadata={"match": "substring"},
+                    )
+                )
+        return matches[:limit]
+
+    def save(self, path: str) -> None:
+        payload = [self._serialize_atom(atom) for atom in self._atoms]
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, ensure_ascii=False, indent=2))
+
+    def load(self, path: str) -> None:
+        with open(path, "r", encoding="utf-8") as handle:
+            payload = json.loads(handle.read())
+        self._atoms = [self._deserialize_atom(item) for item in payload]
+
+    @staticmethod
+    def _serialize_atom(atom: KnowledgeAtom) -> Dict[str, object]:
+        return {
+            "atom_id": atom.atom_id,
+            "text": atom.text,
+            "kind": atom.kind,
+            "source": atom.source,
+            "embedding": atom.embedding,
+            "metadata": atom.metadata,
+        }
+
+    @staticmethod
+    def _deserialize_atom(payload: Dict[str, object]) -> KnowledgeAtom:
+        return KnowledgeAtom(
+            atom_id=str(payload.get("atom_id")),
+            text=str(payload.get("text", "")),
+            kind=str(payload.get("kind", "")),
+            source=payload.get("source"),
+            embedding=payload.get("embedding"),
+            metadata=payload.get("metadata", {}),
+        )
+
+
+@dataclass
+class InMemoryGraphIndex(GraphIndex):
+    _edges: Dict[str, List[KnowledgeEdge]] = field(default_factory=dict)
+
+    def add_edges(self, edges: Iterable[KnowledgeEdge]) -> None:
+        for edge in edges:
+            self._edges.setdefault(edge.source_id, []).append(edge)
+
+    def neighbors(self, atom_ids: Sequence[str], *, hops: int = 1) -> List[str]:
+        results = set(atom_ids)
+        frontier = set(atom_ids)
+        for _ in range(max(1, hops)):
+            next_frontier = set()
+            for atom_id in frontier:
+                for edge in self._edges.get(atom_id, []):
+                    next_frontier.add(edge.target_id)
+            results.update(next_frontier)
+            frontier = next_frontier
+        return list(results)
+
+    def edges_for(
+        self, atom_ids: Sequence[str], *, relation: Optional[str] = None
+    ) -> List[KnowledgeEdge]:
+        edges: List[KnowledgeEdge] = []
+        for atom_id in atom_ids:
+            for edge in self._edges.get(atom_id, []):
+                if relation is None or edge.relation == relation:
+                    edges.append(edge)
+        return edges
+
+    def save(self, path: str) -> None:
+        payload = {
+            key: [self._serialize_edge(edge) for edge in edges]
+            for key, edges in self._edges.items()
+        }
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, ensure_ascii=False, indent=2))
+
+    def load(self, path: str) -> None:
+        with open(path, "r", encoding="utf-8") as handle:
+            payload = json.loads(handle.read())
+        self._edges = {
+            key: [self._deserialize_edge(item) for item in items]
+            for key, items in payload.items()
+        }
+
+    @staticmethod
+    def _serialize_edge(edge: KnowledgeEdge) -> Dict[str, object]:
+        return {
+            "source_id": edge.source_id,
+            "target_id": edge.target_id,
+            "relation": edge.relation,
+            "metadata": edge.metadata,
+        }
+
+    @staticmethod
+    def _deserialize_edge(payload: Dict[str, object]) -> KnowledgeEdge:
+        return KnowledgeEdge(
+            source_id=str(payload.get("source_id")),
+            target_id=str(payload.get("target_id")),
+            relation=str(payload.get("relation")),
+            metadata=payload.get("metadata", {}),
+        )
+
+
+@dataclass
+class InMemoryCategoryIndex(CategoryIndex):
+    _categories: Dict[str, List[str]] = field(default_factory=dict)
+
+    def add(self, atom_id: str, categories: Iterable[str]) -> None:
+        for category in categories:
+            self._categories.setdefault(category, []).append(atom_id)
+
+    def filter(self, categories: Iterable[str]) -> List[str]:
+        results: List[str] = []
+        for category in categories:
+            results.extend(self._categories.get(category, []))
+        return results
+
+    def save(self, path: str) -> None:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(self._categories, ensure_ascii=False, indent=2))
+
+    def load(self, path: str) -> None:
+        with open(path, "r", encoding="utf-8") as handle:
+            self._categories = json.loads(handle.read())
+
+
+@dataclass
+class InMemoryTemporalIndex(TemporalIndex):
+    _timestamps: Dict[str, float] = field(default_factory=dict)
+
+    def add(self, atom_id: str, timestamp: float) -> None:
+        self._timestamps[atom_id] = timestamp
+
+    def filter_range(self, start: Optional[float], end: Optional[float]) -> List[str]:
+        results = []
+        for atom_id, ts in self._timestamps.items():
+            if start is not None and ts < start:
+                continue
+            if end is not None and ts > end:
+                continue
+            results.append(atom_id)
+        return results
+
+    def save(self, path: str) -> None:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(self._timestamps, ensure_ascii=False, indent=2))
+
+    def load(self, path: str) -> None:
+        with open(path, "r", encoding="utf-8") as handle:
+            self._timestamps = json.loads(handle.read())
+
+
+@dataclass
+class InMemoryAtomStore(KnowledgeAtomStore):
+    _atoms: Dict[str, KnowledgeAtom] = field(default_factory=dict)
+
+    def put(self, atoms: Iterable[KnowledgeAtom]) -> None:
+        for atom in atoms:
+            self._atoms[atom.atom_id] = atom
+
+    def get(self, atom_id: str) -> Optional[KnowledgeAtom]:
+        return self._atoms.get(atom_id)
+
+    def list_ids(self) -> List[str]:
+        return list(self._atoms.keys())
+
+    def get_many(self, atom_ids: Iterable[str]) -> List[KnowledgeAtom]:
+        return [self._atoms[atom_id] for atom_id in atom_ids if atom_id in self._atoms]
+
+    def save(self, path: str) -> None:
+        with open(path, "w", encoding="utf-8") as handle:
+            payload = [self._serialize(atom) for atom in self._atoms.values()]
+            handle.write(json.dumps(payload, ensure_ascii=False, indent=2))
+
+    def load(self, path: str) -> None:
+        with open(path, "r", encoding="utf-8") as handle:
+            payload = json.loads(handle.read())
+        self._atoms = {item["atom_id"]: self._deserialize(item) for item in payload}
+
+    @staticmethod
+    def _serialize(atom: KnowledgeAtom) -> Dict[str, object]:
+        return {
+            "atom_id": atom.atom_id,
+            "text": atom.text,
+            "kind": atom.kind,
+            "source": atom.source,
+            "embedding": atom.embedding,
+            "metadata": atom.metadata,
+        }
+
+    @staticmethod
+    def _deserialize(payload: Dict[str, object]) -> KnowledgeAtom:
+        return KnowledgeAtom(
+            atom_id=str(payload.get("atom_id")),
+            text=str(payload.get("text", "")),
+            kind=str(payload.get("kind", "")),
+            source=payload.get("source"),
+            embedding=payload.get("embedding"),
+            metadata=payload.get("metadata", {}),
+        )
+
+
+@dataclass
+class IndexedKnowledgeBase(KnowledgeBase):
+    ingestion: IngestionPipeline = field(default_factory=AdvancedIngestionPipeline)
+    vector_index: VectorIndex = field(default_factory=InMemoryVectorIndex)
+    graph_index: GraphIndex = field(default_factory=InMemoryGraphIndex)
+    category_index: CategoryIndex = field(default_factory=InMemoryCategoryIndex)
+    temporal_index: TemporalIndex = field(default_factory=InMemoryTemporalIndex)
+    atom_store: KnowledgeAtomStore = field(default_factory=InMemoryAtomStore)
+    trust_scores: Dict[str, float] = field(default_factory=dict)
+
+    def ingest(self, documents: Iterable[str], *, source: Optional[str] = None) -> None:
+        distilled = self.ingestion.ingest(documents, source=source)
+        for doc in distilled:
+            edges = doc.metadata.get("edges", [])
+            if edges:
+                self.graph_index.add_edges(edges)
+            category_map = doc.metadata.get("category_map", {})
+            for atom in doc.atoms:
+                self.atom_store.put([atom])
+                self.vector_index.add([atom])
+                categories = category_map.get(atom.atom_id, [atom.kind])
+                self.category_index.add(atom.atom_id, categories)
+                timestamp = atom.metadata.get("timestamp")
+                if timestamp and isinstance(timestamp, str) and timestamp.isdigit():
+                    self.temporal_index.add(atom.atom_id, float(timestamp))
+                else:
+                    self.temporal_index.add(atom.atom_id, time.time())
+
+    def search(self, query: Query, *, limit: int = 8) -> List[Evidence]:
+        return self.vector_index.search(query, limit=limit)
+
+    def update_kb_memory(self, signals: dict) -> None:
+        atom_id = signals.get("atom_id")
+        delta = signals.get("delta")
+        if atom_id and isinstance(delta, (int, float)):
+            current = self.trust_scores.get(atom_id, 0.0)
+            self.trust_scores[atom_id] = max(-1.0, min(1.0, current + float(delta)))
+
+
+@dataclass
+class SimplePlanCache(PlanCache):
+    _cache: Dict[str, StructuredQueryPlan] = field(default_factory=dict)
+
+    def get(self, cache_key: str) -> Optional[StructuredQueryPlan]:
+        return self._cache.get(cache_key)
+
+    def put(self, cache_key: str, plan: StructuredQueryPlan) -> None:
+        self._cache[cache_key] = plan
+
+
+@dataclass
+class SimpleFeedbackRefiner(FeedbackRefiner):
+    kb: Optional[IndexedKnowledgeBase] = None
+    trust_graph: Optional[TrustGraph] = None
+
+    def refine(self, plan: StructuredQueryPlan, feedback: PlanFeedback) -> StructuredQueryPlan:
+        if self.kb and feedback.corrections:
+            for atom_id in feedback.corrections:
+                self.kb.update_kb_memory({"atom_id": atom_id, "delta": -0.2})
+        if self.kb and feedback.satisfaction is not None:
+            delta = 0.1 if feedback.satisfaction >= 0.7 else -0.1
+            for atom_id in plan.plan_metadata.get("last_evidence_ids", []):
+                self.kb.update_kb_memory({"atom_id": atom_id, "delta": delta})
+                if self.trust_graph and plan.original_query.user_id:
+                    self.trust_graph.update_trust(
+                        plan.original_query.user_id, atom_id, delta
+                    )
+        if feedback.satisfaction is not None and feedback.satisfaction < 0.4:
+            constraints = dict(plan.constraints)
+            constraints["needs_more_evidence"] = True
+            return StructuredQueryPlan(
+                intent=plan.intent,
+                depth=plan.depth,
+                scope=plan.scope,
+                constraints=constraints,
+                expected_output=plan.expected_output,
+                confidence_threshold=plan.confidence_threshold,
+                plan_metadata=plan.plan_metadata,
+                original_query=plan.original_query,
+                cache_key=plan.cache_key,
+            )
+        return plan
+
+
+@dataclass
+class SimpleMemory(MemoryStore):
+    _store: Dict[str, Dict[str, Dict]] = field(default_factory=dict)
+
+    def get(self, key: str, *, namespace: Optional[str] = None) -> Optional[Dict]:
+        ns = namespace or "default"
+        return self._store.get(ns, {}).get(key)
+
+    def put(self, key: str, value: Dict, *, namespace: Optional[str] = None) -> None:
+        ns = namespace or "default"
+        self._store.setdefault(ns, {})[key] = value
+
+
+@dataclass
+class SimpleQueryEngine(QueryUnderstandingEngine):
+    cache: Optional[PlanCache] = None
+    refiner: Optional[FeedbackRefiner] = None
+
+    def plan(self, query: Query) -> StructuredQueryPlan:
+        lowered = query.text.lower()
+        if "compare" in lowered:
+            intent = Intent.COMPARISON
+        elif "decide" in lowered or "recommend" in lowered:
+            intent = Intent.DECISION
+        elif "why" in lowered:
+            intent = Intent.VALIDATION
+        else:
+            intent = Intent.LEARNING
+
+        depth = Depth.DEEP if len(lowered.split()) > 12 else Depth.SHALLOW
+        cache_key = f"{intent.value}:{depth.value}:{lowered}"
+        cached = self.cache.get(cache_key) if self.cache else None
+        if cached:
+            return cached
+        subquestions = self._decompose(lowered)
+        dependencies = self._dependency_graph(subquestions)
+        scope = self._resolve_scope(lowered)
+        plan = StructuredQueryPlan(
+            intent=intent,
+            depth=depth,
+            scope=scope,
+            constraints={},
+            expected_output="explanation",
+            confidence_threshold=0.6,
+            plan_metadata={"subquestions": subquestions, "dependencies": dependencies},
+            original_query=query,
+            cache_key=cache_key,
+        )
+        if self.cache:
+            self.cache.put(cache_key, plan)
+        return plan
+
+    @staticmethod
+    def _decompose(query_text: str) -> List[str]:
+        separators = (" and ", " then ", " also ", " plus ")
+        parts = [query_text]
+        for sep in separators:
+            next_parts = []
+            for part in parts:
+                next_parts.extend([segment.strip() for segment in part.split(sep) if segment.strip()])
+            parts = next_parts
+        return parts
+
+    @staticmethod
+    def _dependency_graph(subquestions: List[str]) -> List[Tuple[str, str]]:
+        if len(subquestions) < 2:
+            return []
+        edges = []
+        for idx in range(1, len(subquestions)):
+            edges.append((subquestions[idx - 1], subquestions[idx]))
+        return edges
+
+    @staticmethod
+    def _resolve_scope(query_text: str) -> Dict[str, List[str]]:
+        categories = []
+        if "definition" in query_text or "what is" in query_text:
+            categories.append("definition")
+        if "how to" in query_text or "steps" in query_text:
+            categories.append("procedure")
+        if "must" in query_text or "should" in query_text:
+            categories.append("constraint")
+        authors = []
+        match = re.search(r"\[author:\s*([^\]]+)\]", query_text, flags=re.IGNORECASE)
+        if match:
+            authors.append(match.group(1).strip())
+        thread_refs = []
+        thread_match = re.search(r"\[thread:\s*([^\]]+)\]", query_text, flags=re.IGNORECASE)
+        if thread_match:
+            thread_refs.append(thread_match.group(1).strip())
+        scope: Dict[str, List[str]] = {}
+        if categories:
+            scope["categories"] = categories
+        if authors:
+            scope["authors"] = authors
+        if thread_refs:
+            scope["thread_refs"] = {"manual": thread_refs}
+        return scope
+
+
+@dataclass
+class SimpleRetrieval(RetrievalEngine):
+    kb: KnowledgeBase
+
+    def retrieve(self, plan: StructuredQueryPlan) -> RetrievalResult:
+        evidence = self.kb.search(plan.original_query)
+        bundle = EvidenceBundle(
+            evidence=evidence,
+            graph_refs=[],
+            contradictions=[],
+            confidence=0.3 if evidence else 0.0,
+            metadata={},
+        )
+        return RetrievalResult(bundle=bundle, notes={"retrieval": "simple"})
+
+
+@dataclass
+class PlanDrivenRetrieval(RetrievalEngine):
+    kb: IndexedKnowledgeBase
+
+    def retrieve(self, plan: StructuredQueryPlan) -> RetrievalResult:
+        category_targets = plan.scope.get("categories", [])
+        atom_ids = self.kb.category_index.filter(category_targets) if category_targets else []
+        evidence = self.kb.vector_index.search(plan.original_query, limit=8)
+        if atom_ids:
+            evidence = [e for e in evidence if e.evidence_id in atom_ids]
+        if plan.scope.get("authors"):
+            target_authors = {author.lower() for author in plan.scope.get("authors", [])}
+            evidence = [
+                item
+                for item in evidence
+                if self._author_match(item.evidence_id, target_authors)
+            ]
+        evidence_ids = [e.evidence_id for e in evidence]
+        contradiction_edges = self.kb.graph_index.edges_for(
+            evidence_ids, relation="contradicts"
+        )
+        supersedes_edges = self.kb.graph_index.edges_for(
+            evidence_ids, relation="supersedes"
+        )
+        conflict_edges = self.kb.graph_index.edges_for(
+            evidence_ids, relation="conflicts"
+        )
+        contradictions = [
+            edge.target_id for edge in (contradiction_edges + supersedes_edges + conflict_edges)
+        ]
+        graph_refs = [edge.target_id for edge in self.kb.graph_index.edges_for(evidence_ids)]
+        provenance_edges = self.kb.graph_index.edges_for(
+            evidence_ids, relation="authored_by"
+        ) + self.kb.graph_index.edges_for(evidence_ids, relation="supported_by")
+        provenance_ids = [edge.target_id for edge in provenance_edges]
+        provenance_atoms = self.kb.atom_store.get_many(provenance_ids)
+        provenance = {
+            "authors": [atom.text for atom in provenance_atoms if atom.kind == "author"],
+            "evidence": [atom.text for atom in provenance_atoms if atom.kind == "evidence"],
+        }
+        contradiction_density = 0.0
+        if evidence_ids:
+            contradiction_density = len(contradictions) / max(1, len(evidence_ids))
+        avg_trust = 0.0
+        if evidence_ids:
+            total_trust = sum(self.kb.trust_scores.get(atom_id, 0.0) for atom_id in evidence_ids)
+            avg_trust = total_trust / max(1, len(evidence_ids))
+        evidence = self._rank_by_recency_and_trust(evidence)
+        bundle = EvidenceBundle(
+            evidence=evidence,
+            graph_refs=graph_refs,
+            contradictions=contradictions,
+            confidence=0.4 if evidence else 0.0,
+            metadata={
+                "provenance": provenance,
+                "contradiction_density": contradiction_density,
+                "avg_trust": avg_trust,
+            },
+        )
+        plan.plan_metadata["last_evidence_ids"] = evidence_ids
+        notes = {"retrieval": "plan-driven"}
+        if plan.scope.get("thread_refs"):
+            notes["threads"] = plan.scope.get("thread_refs", {})
+        return RetrievalResult(bundle=bundle, notes=notes)
+
+    def _rank_by_recency_and_trust(self, evidence: List[Evidence]) -> List[Evidence]:
+        def score(item: Evidence) -> float:
+            atom = self.kb.atom_store.get(item.evidence_id)
+            timestamp = None
+            if atom:
+                ts = atom.metadata.get("timestamp")
+                if isinstance(ts, str) and ts.isdigit():
+                    timestamp = float(ts)
+            trust = self.kb.trust_scores.get(item.evidence_id, 0.0)
+            recency = timestamp or 0.0
+            return item.score + trust + (recency / 1_000_000_000.0)
+
+        return sorted(evidence, key=score, reverse=True)
+
+    def _author_match(self, atom_id: str, target_authors: set[str]) -> bool:
+        edges = self.kb.graph_index.edges_for([atom_id], relation="authored_by")
+        if not edges:
+            return False
+        author_atoms = self.kb.atom_store.get_many([edge.target_id for edge in edges])
+        for author in author_atoms:
+            if author.text.lower() in target_authors:
+                return True
+        return False
+
+
+@dataclass
+class SimpleAnalysis(AnalysisOrchestrator):
+    policy: ResponsePolicy = field(default_factory=SimpleResponsePolicy)
+
+    def evaluate(self, plan: StructuredQueryPlan, result: RetrievalResult) -> Response:
+        if not result.bundle.evidence:
+            return Response(
+                action=ActionType.CLARIFY,
+                answer="I need more detail to answer this precisely.",
+                confidence=0.2,
+                citations=[],
+                metadata={"reason": "no_evidence"},
+            )
+
+        contradiction_density = result.bundle.metadata.get("contradiction_density", 0.0)
+        avg_trust = result.bundle.metadata.get("avg_trust", 0.0)
+        if contradiction_density > self.policy.contradiction_threshold(plan.intent):
+            if plan.intent == Intent.COMPARISON:
+                comparison = self._format_comparison(result.bundle)
+                return Response(
+                    action=ActionType.ANSWER,
+                    answer=comparison,
+                    confidence=0.45,
+                    citations=[item.source for item in result.bundle.evidence[:3]],
+                    metadata={
+                        "reason": "comparison_due_to_conflict",
+                        "contradiction_density": contradiction_density,
+                        "avg_trust": avg_trust,
+                        "bundle": self._format_bundle(result.bundle),
+                    },
+                )
+            return Response(
+                action=ActionType.CLARIFY,
+                answer="This topic has conflicting sources. Do you want a comparison of viewpoints?",
+                confidence=0.3,
+                citations=[item.source for item in result.bundle.evidence[:3]],
+                metadata={
+                    "reason": "high_contradiction",
+                    "contradiction_density": contradiction_density,
+                    "avg_trust": avg_trust,
+                    "bundle": self._format_bundle(result.bundle),
+                },
+            )
+
+        if len(result.bundle.evidence) < self.policy.min_evidence(plan.intent):
+            return Response(
+                action=ActionType.CLARIFY,
+                answer="I need more evidence to answer reliably. Can you narrow the scope?",
+                confidence=0.35,
+                citations=[item.source for item in result.bundle.evidence[:2]],
+                metadata={
+                    "reason": "insufficient_evidence",
+                    "contradiction_density": contradiction_density,
+                    "avg_trust": avg_trust,
+                    "bundle": self._format_bundle(result.bundle),
+                },
+            )
+
+        confidence_threshold = self.policy.confidence_threshold(plan.intent)
+        if avg_trust < confidence_threshold - 0.4:
+            return Response(
+                action=ActionType.DEFER,
+                answer="Evidence quality is low. I recommend consulting a domain expert.",
+                confidence=0.35,
+                citations=[item.source for item in result.bundle.evidence[:2]],
+                metadata={
+                    "reason": "low_trust",
+                    "contradiction_density": contradiction_density,
+                    "avg_trust": avg_trust,
+                    "bundle": self._format_bundle(result.bundle),
+                },
+            )
+
+        combined = " ".join(item.content for item in result.bundle.evidence[:3])
+        provenance = result.bundle.metadata.get("provenance", {})
+        author_note = ""
+        if provenance.get("authors"):
+            author_note = f" Authors: {', '.join(provenance['authors'][:3])}."
+        evidence_note = ""
+        if provenance.get("evidence"):
+            evidence_note = f" Evidence: {', '.join(provenance['evidence'][:2])}."
+        thread_note = self._format_threads(result)
+        return Response(
+            action=ActionType.ANSWER,
+            answer=f"{combined}{author_note}{evidence_note}{thread_note}".strip(),
+            confidence=0.6,
+            citations=[item.source for item in result.bundle.evidence[:3]],
+            metadata={
+                "intent": plan.intent.value,
+                "provenance": provenance,
+                "contradiction_density": contradiction_density,
+                "avg_trust": avg_trust,
+                "bundle": self._format_bundle(result.bundle),
+            },
+        )
+
+    @staticmethod
+    def _format_comparison(bundle: EvidenceBundle) -> str:
+        if not bundle.evidence:
+            return "There is not enough evidence to compare viewpoints."
+        parts = []
+        for item in bundle.evidence[:4]:
+            parts.append(f"- {item.content}")
+        return "Conflicting viewpoints:\n" + "\n".join(parts)
+
+    @staticmethod
+    def _format_bundle(bundle: EvidenceBundle) -> Dict[str, object]:
+        return {
+            "evidence": [
+                {
+                    "id": item.evidence_id,
+                    "content": item.content,
+                    "source": item.source,
+                    "score": item.score,
+                }
+                for item in bundle.evidence
+            ],
+            "graph_refs": bundle.graph_refs,
+            "contradictions": bundle.contradictions,
+            "metadata": bundle.metadata,
+        }
+
+    @staticmethod
+    def _format_threads(result: RetrievalResult) -> str:
+        threads = result.notes.get("threads", {})
+        if not threads:
+            return ""
+        thread_ids = []
+        for _, items in threads.items():
+            thread_ids.extend(items)
+        thread_ids = list(dict.fromkeys(thread_ids))
+        if not thread_ids:
+            return ""
+        return f" Related threads: {', '.join(thread_ids[:3])}."
+
+
+@dataclass
+class SimpleBrain(BrainPolicy):
+    def adapt(self, query: Query, response: Response) -> Response:
+        _ = query
+        return response
+
+
+@dataclass
+class SimpleCommunity(CommunityRouter):
+    thread_index: Optional[ThreadIndex] = None
+    trust_graph: Optional[TrustGraph] = None
+
+    def route(self, response: Response) -> Response:
+        avg_trust = response.metadata.get("avg_trust", 0.0)
+        contradiction_density = response.metadata.get("contradiction_density", 0.0)
+        thread_refs = self._thread_refs(response)
+        if thread_refs:
+            response = Response(
+                action=response.action,
+                answer=response.answer,
+                confidence=response.confidence,
+                citations=response.citations,
+                metadata={
+                    **response.metadata,
+                    "threads": thread_refs,
+                },
+            )
+        if response.action == ActionType.ANSWER and (
+            avg_trust < -0.2 or contradiction_density > 0.75
+        ):
+            return Response(
+                action=ActionType.ESCALATE,
+                answer=response.answer,
+                confidence=response.confidence,
+                citations=response.citations,
+                metadata={
+                    **response.metadata,
+                    "escalation_reason": "low_trust_or_high_conflict",
+                },
+            )
+        return response
+
+    def _thread_refs(self, response: Response) -> Dict[str, List[str]]:
+        if not self.thread_index:
+            return {}
+        bundle = response.metadata.get("bundle", {})
+        evidence = bundle.get("evidence", [])
+        atom_ids = [item.get("id") for item in evidence if item.get("id")]
+        if not atom_ids:
+            return {}
+        return self.thread_index.threads_for(atom_ids)
+
+
+def apply_validation_signal(
+    kb: IndexedKnowledgeBase, atom_id: str, *, accepted: bool
+) -> None:
+    delta = 0.2 if accepted else -0.2
+    kb.update_kb_memory({"atom_id": atom_id, "delta": delta})
+
+
+@dataclass
+class InMemoryTrustGraph(TrustGraph):
+    _scores: Dict[str, Dict[str, float]] = field(default_factory=dict)
+
+    def update_trust(self, source_id: str, target_id: str, score: float) -> None:
+        self._scores.setdefault(source_id, {})[target_id] = max(-1.0, min(1.0, score))
+
+    def get_trust(self, source_id: str, target_id: str) -> float:
+        return self._scores.get(source_id, {}).get(target_id, 0.0)
+
+    def save(self, path: str) -> None:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(self._scores, ensure_ascii=False, indent=2))
+
+    def load(self, path: str) -> None:
+        with open(path, "r", encoding="utf-8") as handle:
+            self._scores = json.loads(handle.read())
+
+
+@dataclass
+class InMemoryThreadIndex(ThreadIndex):
+    _threads: Dict[str, List[str]] = field(default_factory=dict)
+
+    def add_thread(self, atom_id: str, thread_id: str) -> None:
+        self._threads.setdefault(atom_id, []).append(thread_id)
+
+    def threads_for(self, atom_ids: List[str]) -> Dict[str, List[str]]:
+        return {atom_id: self._threads.get(atom_id, []) for atom_id in atom_ids}
+
+    def save(self, path: str) -> None:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(self._threads, ensure_ascii=False, indent=2))
+
+    def load(self, path: str) -> None:
+        with open(path, "r", encoding="utf-8") as handle:
+            self._threads = json.loads(handle.read())
+
+
+def build_simple_pipeline(
+    kb: Optional[KnowledgeBase] = None, policy_overrides: Optional[Dict[str, float]] = None
+) -> DefaultPipeline:
+    kb = kb or SimpleKnowledgeBase()
+    return DefaultPipeline(
+        query_engine=SimpleQueryEngine(cache=SimplePlanCache(), refiner=SimpleFeedbackRefiner()),
+        retrieval_engine=SimpleRetrieval(kb=kb),
+        analysis_engine=SimpleAnalysis(policy=SimpleResponsePolicy(policy_overrides)),
+        brain=SimpleBrain(),
+        community=SimpleCommunity(),
+    )
+
+
+def build_indexed_pipeline(
+    kb: Optional[IndexedKnowledgeBase] = None,
+    policy_overrides: Optional[Dict[str, float]] = None,
+    thread_index: Optional[ThreadIndex] = None,
+    trust_graph: Optional[TrustGraph] = None,
+) -> DefaultPipeline:
+    kb = kb or IndexedKnowledgeBase()
+    refiner = SimpleFeedbackRefiner(kb=kb, trust_graph=trust_graph)
+    return DefaultPipeline(
+        query_engine=SimpleQueryEngine(cache=SimplePlanCache(), refiner=refiner),
+        retrieval_engine=PlanDrivenRetrieval(kb=kb),
+        analysis_engine=SimpleAnalysis(policy=SimpleResponsePolicy(policy_overrides)),
+        brain=SimpleBrain(),
+        community=SimpleCommunity(thread_index=thread_index, trust_graph=trust_graph),
+    )
