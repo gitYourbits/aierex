@@ -1,16 +1,34 @@
 import tempfile
 import unittest
 from pathlib import Path
+import os
 
-from expertease.api import ExperteaseService, FeedbackRequest, ValidationRequest, IngestRequest, QueryRequest
+from expertease.api import (
+    ExperteaseService,
+    FeedbackRequest,
+    IngestRequest,
+    QueryRequest,
+    ThreadMergeRequest,
+    ThreadRequest,
+    ThreadResolveRequest,
+    ThreadUpdateRequest,
+    ValidationRequest,
+)
+from expertease.job_handlers import IngestionJobHandler
+from expertease.jobs import Job, JobQueue, JobRunner
+from expertease.config import load_adapter_config
+from expertease.core.community_models import Thread, ValidationRecord
 from expertease.core.models import ActionType, Response
 from expertease.impl import (
+    InMemoryCommunityStore,
+    InMemoryMetadataStore,
     InMemoryThreadIndex,
     InMemoryTrustGraph,
     IndexedKnowledgeBase,
     build_indexed_pipeline,
 )
-from expertease.serialization import serialize_response
+from expertease.core.embedder import SimpleHashEmbedder
+from expertease.serialization import serialize_bundle, serialize_response
 from expertease.storage import StorageManager
 
 
@@ -19,10 +37,12 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         kb = IndexedKnowledgeBase()
         thread_index = InMemoryThreadIndex()
         trust_graph = InMemoryTrustGraph()
+        community_store = InMemoryCommunityStore()
         pipeline = build_indexed_pipeline(
             kb=kb,
             thread_index=thread_index,
             trust_graph=trust_graph,
+            community_store=community_store,
         )
         service = ExperteaseService(
             kb=kb,
@@ -38,6 +58,9 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         )
         atom_id = next(iter(kb.atom_store.list_ids()))
         thread_index.add_thread(atom_id, "thread-1")
+        community_store.create_thread(
+            Thread(thread_id="thread-2", atom_ids=[atom_id], title="Testing thread")
+        )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             storage = StorageManager(
@@ -50,12 +73,14 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
                 trust_scores=kb.trust_scores,
                 thread_index=thread_index,
                 trust_graph=trust_graph,
+                community_store=community_store,
             )
             storage.save_all()
             kb.trust_scores[atom_id] = 0.8
             storage.load_all()
             self.assertIn(atom_id, kb.atom_store.list_ids())
             self.assertIn(atom_id, thread_index.threads_for([atom_id]))
+            self.assertIn("thread-2", community_store.list_threads_for_atoms([atom_id])[atom_id])
 
         service.validate(ValidationRequest(atom_id=atom_id, accepted=True, user_id="u1"))
         self.assertGreaterEqual(kb.trust_scores.get(atom_id, 0.0), 0.0)
@@ -91,6 +116,400 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         payload = serialize_response(response)
         self.assertEqual(payload["action"], "answer")
         self.assertEqual(payload["answer"], "ok")
+
+    def test_validation_summary_in_response(self) -> None:
+        kb = IndexedKnowledgeBase()
+        community_store = InMemoryCommunityStore()
+        pipeline = build_indexed_pipeline(kb=kb, community_store=community_store)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+
+        service.ingest(IngestRequest(documents=["Testing improves quality."], source="test"))
+        atom_id = next(iter(kb.atom_store.list_ids()))
+        community_store.add_validation(
+            ValidationRecord(
+                record_id="v1",
+                atom_id=atom_id,
+                user_id="u1",
+                accepted=True,
+            )
+        )
+        response = service.answer(QueryRequest(text="Testing"))
+        summary = response.response["metadata"].get("validation_summary", {})
+        self.assertIn(atom_id, summary)
+
+    def test_bundle_serialization(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Testing improves quality."], source="test"))
+        bundle = service.retrieve(QueryRequest(text="Testing")).bundle
+        payload = serialize_bundle(bundle)
+        self.assertIn("evidence", payload)
+
+    def test_thread_update_and_merge(self) -> None:
+        kb = IndexedKnowledgeBase()
+        community_store = InMemoryCommunityStore()
+        pipeline = build_indexed_pipeline(kb=kb, community_store=community_store)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+
+        service.create_thread(
+            ThreadRequest(thread_id="t1", atom_ids=["a1"], title="One", tags=["alpha"])
+        )
+        service.create_thread(
+            ThreadRequest(thread_id="t2", atom_ids=["a2"], title="Two", tags=["beta"])
+        )
+        service.update_thread(ThreadUpdateRequest(thread_id="t1", status="locked"))
+        service.merge_threads(ThreadMergeRequest(target_thread_id="t1", source_thread_id="t2"))
+        threads = community_store.list_threads_for_atoms(["a1", "a2"])
+        self.assertIn("t1", threads.get("a2", []))
+        thread = community_store.get_thread("t1")
+        self.assertEqual(thread.status.value, "locked")
+
+    def test_reputation_persistence(self) -> None:
+        community_store = InMemoryCommunityStore()
+        community_store.add_validation(
+            ValidationRecord(record_id="v1", atom_id="a1", user_id="u1", accepted=True)
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "community.json"
+            community_store.save(str(path))
+            fresh_store = InMemoryCommunityStore()
+            fresh_store.load(str(path))
+            self.assertEqual(fresh_store.reputation_for("u1")["accepted"], 1)
+
+    def test_thread_merge_persistence(self) -> None:
+        community_store = InMemoryCommunityStore()
+        community_store.create_thread(Thread(thread_id="t1", atom_ids=["a1"], title="One"))
+        community_store.create_thread(Thread(thread_id="t2", atom_ids=["a2"], title="Two"))
+        community_store.merge_threads("t1", "t2")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "community.json"
+            community_store.save(str(path))
+            fresh_store = InMemoryCommunityStore()
+            fresh_store.load(str(path))
+            threads = fresh_store.list_threads_for_atoms(["a2"])
+            self.assertIn("t1", threads.get("a2", []))
+
+    def test_metadata_store_persistence(self) -> None:
+        store = InMemoryMetadataStore()
+        store.put_document("doc-1", {"source": "test", "atom_count": 2})
+        store.put_atom("atom-1", {"text": "A", "kind": "claim"})
+        store.put_author("ada", {"name": "Ada"})
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "metadata.json"
+            store.save(str(path))
+            fresh = InMemoryMetadataStore()
+            fresh.load(str(path))
+            self.assertIn("doc-1", fresh.list_documents())
+            self.assertIn("atom-1", fresh.list_atoms())
+            self.assertIn("ada", fresh.list_authors())
+
+    def test_ingestion_writes_metadata(self) -> None:
+        kb = IndexedKnowledgeBase()
+        metadata_store = InMemoryMetadataStore()
+        pipeline = build_indexed_pipeline(kb=kb, metadata_store=metadata_store)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Testing improves quality. [author: Ada]"], source="test"))
+        self.assertTrue(metadata_store.list_documents())
+        self.assertTrue(metadata_store.list_atoms())
+        self.assertTrue(metadata_store.list_authors())
+
+    def test_job_retry_behavior(self) -> None:
+        kb = IndexedKnowledgeBase()
+        handler = IngestionJobHandler(kb)
+        queue = JobQueue()
+        queue.enqueue(Job(job_id="j1", payload={"documents": []}))
+        runner = JobRunner(handler=handler, max_attempts=2, retry_delay=0)
+        runner.run(queue)
+        self.assertEqual(len(runner.failed), 1)
+
+    def test_job_ingestion_success(self) -> None:
+        kb = IndexedKnowledgeBase()
+        handler = IngestionJobHandler(kb)
+        queue = JobQueue()
+        queue.enqueue(Job(job_id="j1", payload={"documents": ["Testing works."]}))
+        runner = JobRunner(handler=handler, max_attempts=2, retry_delay=0)
+        runner.run(queue)
+        self.assertTrue(kb.atom_store.list_ids())
+
+    def test_job_tenant_metadata(self) -> None:
+        kb = IndexedKnowledgeBase()
+        kb.metadata_store = InMemoryMetadataStore()
+        handler = IngestionJobHandler(kb)
+        queue = JobQueue()
+        queue.enqueue(
+            Job(job_id="j1", payload={"documents": ["Tenant doc"], "tenant_id": "t1"})
+        )
+        runner = JobRunner(handler=handler, max_attempts=2, retry_delay=0)
+        runner.run(queue)
+        self.assertIn("job-j1", kb.metadata_store.list_documents())
+        atom_id = next(iter(kb.atom_store.list_ids()))
+        self.assertEqual(kb.metadata_store.get_atom(atom_id).get("tenant_id"), "t1")
+
+    def test_tenant_scope_in_plan(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        plan = service.plan(QueryRequest(text="Testing", tenant_id="t1")).plan
+        self.assertEqual(plan.scope.get("tenant"), "t1")
+
+    def test_tenant_scoped_retrieval(self) -> None:
+        kb = IndexedKnowledgeBase()
+        metadata_store = InMemoryMetadataStore()
+        kb.metadata_store = metadata_store
+        pipeline = build_indexed_pipeline(kb=kb, metadata_store=metadata_store)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Doc A"], source="tenant:t1"))
+        service.ingest(IngestRequest(documents=["Doc B"], source="tenant:t2"))
+        result = service.retrieve(QueryRequest(text="Doc", tenant_id="t1")).bundle
+        self.assertTrue(all(item["source"].find("tenant:t1") != -1 for item in result["evidence"]))
+
+    def test_embedder_determinism(self) -> None:
+        embedder = SimpleHashEmbedder(dim=4)
+        self.assertEqual(embedder.embed("test"), embedder.embed("test"))
+
+    def test_tenant_guard(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+            allowed_tenants=["t1"],
+        )
+        with self.assertRaises(PermissionError):
+            service.answer(QueryRequest(text="Testing", tenant_id="t2"))
+
+    def test_tenant_guard_on_ingest(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+            allowed_tenants=["t1"],
+        )
+        with self.assertRaises(PermissionError):
+            service.ingest(IngestRequest(documents=["Doc"], tenant_id="t2"))
+
+    def test_config_loading(self) -> None:
+        os.environ["EXPERTEASE_QDRANT_URL"] = "http://localhost:6333"
+        config = load_adapter_config()
+        self.assertEqual(config.qdrant_url, "http://localhost:6333")
+
+    def test_contested_thread_annotation(self) -> None:
+        kb = IndexedKnowledgeBase()
+        community_store = InMemoryCommunityStore()
+        pipeline = build_indexed_pipeline(kb=kb, community_store=community_store)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Testing improves quality."], source="test"))
+        atom_id = next(iter(kb.atom_store.list_ids()))
+        service.create_thread(
+            ThreadRequest(thread_id="t1", atom_ids=[atom_id], title="Debate")
+        )
+        service.update_thread(ThreadUpdateRequest(thread_id="t1", status="contested"))
+        response = service.answer(QueryRequest(text="Testing"))
+        contested = response.response["metadata"].get("contested_threads", [])
+        self.assertIn("t1", contested)
+
+    def test_thread_resolution(self) -> None:
+        community_store = InMemoryCommunityStore()
+        community_store.create_thread(Thread(thread_id="t1", atom_ids=["a1"], title="Debate"))
+        community_store.update_thread("t1", status="contested")
+        community_store.resolve_thread("t1")
+        thread = community_store.get_thread("t1")
+        self.assertEqual(thread.status.value, "closed")
+
+    def test_resolved_thread_annotation(self) -> None:
+        kb = IndexedKnowledgeBase()
+        community_store = InMemoryCommunityStore()
+        pipeline = build_indexed_pipeline(kb=kb, community_store=community_store)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Testing improves quality."], source="test"))
+        atom_id = next(iter(kb.atom_store.list_ids()))
+        service.create_thread(
+            ThreadRequest(thread_id="t1", atom_ids=[atom_id], title="Debate")
+        )
+        service.update_thread(ThreadUpdateRequest(thread_id="t1", status="contested"))
+        service.resolve_thread(ThreadResolveRequest(thread_id="t1"))
+        response = service.answer(QueryRequest(text="Testing"))
+        resolved = response.response["metadata"].get("resolved_threads", [])
+        self.assertIn("t1", resolved)
+
+    def test_dispute_summary(self) -> None:
+        kb = IndexedKnowledgeBase()
+        community_store = InMemoryCommunityStore()
+        pipeline = build_indexed_pipeline(kb=kb, community_store=community_store)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Testing improves quality."], source="test"))
+        atom_id = next(iter(kb.atom_store.list_ids()))
+        service.create_thread(ThreadRequest(thread_id="t1", atom_ids=[atom_id], title="Debate"))
+        service.update_thread(ThreadUpdateRequest(thread_id="t1", status="contested"))
+        response = service.answer(QueryRequest(text="Testing"))
+        summary = response.response["metadata"].get("dispute_summary", {})
+        self.assertEqual(summary.get("contested_count"), 1)
+
+    def test_drift_flag(self) -> None:
+        kb = IndexedKnowledgeBase()
+        community_store = InMemoryCommunityStore()
+        pipeline = build_indexed_pipeline(kb=kb, community_store=community_store)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Testing improves quality."], source="test"))
+        atom_id = next(iter(kb.atom_store.list_ids()))
+        service.create_thread(ThreadRequest(thread_id="t1", atom_ids=[atom_id], title="Debate 1"))
+        service.create_thread(ThreadRequest(thread_id="t2", atom_ids=[atom_id], title="Debate 2"))
+        service.update_thread(ThreadUpdateRequest(thread_id="t1", status="contested"))
+        service.update_thread(ThreadUpdateRequest(thread_id="t2", status="contested"))
+        response = service.answer(QueryRequest(text="Testing"))
+        self.assertTrue(response.response["metadata"].get("drift_flag", False))
+
+    def test_weighted_validation_updates(self) -> None:
+        kb = IndexedKnowledgeBase()
+        community_store = InMemoryCommunityStore()
+        trust_graph = InMemoryTrustGraph()
+        pipeline = build_indexed_pipeline(
+            kb=kb,
+            community_store=community_store,
+            trust_graph=trust_graph,
+        )
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Testing improves quality."], source="test"))
+        atom_id = next(iter(kb.atom_store.list_ids()))
+        community_store.add_validation(
+            ValidationRecord(record_id="v1", atom_id=atom_id, user_id="u1", accepted=True)
+        )
+        community_store.add_validation(
+            ValidationRecord(record_id="v2", atom_id=atom_id, user_id="u1", accepted=False)
+        )
+        community_store.add_validation(
+            ValidationRecord(record_id="v3", atom_id=atom_id, user_id="u1", accepted=True)
+        )
+        service.validate(ValidationRequest(atom_id=atom_id, accepted=True, user_id="u1"))
+        expected_weight = 0.5 + (2 / 3)
+        self.assertAlmostEqual(
+            trust_graph.get_trust("u1", atom_id), 0.2 * expected_weight, places=3
+        )
+
+    def test_reputation_weighted_trust(self) -> None:
+        kb = IndexedKnowledgeBase()
+        community_store = InMemoryCommunityStore()
+        trust_graph = InMemoryTrustGraph()
+        pipeline = build_indexed_pipeline(
+            kb=kb,
+            community_store=community_store,
+            trust_graph=trust_graph,
+        )
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Testing improves quality."], source="test"))
+        atom_id = next(iter(kb.atom_store.list_ids()))
+        community_store.add_validation(
+            ValidationRecord(record_id="v1", atom_id=atom_id, user_id="u1", accepted=True)
+        )
+        community_store.add_validation(
+            ValidationRecord(record_id="v2", atom_id=atom_id, user_id="u1", accepted=True)
+        )
+        community_store.add_validation(
+            ValidationRecord(record_id="v3", atom_id=atom_id, user_id="u1", accepted=False)
+        )
+
+        plan = service.plan(QueryRequest(text="Testing", user_id="u1")).plan
+        _ = service.answer(QueryRequest(text="Testing", user_id="u1"))
+        service.feedback_request(
+            FeedbackRequest(cache_key=plan.cache_key, satisfaction=0.8, corrections=[])
+        )
+        expected_weight = 0.5 + (2 / 3)
+        expected = 0.1 * expected_weight
+        self.assertAlmostEqual(trust_graph.get_trust("u1", atom_id), expected, places=3)
 
 
 if __name__ == "__main__":

@@ -31,6 +31,24 @@ CLI demo:
 python -m expertease.cli --ingest "A must be tested. [author: Ada] 2024." --query "why must we test"
 ```
 
+You can also run:
+
+```
+python -m expertease --ingest "A must be tested." --query "why must we test"
+```
+
+Tenant-scoped query:
+
+```
+python -m expertease.cli --tenant t1 --query "what is testing"
+```
+
+Tenant metadata filter:
+
+```
+python -m expertease.cli --show-metadata-tenant t1 --show-metadata-scope documents
+```
+
 With snapshots:
 
 ```
@@ -43,6 +61,30 @@ Feedback and validation:
 ```
 python -m expertease.cli --feedback <cache_key> --satisfaction 0.2 --user u1
 python -m expertease.cli --validate atom-1 --accept --user u1
+```
+
+Ingestion job (queue + retry):
+
+```
+python -m expertease.cli --enqueue-ingest "Queued ingestion doc."
+```
+
+Helper script (prints cache key + atom ids):
+
+```
+python scripts/demo_feedback.py
+```
+
+Thread management and reputation:
+
+```
+python -m expertease.cli --create-thread t1 --thread-title "Testing debate" --thread-atoms atom-1
+python -m expertease.cli --update-thread t1 --thread-status locked
+python -m expertease.cli --update-thread t1 --thread-status contested
+python -m expertease.cli --contest-thread t1
+python -m expertease.cli --merge-threads t1 t2
+python -m expertease.cli --resolve-thread t1
+python -m expertease.cli --reputation u1
 ```
 
 Service layer (API-style):
@@ -62,7 +104,13 @@ service = ExperteaseService(
     community=pipeline.community,
 )
 
-service.ingest(IngestRequest(documents=["Testing improves quality."], source="demo"))
+service.ingest(IngestRequest(documents=["Testing improves quality."], source="demo", tenant_id="t1"))
 response = service.answer(QueryRequest(text="Why testing?"))
 print(response.response["answer"])
 ```
+
+Response metadata includes:
+- `bundle`: structured evidence bundle
+- `validation_summary`: accepted/rejected counts per atom
+- `drift_flag`: true when contested threads exceed a threshold
+- `dispute_summary`: counts of contested/resolved threads

@@ -10,6 +10,10 @@ from expertease.core.analysis import AnalysisOrchestrator
 from expertease.core.brain import BrainPolicy
 from expertease.core.community import CommunityRouter
 from expertease.core.community_graph import ThreadIndex, TrustGraph
+from expertease.core.community_models import Thread, ThreadStatus, ValidationRecord
+from expertease.core.community_store import CommunityStore
+from expertease.core.embedder import Embedder, SimpleHashEmbedder
+from expertease.core.metadata_store import MetadataStore
 from expertease.core.ingestion import (
     CategoryAssigner,
     IngestionPipeline,
@@ -72,17 +76,20 @@ class SimpleKnowledgeBase(KnowledgeBase):
 @dataclass
 class SimpleDistiller(SemanticDistiller):
     _counter: int = 0
+    embedder: Optional[Embedder] = None
 
     def distill(self, document: str, *, source: Optional[str] = None) -> DistilledDocument:
         atoms: List[KnowledgeAtom] = []
         for sentence in (s.strip() for s in document.split(".") if s.strip()):
             self._counter += 1
+            embedding = self.embedder.embed(sentence) if self.embedder else None
             atoms.append(
                 KnowledgeAtom(
                     atom_id=f"atom-{self._counter}",
                     text=sentence,
                     kind="concept",
                     source=source,
+                    embedding=embedding,
                     metadata={"distiller": "simple"},
                 )
             )
@@ -100,6 +107,7 @@ class SimpleIngestionPipeline(IngestionPipeline):
 @dataclass
 class HeuristicDistiller(SemanticDistiller):
     _counter: int = 0
+    embedder: Optional[Embedder] = None
 
     def distill(self, document: str, *, source: Optional[str] = None) -> DistilledDocument:
         atoms: List[KnowledgeAtom] = []
@@ -125,12 +133,14 @@ class HeuristicDistiller(SemanticDistiller):
             timestamp = self._extract_timestamp(sentence)
             if timestamp:
                 metadata["timestamp"] = timestamp
+            embedding = self.embedder.embed(sentence) if self.embedder else None
             atoms.append(
                 KnowledgeAtom(
                     atom_id=f"atom-{self._counter}",
                     text=sentence,
                     kind=kind,
                     source=source,
+                    embedding=embedding,
                     metadata=metadata,
                 )
             )
@@ -600,10 +610,24 @@ class IndexedKnowledgeBase(KnowledgeBase):
     temporal_index: TemporalIndex = field(default_factory=InMemoryTemporalIndex)
     atom_store: KnowledgeAtomStore = field(default_factory=InMemoryAtomStore)
     trust_scores: Dict[str, float] = field(default_factory=dict)
+    community_store: Optional[InMemoryCommunityStore] = None
+    metadata_store: Optional[MetadataStore] = None
 
     def ingest(self, documents: Iterable[str], *, source: Optional[str] = None) -> None:
         distilled = self.ingestion.ingest(documents, source=source)
-        for doc in distilled:
+        tenant_id = self._tenant_from_source(source)
+        for idx, doc in enumerate(distilled):
+            doc_id = f"doc-{idx}"
+            if self.metadata_store:
+                self.metadata_store.put_document(
+                    doc_id,
+                    {
+                        "source": doc.source,
+                        "atom_count": len(doc.atoms),
+                        "metadata": doc.metadata,
+                        "tenant_id": tenant_id,
+                    },
+                )
             edges = doc.metadata.get("edges", [])
             if edges:
                 self.graph_index.add_edges(edges)
@@ -618,6 +642,32 @@ class IndexedKnowledgeBase(KnowledgeBase):
                     self.temporal_index.add(atom.atom_id, float(timestamp))
                 else:
                     self.temporal_index.add(atom.atom_id, time.time())
+                if self.metadata_store:
+                    self.metadata_store.put_atom(
+                        atom.atom_id,
+                        {
+                            "text": atom.text,
+                            "kind": atom.kind,
+                            "source": atom.source,
+                            "metadata": atom.metadata,
+                            "tenant_id": tenant_id,
+                        },
+                    )
+                    author = atom.metadata.get("author")
+                    if author:
+                        self.metadata_store.put_author(
+                            author,
+                            {"name": author, "source": atom.source},
+                        )
+
+    @staticmethod
+    def _tenant_from_source(source: Optional[str]) -> Optional[str]:
+        if not source:
+            return None
+        marker = "tenant:"
+        if marker not in source:
+            return None
+        return source.split(marker, 1)[1].split("|", 1)[0].strip() or None
 
     def search(self, query: Query, *, limit: int = 8) -> List[Evidence]:
         return self.vector_index.search(query, limit=limit)
@@ -655,8 +705,9 @@ class SimpleFeedbackRefiner(FeedbackRefiner):
             for atom_id in plan.plan_metadata.get("last_evidence_ids", []):
                 self.kb.update_kb_memory({"atom_id": atom_id, "delta": delta})
                 if self.trust_graph and plan.original_query.user_id:
+                    adjusted = delta * self._reputation_weight(plan.original_query.user_id)
                     self.trust_graph.update_trust(
-                        plan.original_query.user_id, atom_id, delta
+                        plan.original_query.user_id, atom_id, adjusted
                     )
         if feedback.satisfaction is not None and feedback.satisfaction < 0.4:
             constraints = dict(plan.constraints)
@@ -673,6 +724,16 @@ class SimpleFeedbackRefiner(FeedbackRefiner):
                 cache_key=plan.cache_key,
             )
         return plan
+
+    def _reputation_weight(self, user_id: str) -> float:
+        if not self.kb or not self.kb.community_store:
+            return 1.0
+        rep = self.kb.community_store.reputation_for(user_id)
+        total = rep.get("accepted", 0) + rep.get("rejected", 0)
+        if total == 0:
+            return 1.0
+        ratio = rep.get("accepted", 0) / max(1, total)
+        return 0.5 + ratio
 
 
 @dataclass
@@ -692,6 +753,7 @@ class SimpleMemory(MemoryStore):
 class SimpleQueryEngine(QueryUnderstandingEngine):
     cache: Optional[PlanCache] = None
     refiner: Optional[FeedbackRefiner] = None
+    embedder: Optional[Embedder] = None
 
     def plan(self, query: Query) -> StructuredQueryPlan:
         lowered = query.text.lower()
@@ -709,6 +771,15 @@ class SimpleQueryEngine(QueryUnderstandingEngine):
         cached = self.cache.get(cache_key) if self.cache else None
         if cached:
             return cached
+        query_metadata = dict(query.metadata)
+        if self.embedder and "embedding" not in query_metadata:
+            query_metadata["embedding"] = self.embedder.embed(query.text)
+        embedded_query = Query(
+            text=query.text,
+            user_id=query.user_id,
+            session_id=query.session_id,
+            metadata=query_metadata,
+        )
         subquestions = self._decompose(lowered)
         dependencies = self._dependency_graph(subquestions)
         scope = self._resolve_scope(lowered)
@@ -720,7 +791,7 @@ class SimpleQueryEngine(QueryUnderstandingEngine):
             expected_output="explanation",
             confidence_threshold=0.6,
             plan_metadata={"subquestions": subquestions, "dependencies": dependencies},
-            original_query=query,
+            original_query=embedded_query,
             cache_key=cache_key,
         )
         if self.cache:
@@ -800,6 +871,13 @@ class PlanDrivenRetrieval(RetrievalEngine):
         evidence = self.kb.vector_index.search(plan.original_query, limit=8)
         if atom_ids:
             evidence = [e for e in evidence if e.evidence_id in atom_ids]
+        tenant_id = plan.scope.get("tenant")
+        if tenant_id and self.kb.metadata_store:
+            evidence = [
+                item
+                for item in evidence
+                if self._tenant_match(item.evidence_id, tenant_id)
+            ]
         if plan.scope.get("authors"):
             target_authors = {author.lower() for author in plan.scope.get("authors", [])}
             evidence = [
@@ -853,6 +931,8 @@ class PlanDrivenRetrieval(RetrievalEngine):
         notes = {"retrieval": "plan-driven"}
         if plan.scope.get("thread_refs"):
             notes["threads"] = plan.scope.get("thread_refs", {})
+        if self.kb.community_store:
+            notes["validation_summary"] = self.kb.community_store.summary_for_atoms(evidence_ids)
         return RetrievalResult(bundle=bundle, notes=notes)
 
     def _rank_by_recency_and_trust(self, evidence: List[Evidence]) -> List[Evidence]:
@@ -878,6 +958,17 @@ class PlanDrivenRetrieval(RetrievalEngine):
             if author.text.lower() in target_authors:
                 return True
         return False
+
+    def _tenant_match(self, atom_id: str, tenant_id: str) -> bool:
+        if not self.kb.metadata_store:
+            return True
+        record = self.kb.metadata_store.get_atom(atom_id)
+        if not record:
+            return False
+        if record.get("tenant_id") == tenant_id:
+            return True
+        meta = record.get("metadata", {})
+        return meta.get("tenant_id") == tenant_id
 
 
 @dataclass
@@ -961,6 +1052,7 @@ class SimpleAnalysis(AnalysisOrchestrator):
         evidence_note = ""
         if provenance.get("evidence"):
             evidence_note = f" Evidence: {', '.join(provenance['evidence'][:2])}."
+        validation_summary = self._validation_summary(result)
         thread_note = self._format_threads(result)
         return Response(
             action=ActionType.ANSWER,
@@ -973,6 +1065,7 @@ class SimpleAnalysis(AnalysisOrchestrator):
                 "contradiction_density": contradiction_density,
                 "avg_trust": avg_trust,
                 "bundle": self._format_bundle(result.bundle),
+                "validation_summary": validation_summary,
             },
         )
 
@@ -1015,6 +1108,13 @@ class SimpleAnalysis(AnalysisOrchestrator):
             return ""
         return f" Related threads: {', '.join(thread_ids[:3])}."
 
+    @staticmethod
+    def _validation_summary(result: RetrievalResult) -> Dict[str, Dict[str, int]]:
+        summary = result.notes.get("validation_summary", {})
+        if isinstance(summary, dict):
+            return summary
+        return {}
+
 
 @dataclass
 class SimpleBrain(BrainPolicy):
@@ -1027,6 +1127,7 @@ class SimpleBrain(BrainPolicy):
 class SimpleCommunity(CommunityRouter):
     thread_index: Optional[ThreadIndex] = None
     trust_graph: Optional[TrustGraph] = None
+    store: Optional[CommunityStore] = None
 
     def route(self, response: Response) -> Response:
         avg_trust = response.metadata.get("avg_trust", 0.0)
@@ -1043,6 +1144,11 @@ class SimpleCommunity(CommunityRouter):
                     "threads": thread_refs,
                 },
             )
+        response = self._annotate_reputation(response)
+        response = self._annotate_contested(response)
+        response = self._annotate_resolved(response)
+        response = self._annotate_dispute_summary(response)
+        response = self._annotate_drift(response)
         if response.action == ActionType.ANSWER and (
             avg_trust < -0.2 or contradiction_density > 0.75
         ):
@@ -1058,7 +1164,117 @@ class SimpleCommunity(CommunityRouter):
             )
         return response
 
+    def _annotate_contested(self, response: Response) -> Response:
+        if not self.store:
+            return response
+        threads = response.metadata.get("threads", {})
+        contested = []
+        for thread_ids in threads.values():
+            for thread_id in thread_ids:
+                thread = self.store.get_thread(thread_id)
+                if thread and thread.status == ThreadStatus.CONTESTED:
+                    contested.append(thread_id)
+        if not contested:
+            return response
+        return Response(
+            action=response.action,
+            answer=response.answer,
+            confidence=response.confidence,
+            citations=response.citations,
+            metadata={
+                **response.metadata,
+                "contested_threads": list(dict.fromkeys(contested)),
+            },
+        )
+
+    def _annotate_resolved(self, response: Response) -> Response:
+        if not self.store:
+            return response
+        threads = response.metadata.get("threads", {})
+        resolved = []
+        for thread_ids in threads.values():
+            for thread_id in thread_ids:
+                thread = self.store.get_thread(thread_id)
+                if thread and thread.metadata.get("resolved"):
+                    resolved.append(thread_id)
+        if not resolved:
+            return response
+        return Response(
+            action=response.action,
+            answer=response.answer,
+            confidence=response.confidence,
+            citations=response.citations,
+            metadata={
+                **response.metadata,
+                "resolved_threads": list(dict.fromkeys(resolved)),
+            },
+        )
+
+    def _annotate_dispute_summary(self, response: Response) -> Response:
+        contested = response.metadata.get("contested_threads", [])
+        resolved = response.metadata.get("resolved_threads", [])
+        if not contested and not resolved:
+            return response
+        summary = {
+            "contested_count": len(contested),
+            "resolved_count": len(resolved),
+        }
+        return Response(
+            action=response.action,
+            answer=response.answer,
+            confidence=response.confidence,
+            citations=response.citations,
+            metadata={
+                **response.metadata,
+                "dispute_summary": summary,
+            },
+        )
+
+    def _annotate_drift(self, response: Response) -> Response:
+        store = self.store
+        if not store or not hasattr(store, "contested_threads"):
+            return response
+        contested = store.contested_threads()
+        if len(contested) < 2:
+            return response
+        return Response(
+            action=response.action,
+            answer=response.answer,
+            confidence=response.confidence,
+            citations=response.citations,
+            metadata={
+                **response.metadata,
+                "drift_flag": True,
+                "drift_threads": contested[:5],
+            },
+        )
+
+    def _annotate_reputation(self, response: Response) -> Response:
+        store = self.store
+        if not store:
+            return response
+        rep = store.reputation_all()
+        if not rep:
+            return response
+        return Response(
+            action=response.action,
+            answer=response.answer,
+            confidence=response.confidence,
+            citations=response.citations,
+            metadata={
+                **response.metadata,
+                "reputation_summary": rep,
+            },
+        )
+
     def _thread_refs(self, response: Response) -> Dict[str, List[str]]:
+        if self.store:
+            bundle = response.metadata.get("bundle", {})
+            evidence = bundle.get("evidence", [])
+            atom_ids = [item.get("id") for item in evidence if item.get("id")]
+            if not atom_ids:
+                return {}
+            return self.store.list_threads_for_atoms(atom_ids)
         if not self.thread_index:
             return {}
         bundle = response.metadata.get("bundle", {})
@@ -1114,12 +1330,237 @@ class InMemoryThreadIndex(ThreadIndex):
             self._threads = json.loads(handle.read())
 
 
+@dataclass
+class InMemoryCommunityStore(CommunityStore):
+    _threads: Dict[str, Thread] = field(default_factory=dict)
+    _thread_index: InMemoryThreadIndex = field(default_factory=InMemoryThreadIndex)
+    _validations: List[ValidationRecord] = field(default_factory=list)
+    _reputation: Dict[str, Dict[str, int]] = field(default_factory=dict)
+
+    def create_thread(self, thread: Thread) -> None:
+        self._threads[thread.thread_id] = thread
+        for atom_id in thread.atom_ids:
+            self._thread_index.add_thread(atom_id, thread.thread_id)
+
+    def get_thread(self, thread_id: str) -> Thread | None:
+        return self._threads.get(thread_id)
+
+    def list_threads_for_atoms(self, atom_ids: List[str]) -> Dict[str, List[str]]:
+        return self._thread_index.threads_for(atom_ids)
+
+    def add_validation(self, record: ValidationRecord) -> None:
+        self._validations.append(record)
+        if record.user_id:
+            stats = self._reputation.setdefault(record.user_id, {"accepted": 0, "rejected": 0})
+            key = "accepted" if record.accepted else "rejected"
+            stats[key] += 1
+
+    def summary_for_atoms(self, atom_ids: List[str]) -> Dict[str, Dict[str, int]]:
+        summary: Dict[str, Dict[str, int]] = {atom_id: {"accepted": 0, "rejected": 0} for atom_id in atom_ids}
+        for record in self._validations:
+            if record.atom_id in summary:
+                key = "accepted" if record.accepted else "rejected"
+                summary[record.atom_id][key] += 1
+        return summary
+
+    def contested_threads(self) -> List[str]:
+        return [
+            thread.thread_id
+            for thread in self._threads.values()
+            if thread.status == ThreadStatus.CONTESTED
+        ]
+
+    def update_thread(
+        self,
+        thread_id: str,
+        *,
+        title: str | None = None,
+        status: str | None = None,
+        tags: List[str] | None = None,
+    ) -> None:
+        thread = self._threads.get(thread_id)
+        if not thread:
+            return
+        updated = Thread(
+            thread_id=thread.thread_id,
+            atom_ids=thread.atom_ids,
+            title=title or thread.title,
+            status=ThreadStatus(status) if status else thread.status,
+            tags=tags if tags is not None else thread.tags,
+            metadata=thread.metadata,
+        )
+        self._threads[thread_id] = updated
+
+    def merge_threads(self, target_thread_id: str, source_thread_id: str) -> None:
+        target = self._threads.get(target_thread_id)
+        source = self._threads.get(source_thread_id)
+        if not target or not source:
+            return
+        merged_atoms = list(dict.fromkeys(target.atom_ids + source.atom_ids))
+        merged_tags = list(dict.fromkeys(target.tags + source.tags))
+        merged = Thread(
+            thread_id=target.thread_id,
+            atom_ids=merged_atoms,
+            title=target.title,
+            status=target.status,
+            tags=merged_tags,
+            metadata=target.metadata,
+        )
+        self._threads[target_thread_id] = merged
+        del self._threads[source_thread_id]
+        self._thread_index = InMemoryThreadIndex()
+        for thread in self._threads.values():
+            for atom_id in thread.atom_ids:
+                self._thread_index.add_thread(atom_id, thread.thread_id)
+
+    def reputation_for(self, user_id: str) -> Dict[str, int]:
+        return self._reputation.get(user_id, {"accepted": 0, "rejected": 0})
+
+    def reputation_all(self) -> Dict[str, Dict[str, int]]:
+        return self._reputation
+
+    def resolve_thread(self, thread_id: str) -> None:
+        thread = self._threads.get(thread_id)
+        if not thread:
+            return
+        updated = Thread(
+            thread_id=thread.thread_id,
+            atom_ids=thread.atom_ids,
+            title=thread.title,
+            status=ThreadStatus.CLOSED if thread.status == ThreadStatus.CONTESTED else thread.status,
+            tags=thread.tags,
+            metadata={**thread.metadata, "resolved": True},
+        )
+        self._threads[thread_id] = updated
+
+    def save(self, path: str) -> None:
+        payload = {
+            "threads": [self._serialize_thread(thread) for thread in self._threads.values()],
+            "validations": [self._serialize_validation(record) for record in self._validations],
+            "thread_index": self._thread_index._threads,
+            "reputation": self._reputation,
+        }
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, ensure_ascii=False, indent=2))
+
+    def load(self, path: str) -> None:
+        with open(path, "r", encoding="utf-8") as handle:
+            payload = json.loads(handle.read())
+        self._threads = {
+            item["thread_id"]: self._deserialize_thread(item)
+            for item in payload.get("threads", [])
+        }
+        self._validations = [
+            self._deserialize_validation(item) for item in payload.get("validations", [])
+        ]
+        self._thread_index._threads = payload.get("thread_index", {})
+        self._reputation = payload.get("reputation", {})
+
+
+@dataclass
+class InMemoryMetadataStore(MetadataStore):
+    _documents: Dict[str, Dict[str, object]] = field(default_factory=dict)
+    _atoms: Dict[str, Dict[str, object]] = field(default_factory=dict)
+    _authors: Dict[str, Dict[str, object]] = field(default_factory=dict)
+
+    def put_document(self, doc_id: str, payload: Dict[str, object]) -> None:
+        self._documents[doc_id] = payload
+
+    def get_document(self, doc_id: str) -> Optional[Dict[str, object]]:
+        return self._documents.get(doc_id)
+
+    def list_documents(self) -> List[str]:
+        return list(self._documents.keys())
+
+    def put_atom(self, atom_id: str, payload: Dict[str, object]) -> None:
+        self._atoms[atom_id] = payload
+
+    def get_atom(self, atom_id: str) -> Optional[Dict[str, object]]:
+        return self._atoms.get(atom_id)
+
+    def list_atoms(self) -> List[str]:
+        return list(self._atoms.keys())
+
+    def put_author(self, author_id: str, payload: Dict[str, object]) -> None:
+        self._authors[author_id] = payload
+
+    def get_author(self, author_id: str) -> Optional[Dict[str, object]]:
+        return self._authors.get(author_id)
+
+    def list_authors(self) -> List[str]:
+        return list(self._authors.keys())
+
+    def save(self, path: str) -> None:
+        payload = {
+            "documents": self._documents,
+            "atoms": self._atoms,
+            "authors": self._authors,
+        }
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, ensure_ascii=False, indent=2))
+
+    def load(self, path: str) -> None:
+        with open(path, "r", encoding="utf-8") as handle:
+            payload = json.loads(handle.read())
+        self._documents = payload.get("documents", {})
+        self._atoms = payload.get("atoms", {})
+        self._authors = payload.get("authors", {})
+
+    @staticmethod
+    def _serialize_thread(thread: Thread) -> Dict[str, object]:
+        return {
+            "thread_id": thread.thread_id,
+            "atom_ids": thread.atom_ids,
+            "title": thread.title,
+            "status": thread.status.value,
+            "tags": thread.tags,
+            "metadata": thread.metadata,
+        }
+
+    @staticmethod
+    def _deserialize_thread(payload: Dict[str, object]) -> Thread:
+        return Thread(
+            thread_id=str(payload.get("thread_id")),
+            atom_ids=list(payload.get("atom_ids", [])),
+            title=str(payload.get("title", "")),
+            status=ThreadStatus(payload.get("status", ThreadStatus.OPEN.value)),
+            tags=list(payload.get("tags", [])),
+            metadata=payload.get("metadata", {}),
+        )
+
+    @staticmethod
+    def _serialize_validation(record: ValidationRecord) -> Dict[str, object]:
+        return {
+            "record_id": record.record_id,
+            "atom_id": record.atom_id,
+            "user_id": record.user_id,
+            "accepted": record.accepted,
+            "reason": record.reason,
+            "metadata": record.metadata,
+        }
+
+    @staticmethod
+    def _deserialize_validation(payload: Dict[str, object]) -> ValidationRecord:
+        return ValidationRecord(
+            record_id=str(payload.get("record_id")),
+            atom_id=str(payload.get("atom_id")),
+            user_id=payload.get("user_id"),
+            accepted=bool(payload.get("accepted")),
+            reason=payload.get("reason"),
+            metadata=payload.get("metadata", {}),
+        )
+
+
 def build_simple_pipeline(
     kb: Optional[KnowledgeBase] = None, policy_overrides: Optional[Dict[str, float]] = None
 ) -> DefaultPipeline:
     kb = kb or SimpleKnowledgeBase()
     return DefaultPipeline(
-        query_engine=SimpleQueryEngine(cache=SimplePlanCache(), refiner=SimpleFeedbackRefiner()),
+        query_engine=SimpleQueryEngine(
+            cache=SimplePlanCache(),
+            refiner=SimpleFeedbackRefiner(),
+            embedder=SimpleHashEmbedder(),
+        ),
         retrieval_engine=SimpleRetrieval(kb=kb),
         analysis_engine=SimpleAnalysis(policy=SimpleResponsePolicy(policy_overrides)),
         brain=SimpleBrain(),
@@ -1132,13 +1573,30 @@ def build_indexed_pipeline(
     policy_overrides: Optional[Dict[str, float]] = None,
     thread_index: Optional[ThreadIndex] = None,
     trust_graph: Optional[TrustGraph] = None,
+    community_store: Optional[CommunityStore] = None,
+    metadata_store: Optional[MetadataStore] = None,
 ) -> DefaultPipeline:
     kb = kb or IndexedKnowledgeBase()
+    if community_store and isinstance(kb, IndexedKnowledgeBase):
+        kb.community_store = community_store
+    if metadata_store and isinstance(kb, IndexedKnowledgeBase):
+        kb.metadata_store = metadata_store
     refiner = SimpleFeedbackRefiner(kb=kb, trust_graph=trust_graph)
+    embedder = SimpleHashEmbedder()
+    if isinstance(kb.ingestion, AdvancedIngestionPipeline) and isinstance(
+        kb.ingestion.distiller, HeuristicDistiller
+    ):
+        kb.ingestion.distiller.embedder = embedder
     return DefaultPipeline(
-        query_engine=SimpleQueryEngine(cache=SimplePlanCache(), refiner=refiner),
+        query_engine=SimpleQueryEngine(
+            cache=SimplePlanCache(),
+            refiner=refiner,
+            embedder=embedder,
+        ),
         retrieval_engine=PlanDrivenRetrieval(kb=kb),
         analysis_engine=SimpleAnalysis(policy=SimpleResponsePolicy(policy_overrides)),
         brain=SimpleBrain(),
-        community=SimpleCommunity(thread_index=thread_index, trust_graph=trust_graph),
+        community=SimpleCommunity(
+            thread_index=thread_index, trust_graph=trust_graph, store=community_store
+        ),
     )

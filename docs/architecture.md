@@ -43,6 +43,16 @@ deterministic core and optional LLM synthesis.
 - `cli.py` demo CLI for ingestion and querying.
 - `storage.py` saves/loads indices and atom store snapshots.
 - Community graph persistence is supported via thread/trust snapshots.
+- `community_store` snapshots include threads and validation records.
+- `metadata_store` persists document/atom/author metadata.
+- `adapters/` will hold production DB adapters (e.g., Postgres).
+- `jobs.py` provides ingestion job queue scaffolding.
+- `job_handlers.py` provides ingestion job handlers.
+- `config.py` centralizes adapter configuration via env vars.
+- `factory.py` builds adapter instances from config.
+- `embedder.py` defines embedding interface and a deterministic stub.
+- `adapters/openai_embedder.py` placeholder for production embeddings.
+- `adapters/local_embedder.py` local sentence-transformers embedder.
 
 5. **Analysis Orchestrator**
    - Evidence scoring, conflict detection, confidence estimation.

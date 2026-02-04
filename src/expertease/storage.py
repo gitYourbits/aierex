@@ -8,7 +8,9 @@ from typing import Dict, Optional
 from expertease.impl.simple import (
     InMemoryAtomStore,
     InMemoryCategoryIndex,
+    InMemoryCommunityStore,
     InMemoryGraphIndex,
+    InMemoryMetadataStore,
     InMemoryTemporalIndex,
     InMemoryThreadIndex,
     InMemoryTrustGraph,
@@ -27,6 +29,8 @@ class StorageManager:
     trust_scores: Optional[Dict[str, float]] = None
     thread_index: Optional[InMemoryThreadIndex] = None
     trust_graph: Optional[InMemoryTrustGraph] = None
+    community_store: Optional[InMemoryCommunityStore] = None
+    metadata_store: Optional[InMemoryMetadataStore] = None
 
     def save_all(self) -> None:
         self.base_path.mkdir(parents=True, exist_ok=True)
@@ -46,6 +50,10 @@ class StorageManager:
             self.thread_index.save(str(self.base_path / "threads.json"))
         if self.trust_graph:
             self.trust_graph.save(str(self.base_path / "trust_graph.json"))
+        if self.community_store:
+            self.community_store.save(str(self.base_path / "community.json"))
+        if self.metadata_store:
+            self.metadata_store.save(str(self.base_path / "metadata.json"))
 
     def load_all(self) -> None:
         if self.atom_store:
@@ -64,6 +72,10 @@ class StorageManager:
             self._load_if_exists(self.thread_index, "threads.json")
         if self.trust_graph:
             self._load_if_exists(self.trust_graph, "trust_graph.json")
+        if self.community_store:
+            self._load_if_exists(self.community_store, "community.json")
+        if self.metadata_store:
+            self._load_if_exists(self.metadata_store, "metadata.json")
 
     def _load_if_exists(self, store: object, filename: str) -> None:
         target = self.base_path / filename
