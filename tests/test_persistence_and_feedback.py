@@ -17,6 +17,7 @@ from expertease.api import (
 from expertease.job_handlers import IngestionJobHandler
 from expertease.jobs import Job, JobQueue, JobRunner
 from expertease.config import load_adapter_config
+from expertease.impl.simple import DeterministicQueryParser
 from expertease.core.community_models import Thread, ValidationRecord
 from expertease.core.models import ActionType, Response
 from expertease.impl import (
@@ -27,6 +28,7 @@ from expertease.impl import (
     IndexedKnowledgeBase,
     build_indexed_pipeline,
 )
+from expertease.adapters import SqliteMetadataStore
 from expertease.core.embedder import SimpleHashEmbedder
 from expertease.serialization import serialize_bundle, serialize_response
 from expertease.storage import StorageManager
@@ -225,6 +227,27 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
             self.assertIn("atom-1", fresh.list_atoms())
             self.assertIn("ada", fresh.list_authors())
 
+    def test_sqlite_metadata_store(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "meta.db"
+            store = SqliteMetadataStore(str(path))
+            store.put_document("doc-1", {"source": "test"})
+            self.assertEqual(store.get_document("doc-1")["source"], "test")
+
+    def test_postgres_metadata_store_optional(self) -> None:
+        import os
+
+        dsn = os.getenv("EXPERTEASE_POSTGRES_DSN")
+        if not dsn:
+            self.skipTest("Postgres DSN not configured")
+        try:
+            from expertease.adapters import PostgresMetadataStore
+        except ImportError:
+            self.skipTest("psycopg2 not installed")
+        store = PostgresMetadataStore(dsn)
+        store.put_document("doc-1", {"source": "test"})
+        self.assertEqual(store.get_document("doc-1")["source"], "test")
+
     def test_ingestion_writes_metadata(self) -> None:
         kb = IndexedKnowledgeBase()
         metadata_store = InMemoryMetadataStore()
@@ -288,6 +311,55 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         plan = service.plan(QueryRequest(text="Testing", tenant_id="t1")).plan
         self.assertEqual(plan.scope.get("tenant"), "t1")
 
+    def test_parser_constraints(self) -> None:
+        parser = DeterministicQueryParser()
+        plan = parser.parse(Query(text="Give a brief summary, strict"))
+        self.assertTrue(plan.constraints.get("summary"))
+        self.assertTrue(plan.constraints.get("strict"))
+        plan = parser.parse(Query(text="Explain for beginner with opposing views"))
+        self.assertTrue(plan.constraints.get("beginner_level"))
+        self.assertTrue(plan.constraints.get("opposing_views"))
+        plan = parser.parse(Query(text="Expert level deep dive"))
+        self.assertTrue(plan.constraints.get("expert_level"))
+
+    def test_parser_author_kb_scope(self) -> None:
+        parser = DeterministicQueryParser()
+        plan = parser.parse(Query(text="Explain [author: Ada] using [kb: ML101]"))
+        self.assertIn("Ada", plan.scope.get("authors", []))
+        self.assertIn("ML101", plan.scope.get("kbs", []))
+
+    def test_parser_time_scope(self) -> None:
+        parser = DeterministicQueryParser()
+        plan = parser.parse(Query(text="Latest trends in 2023"))
+        self.assertEqual(plan.scope.get("time", {}).get("year"), "2023")
+        plan = parser.parse(Query(text="latest research"))
+        self.assertTrue(plan.scope.get("time", {}).get("recent"))
+        plan = parser.parse(Query(text="Trends 2020-2023"))
+        self.assertEqual(plan.scope.get("time", {}).get("from"), "2020")
+        self.assertEqual(plan.scope.get("time", {}).get("to"), "2023")
+
+    def test_parser_combined_scopes(self) -> None:
+        parser = DeterministicQueryParser()
+        plan = parser.parse(Query(text="latest [author: Ada] [kb: ML101]"))
+        self.assertTrue(plan.scope.get("time", {}).get("recent"))
+        self.assertIn("Ada", plan.scope.get("authors", []))
+        self.assertIn("ML101", plan.scope.get("kbs", []))
+
+    def test_dependency_graph_relation(self) -> None:
+        parser = DeterministicQueryParser()
+        plan = parser.parse(Query(text="Explain X and if Y then Z"))
+        deps = plan.plan_metadata.get("dependencies", [])
+        self.assertTrue(any("conditional:" in edge[1] for edge in deps))
+
+    def test_plan_cache_invalidation_on_ingest(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        engine = pipeline.query_engine
+        plan = engine.plan(Query(text="Testing"))
+        self.assertIsNotNone(engine.cache.get(plan.cache_key))
+        kb.ingest(["New doc"], source="test")
+        self.assertIsNone(engine.cache.get(plan.cache_key))
+
     def test_tenant_scoped_retrieval(self) -> None:
         kb = IndexedKnowledgeBase()
         metadata_store = InMemoryMetadataStore()
@@ -309,6 +381,70 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
     def test_embedder_determinism(self) -> None:
         embedder = SimpleHashEmbedder(dim=4)
         self.assertEqual(embedder.embed("test"), embedder.embed("test"))
+
+    def test_local_embedder_default_smoke(self) -> None:
+        try:
+            from expertease.adapters import LocalSentenceTransformerEmbedder
+        except ImportError:
+            self.skipTest("sentence-transformers not installed")
+        embedder = LocalSentenceTransformerEmbedder("all-MiniLM-L6-v2")
+        values = embedder.embed("test")
+        self.assertTrue(values)
+
+    def test_qdrant_smoke(self) -> None:
+        try:
+            from expertease.adapters import QdrantVectorIndex
+        except ImportError:
+            self.skipTest("qdrant-client not installed")
+        with self.assertRaises(Exception):
+            QdrantVectorIndex("http://localhost:6333", "expertease_test")
+
+    def test_qdrant_integration_optional(self) -> None:
+        import os
+
+        url = os.getenv("EXPERTEASE_QDRANT_URL")
+        collection = os.getenv("EXPERTEASE_QDRANT_COLLECTION")
+        if not url or not collection:
+            self.skipTest("Qdrant env not configured")
+        try:
+            from expertease.adapters import QdrantVectorIndex
+        except ImportError:
+            self.skipTest("qdrant-client not installed")
+
+        index = QdrantVectorIndex(url, collection)
+        from expertease.core.models import KnowledgeAtom, Query
+
+        atom = KnowledgeAtom(
+            atom_id="q1",
+            text="Testing improves quality.",
+            kind="claim",
+            source="qdrant",
+            embedding=[0.1, 0.2, 0.3, 0.4],
+            metadata={},
+        )
+        index.add([atom])
+        query = Query(text="Testing", metadata={"embedding": [0.1, 0.2, 0.3, 0.4]})
+        results = index.search(query, limit=1)
+        self.assertTrue(results)
+
+    def test_neo4j_integration_optional(self) -> None:
+        import os
+
+        uri = os.getenv("EXPERTEASE_NEO4J_URI")
+        user = os.getenv("EXPERTEASE_NEO4J_USER")
+        password = os.getenv("EXPERTEASE_NEO4J_PASSWORD")
+        if not uri or not user or not password:
+            self.skipTest("Neo4j env not configured")
+        try:
+            from expertease.adapters import Neo4jGraphIndex
+        except ImportError:
+            self.skipTest("neo4j not installed")
+        index = Neo4jGraphIndex(uri, user, password)
+        from expertease.core.models import KnowledgeEdge
+
+        index.add_edges([KnowledgeEdge(source_id="a", target_id="b", relation="related")])
+        neighbors = index.neighbors(["a"], hops=1)
+        self.assertIn("b", neighbors)
 
     def test_tenant_guard(self) -> None:
         kb = IndexedKnowledgeBase()
@@ -418,6 +554,77 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         summary = response.response["metadata"].get("dispute_summary", {})
         self.assertEqual(summary.get("contested_count"), 1)
 
+    def test_summary_constraint_output(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["A. B. C."], source="test"))
+        plan = pipeline.query_engine.plan(Query(text="summary of testing"))
+        plan.constraints["summary"] = True
+        response = pipeline.analysis_engine.evaluate(plan, pipeline.retrieval_engine.retrieve(plan))
+        self.assertNotIn("B", response.answer)
+
+    def test_opposing_views_output(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Yes. No."], source="test"))
+        plan = pipeline.query_engine.plan(Query(text="opposing views on testing"))
+        plan.constraints["opposing_views"] = True
+        response = pipeline.analysis_engine.evaluate(plan, pipeline.retrieval_engine.retrieve(plan))
+        self.assertIn("Conflicting viewpoints", response.answer)
+
+    def test_beginner_expert_prefix(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["A."], source="test"))
+        plan = pipeline.query_engine.plan(Query(text="beginner explanation"))
+        plan.constraints["beginner_level"] = True
+        response = pipeline.analysis_engine.evaluate(plan, pipeline.retrieval_engine.retrieve(plan))
+        self.assertTrue(response.answer.startswith("Beginner-friendly:"))
+        plan.constraints = {"expert_level": True}
+        response = pipeline.analysis_engine.evaluate(plan, pipeline.retrieval_engine.retrieve(plan))
+        self.assertTrue(response.answer.startswith("Expert-level detail:"))
+
+    def test_step_by_step_format(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Step one. Step two."], source="test"))
+        plan = pipeline.query_engine.plan(Query(text="step by step"))
+        plan.constraints["step_by_step"] = True
+        response = pipeline.analysis_engine.evaluate(plan, pipeline.retrieval_engine.retrieve(plan))
+        self.assertIn("Step-by-step", response.answer)
+
     def test_drift_flag(self) -> None:
         kb = IndexedKnowledgeBase()
         community_store = InMemoryCommunityStore()
@@ -438,6 +645,30 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         service.update_thread(ThreadUpdateRequest(thread_id="t2", status="contested"))
         response = service.answer(QueryRequest(text="Testing"))
         self.assertTrue(response.response["metadata"].get("drift_flag", False))
+
+    def test_drift_invalidation(self) -> None:
+        kb = IndexedKnowledgeBase()
+        community_store = InMemoryCommunityStore()
+        pipeline = build_indexed_pipeline(kb=kb, community_store=community_store)
+        engine = pipeline.query_engine
+        plan = engine.plan(Query(text="Testing"))
+        self.assertIsNotNone(engine.cache.get(plan.cache_key))
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Testing improves quality."], source="test"))
+        atom_id = next(iter(kb.atom_store.list_ids()))
+        service.create_thread(ThreadRequest(thread_id="t1", atom_ids=[atom_id], title="Debate 1"))
+        service.create_thread(ThreadRequest(thread_id="t2", atom_ids=[atom_id], title="Debate 2"))
+        service.update_thread(ThreadUpdateRequest(thread_id="t1", status="contested"))
+        service.update_thread(ThreadUpdateRequest(thread_id="t2", status="contested"))
+        _ = service.answer(QueryRequest(text="Testing"))
+        self.assertIsNone(engine.cache.get(plan.cache_key))
 
     def test_weighted_validation_updates(self) -> None:
         kb = IndexedKnowledgeBase()

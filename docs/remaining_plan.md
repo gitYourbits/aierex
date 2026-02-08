@@ -26,8 +26,10 @@ Goal: replace in‑memory stores with scalable persistence.
 
 Deliverables
 - Vector DB adapter (Qdrant/Pinecone/Weaviate). (stub + qdrant partial impl)
-- Graph DB adapter (Neo4j/RedisGraph). (stub added)
-- Metadata store (Postgres). (stub added)
+- Qdrant integration test (skippable). (added)
+- Graph DB adapter (Neo4j/RedisGraph). (basic impl added)
+- Metadata store (Postgres). (basic impl added)
+- Metadata store (SQLite). (local impl added)
 - Tenant-aware metadata storage approach documented in adapter stub.
 - Background ingestion jobs with retries/batching. (scaffolded + CLI + tenant metadata)
 - Snapshot/restore for all stores.
@@ -37,7 +39,8 @@ Deliverables
 - Tenant guard in API service layer. (done)
 - Tenant guard on ingestion. (done)
 - Embedder interface + stub. (done)
-- Configurable embedder selection. (local embedder added)
+- Configurable embedder selection. (local embedder defaulted)
+- Environment variable documentation. (done)
 
 Acceptance criteria
 - End‑to‑end ingestion + retrieval at scale.
@@ -49,10 +52,12 @@ Acceptance criteria
 Goal: upgrade query planning beyond heuristics.
 
 Deliverables
-- Deterministic parser for intent + constraints.
-- Dependency graph construction for multi‑part queries.
-- Scope resolution by KB/author/time constraints.
-- Plan cache invalidation policies.
+- Deterministic parser for intent + constraints. (done)
+- Constraint expansion for level/opposing views. (done)
+- Step-by-step response formatting. (done)
+- Dependency graph construction for multi‑part queries. (improved)
+- Scope resolution by KB/author/time constraints. (done)
+- Plan cache invalidation policies. (done)
 
 Acceptance criteria
 - SQP is stable, cached, and testable.

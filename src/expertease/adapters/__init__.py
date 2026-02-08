@@ -4,6 +4,7 @@ from expertease.adapters.openai_embedder import OpenAIEmbedder
 from expertease.adapters.postgres_metadata import PostgresMetadataStore
 from expertease.adapters.qdrant_vector import QdrantVectorIndex
 from expertease.adapters.redis_queue import RedisJobQueue
+from expertease.adapters.sqlite_metadata import SqliteMetadataStore
 
 __all__ = [
     "Neo4jGraphIndex",
@@ -12,4 +13,5 @@ __all__ = [
     "PostgresMetadataStore",
     "QdrantVectorIndex",
     "RedisJobQueue",
+    "SqliteMetadataStore",
 ]

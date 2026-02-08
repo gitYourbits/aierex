@@ -17,6 +17,14 @@ class PlanCache(ABC):
     def put(self, cache_key: str, plan: StructuredQueryPlan) -> None:
         raise NotImplementedError
 
+    @abstractmethod
+    def invalidate(self, cache_key: str) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def invalidate_all(self) -> None:
+        raise NotImplementedError
+
 
 class FeedbackRefiner(ABC):
     """Refines plans using explicit/implicit feedback signals."""

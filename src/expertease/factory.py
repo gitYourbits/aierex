@@ -6,6 +6,7 @@ from expertease.adapters import (
     OpenAIEmbedder,
     PostgresMetadataStore,
     QdrantVectorIndex,
+    SqliteMetadataStore,
 )
 from expertease.config import AdapterConfig
 from expertease.core.embedder import Embedder, SimpleHashEmbedder
@@ -39,14 +40,17 @@ def build_graph_index(config: AdapterConfig) -> GraphIndex:
 def build_metadata_store(config: AdapterConfig) -> MetadataStore:
     if config.postgres_dsn:
         return PostgresMetadataStore(config.postgres_dsn)
+    if config.sqlite_path:
+        return SqliteMetadataStore(config.sqlite_path)
     raise NotImplementedError("No metadata adapter configured.")
 
 
 def build_embedder(config: AdapterConfig) -> Embedder:
     if config.openai_api_key and config.openai_embed_model:
         return OpenAIEmbedder(config.openai_api_key, config.openai_embed_model)
-    if config.local_embed_model:
-        return LocalSentenceTransformerEmbedder(config.local_embed_model)
+    model = config.local_embed_model or config.local_embed_default
+    if model:
+        return LocalSentenceTransformerEmbedder(model)
     return SimpleHashEmbedder()
 
 

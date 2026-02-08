@@ -53,6 +53,7 @@ deterministic core and optional LLM synthesis.
 - `embedder.py` defines embedding interface and a deterministic stub.
 - `adapters/openai_embedder.py` placeholder for production embeddings.
 - `adapters/local_embedder.py` local sentence-transformers embedder.
+- `adapters/sqlite_metadata.py` local SQLite metadata adapter.
 
 5. **Analysis Orchestrator**
    - Evidence scoring, conflict detection, confidence estimation.

@@ -49,6 +49,19 @@ Tenant metadata filter:
 python -m expertease.cli --show-metadata-tenant t1 --show-metadata-scope documents
 ```
 
+Local embeddings (default):
+
+By default, the system uses `all-MiniLM-L6-v2` if `sentence-transformers` is installed.
+Override with:
+
+```
+set EXPERTEASE_LOCAL_EMBED_MODEL=all-MiniLM-L6-v2
+```
+
+Environment configuration:
+
+- See `docs/env.md` for adapter and embedder env vars.
+
 With snapshots:
 
 ```

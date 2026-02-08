@@ -40,7 +40,7 @@ from expertease.core.models import (
 )
 from expertease.core.policy import ResponsePolicy, SimpleResponsePolicy
 from expertease.core.planning import FeedbackRefiner, PlanCache
-from expertease.core.query import QueryUnderstandingEngine
+from expertease.core.query import QueryParser, QueryUnderstandingEngine
 from expertease.core.retrieval import RetrievalEngine
 from expertease.core.store import KnowledgeAtomStore
 from expertease.pipeline import DefaultPipeline
@@ -612,6 +612,7 @@ class IndexedKnowledgeBase(KnowledgeBase):
     trust_scores: Dict[str, float] = field(default_factory=dict)
     community_store: Optional[InMemoryCommunityStore] = None
     metadata_store: Optional[MetadataStore] = None
+    plan_invalidator: Optional[PlanInvalidator] = None
 
     def ingest(self, documents: Iterable[str], *, source: Optional[str] = None) -> None:
         distilled = self.ingestion.ingest(documents, source=source)
@@ -659,6 +660,8 @@ class IndexedKnowledgeBase(KnowledgeBase):
                             author,
                             {"name": author, "source": atom.source},
                         )
+        if self.plan_invalidator:
+            self.plan_invalidator.invalidate_for_kb_update()
 
     @staticmethod
     def _tenant_from_source(source: Optional[str]) -> Optional[str]:
@@ -689,6 +692,12 @@ class SimplePlanCache(PlanCache):
 
     def put(self, cache_key: str, plan: StructuredQueryPlan) -> None:
         self._cache[cache_key] = plan
+
+    def invalidate(self, cache_key: str) -> None:
+        self._cache.pop(cache_key, None)
+
+    def invalidate_all(self) -> None:
+        self._cache.clear()
 
 
 @dataclass
@@ -725,6 +734,14 @@ class SimpleFeedbackRefiner(FeedbackRefiner):
             )
         return plan
 
+
+@dataclass
+class PlanInvalidator:
+    cache: PlanCache
+
+    def invalidate_for_kb_update(self) -> None:
+        self.cache.invalidate_all()
+
     def _reputation_weight(self, user_id: str) -> float:
         if not self.kb or not self.kb.community_store:
             return 1.0
@@ -750,12 +767,9 @@ class SimpleMemory(MemoryStore):
 
 
 @dataclass
-class SimpleQueryEngine(QueryUnderstandingEngine):
-    cache: Optional[PlanCache] = None
-    refiner: Optional[FeedbackRefiner] = None
-    embedder: Optional[Embedder] = None
-
-    def plan(self, query: Query) -> StructuredQueryPlan:
+@dataclass
+class DeterministicQueryParser(QueryParser):
+    def parse(self, query: Query) -> StructuredQueryPlan:
         lowered = query.text.lower()
         if "compare" in lowered:
             intent = Intent.COMPARISON
@@ -768,9 +782,85 @@ class SimpleQueryEngine(QueryUnderstandingEngine):
 
         depth = Depth.DEEP if len(lowered.split()) > 12 else Depth.SHALLOW
         cache_key = f"{intent.value}:{depth.value}:{lowered}"
-        cached = self.cache.get(cache_key) if self.cache else None
-        if cached:
-            return cached
+        subquestions = SimpleQueryEngine._decompose(lowered)
+        dependencies = SimpleQueryEngine._dependency_graph(subquestions)
+        scope = SimpleQueryEngine._resolve_scope(lowered)
+        constraints = self._resolve_constraints(lowered)
+        scope.update(self._resolve_time_scope(lowered))
+        scope.update(self._resolve_kb_scope(lowered))
+        scope.update(self._resolve_author_scope(lowered))
+        return StructuredQueryPlan(
+            intent=intent,
+            depth=depth,
+            scope=scope,
+            constraints=constraints,
+            expected_output="explanation",
+            confidence_threshold=0.6,
+            plan_metadata={"subquestions": subquestions, "dependencies": dependencies},
+            original_query=query,
+            cache_key=cache_key,
+        )
+
+    @staticmethod
+    def _resolve_constraints(text: str) -> Dict[str, object]:
+        constraints: Dict[str, object] = {}
+        if "strict" in text or "must" in text:
+            constraints["strict"] = True
+        if "brief" in text or "summary" in text:
+            constraints["summary"] = True
+        if "steps" in text or "step by step" in text:
+            constraints["step_by_step"] = True
+        if "expert" in text:
+            constraints["expert_level"] = True
+        if "beginner" in text or "basic" in text:
+            constraints["beginner_level"] = True
+        if "opposing views" in text or "counterarguments" in text:
+            constraints["opposing_views"] = True
+        return constraints
+
+    @staticmethod
+    def _resolve_time_scope(text: str) -> Dict[str, object]:
+        range_match = re.search(r"\b(19|20)\d{2}\s*-\s*(19|20)\d{2}\b", text)
+        if range_match:
+            return {
+                "time": {"from": range_match.group(0).split("-")[0].strip(), "to": range_match.group(0).split("-")[1].strip()}
+            }
+        match = re.search(r"\b(19|20)\d{2}\b", text)
+        if match:
+            return {"time": {"year": match.group(0)}}
+        if "recent" in text or "latest" in text:
+            return {"time": {"recent": True}}
+        return {}
+
+    @staticmethod
+    def _resolve_kb_scope(text: str) -> Dict[str, object]:
+        kb_match = re.findall(r"\[kb:\s*([^\]]+)\]", text)
+        if kb_match:
+            return {"kbs": [item.strip() for item in kb_match]}
+        return {}
+
+    @staticmethod
+    def _resolve_author_scope(text: str) -> Dict[str, object]:
+        author_match = re.findall(r"\[author:\s*([^\]]+)\]", text)
+        if author_match:
+            return {"authors": [item.strip() for item in author_match]}
+        return {}
+
+
+@dataclass
+class SimpleQueryEngine(QueryUnderstandingEngine):
+    cache: Optional[PlanCache] = None
+    refiner: Optional[FeedbackRefiner] = None
+    embedder: Optional[Embedder] = None
+    parser: Optional[QueryParser] = None
+
+    def plan(self, query: Query) -> StructuredQueryPlan:
+        parser = self.parser or DeterministicQueryParser()
+        if self.cache:
+            cache_key = parser.parse(query).cache_key
+            cached = self.cache.get(cache_key)
+            if cached:
+                return cached
         query_metadata = dict(query.metadata)
         if self.embedder and "embedding" not in query_metadata:
             query_metadata["embedding"] = self.embedder.embed(query.text)
@@ -780,22 +870,9 @@ class SimpleQueryEngine(QueryUnderstandingEngine):
             session_id=query.session_id,
             metadata=query_metadata,
         )
-        subquestions = self._decompose(lowered)
-        dependencies = self._dependency_graph(subquestions)
-        scope = self._resolve_scope(lowered)
-        plan = StructuredQueryPlan(
-            intent=intent,
-            depth=depth,
-            scope=scope,
-            constraints={},
-            expected_output="explanation",
-            confidence_threshold=0.6,
-            plan_metadata={"subquestions": subquestions, "dependencies": dependencies},
-            original_query=embedded_query,
-            cache_key=cache_key,
-        )
+        plan = parser.parse(embedded_query)
         if self.cache:
-            self.cache.put(cache_key, plan)
+            self.cache.put(plan.cache_key, plan)
         return plan
 
     @staticmethod
@@ -815,7 +892,12 @@ class SimpleQueryEngine(QueryUnderstandingEngine):
             return []
         edges = []
         for idx in range(1, len(subquestions)):
-            edges.append((subquestions[idx - 1], subquestions[idx]))
+            prev = subquestions[idx - 1]
+            curr = subquestions[idx]
+            relation = "then"
+            if "if " in curr:
+                relation = "conditional"
+            edges.append((prev, f"{relation}:{curr}"))
         return edges
 
     @staticmethod
@@ -1015,6 +1097,19 @@ class SimpleAnalysis(AnalysisOrchestrator):
                 },
             )
 
+        if plan.constraints.get("opposing_views"):
+            comparison = self._format_comparison(result.bundle)
+            return Response(
+                action=ActionType.ANSWER,
+                answer=comparison,
+                confidence=0.5,
+                citations=[item.source for item in result.bundle.evidence[:3]],
+                metadata={
+                    "reason": "opposing_views_requested",
+                    "bundle": self._format_bundle(result.bundle),
+                },
+            )
+
         if len(result.bundle.evidence) < self.policy.min_evidence(plan.intent):
             return Response(
                 action=ActionType.CLARIFY,
@@ -1045,6 +1140,14 @@ class SimpleAnalysis(AnalysisOrchestrator):
             )
 
         combined = " ".join(item.content for item in result.bundle.evidence[:3])
+        if plan.constraints.get("summary"):
+            combined = " ".join(item.content for item in result.bundle.evidence[:1])
+        if plan.constraints.get("step_by_step"):
+            combined = self._format_steps(result.bundle)
+        if plan.constraints.get("beginner_level"):
+            combined = f"Beginner-friendly: {combined}"
+        if plan.constraints.get("expert_level"):
+            combined = f"Expert-level detail: {combined}"
         provenance = result.bundle.metadata.get("provenance", {})
         author_note = ""
         if provenance.get("authors"):
@@ -1077,6 +1180,15 @@ class SimpleAnalysis(AnalysisOrchestrator):
         for item in bundle.evidence[:4]:
             parts.append(f"- {item.content}")
         return "Conflicting viewpoints:\n" + "\n".join(parts)
+
+    @staticmethod
+    def _format_steps(bundle: EvidenceBundle) -> str:
+        if not bundle.evidence:
+            return "There is not enough evidence to outline steps."
+        steps = []
+        for idx, item in enumerate(bundle.evidence[:5], start=1):
+            steps.append(f"{idx}) {item.content}")
+        return "Step-by-step:\n" + "\n".join(steps)
 
     @staticmethod
     def _format_bundle(bundle: EvidenceBundle) -> Dict[str, object]:
@@ -1128,6 +1240,7 @@ class SimpleCommunity(CommunityRouter):
     thread_index: Optional[ThreadIndex] = None
     trust_graph: Optional[TrustGraph] = None
     store: Optional[CommunityStore] = None
+    plan_invalidator: Optional[PlanInvalidator] = None
 
     def route(self, response: Response) -> Response:
         avg_trust = response.metadata.get("avg_trust", 0.0)
@@ -1149,6 +1262,8 @@ class SimpleCommunity(CommunityRouter):
         response = self._annotate_resolved(response)
         response = self._annotate_dispute_summary(response)
         response = self._annotate_drift(response)
+        if response.metadata.get("drift_flag") and self.plan_invalidator:
+            self.plan_invalidator.invalidate_for_kb_update()
         if response.action == ActionType.ANSWER and (
             avg_trust < -0.2 or contradiction_density > 0.75
         ):
@@ -1581,6 +1696,10 @@ def build_indexed_pipeline(
         kb.community_store = community_store
     if metadata_store and isinstance(kb, IndexedKnowledgeBase):
         kb.metadata_store = metadata_store
+    if isinstance(kb, IndexedKnowledgeBase):
+        kb.plan_invalidator = invalidator
+    cache = SimplePlanCache()
+    invalidator = PlanInvalidator(cache=cache)
     refiner = SimpleFeedbackRefiner(kb=kb, trust_graph=trust_graph)
     embedder = SimpleHashEmbedder()
     if isinstance(kb.ingestion, AdvancedIngestionPipeline) and isinstance(
@@ -1588,15 +1707,14 @@ def build_indexed_pipeline(
     ):
         kb.ingestion.distiller.embedder = embedder
     return DefaultPipeline(
-        query_engine=SimpleQueryEngine(
-            cache=SimplePlanCache(),
-            refiner=refiner,
-            embedder=embedder,
-        ),
+        query_engine=SimpleQueryEngine(cache=cache, refiner=refiner, embedder=embedder),
         retrieval_engine=PlanDrivenRetrieval(kb=kb),
         analysis_engine=SimpleAnalysis(policy=SimpleResponsePolicy(policy_overrides)),
         brain=SimpleBrain(),
         community=SimpleCommunity(
-            thread_index=thread_index, trust_graph=trust_graph, store=community_store
+            thread_index=thread_index,
+            trust_graph=trust_graph,
+            store=community_store,
+            plan_invalidator=invalidator,
         ),
     )
