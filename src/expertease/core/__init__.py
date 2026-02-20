@@ -18,7 +18,7 @@ from expertease.core.community_models import Thread, ThreadStatus, ValidationRec
 from expertease.core.community_store import CommunityStore
 from expertease.core.embedder import Embedder, SimpleHashEmbedder
 from expertease.core.metadata_store import MetadataStore
-from expertease.core.policy import ResponsePolicy, SimpleResponsePolicy
+from expertease.core.policy import ResponsePolicy, SimpleResponsePolicy, TenantPolicyRegistry
 from expertease.core.store import KnowledgeAtomStore
 
 __all__ = [
@@ -43,6 +43,7 @@ __all__ = [
     "MetadataStore",
     "ResponsePolicy",
     "SimpleResponsePolicy",
+    "TenantPolicyRegistry",
     "Query",
     "Response",
     "RetrievalResult",

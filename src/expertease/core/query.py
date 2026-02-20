@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import Any, Dict
 
 from expertease.core.models import Query, StructuredQueryPlan
 
@@ -10,6 +11,15 @@ class QueryParser(ABC):
 
     @abstractmethod
     def parse(self, query: Query) -> StructuredQueryPlan:
+        raise NotImplementedError
+
+
+class SubconsciousIntentDetector(ABC):
+    """Optional LLM-assisted detector for latent intent and constraints."""
+
+    @abstractmethod
+    def detect(self, query: Query) -> Dict[str, Any]:
+        """Return optional hints such as intent/depth/constraints."""
         raise NotImplementedError
 
 

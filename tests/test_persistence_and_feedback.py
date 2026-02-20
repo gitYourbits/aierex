@@ -19,7 +19,7 @@ from expertease.jobs import Job, JobQueue, JobRunner
 from expertease.config import load_adapter_config
 from expertease.impl.simple import DeterministicQueryParser
 from expertease.core.community_models import Thread, ValidationRecord
-from expertease.core.models import ActionType, Response
+from expertease.core.models import ActionType, Query, Response
 from expertease.impl import (
     InMemoryCommunityStore,
     InMemoryMetadataStore,
@@ -338,6 +338,34 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         self.assertEqual(plan.scope.get("time", {}).get("from"), "2020")
         self.assertEqual(plan.scope.get("time", {}).get("to"), "2023")
 
+    def test_subconscious_metadata_hints_applied(self) -> None:
+        parser = DeterministicQueryParser()
+        plan = parser.parse(
+            Query(
+                text="Help me with rollout options",
+                metadata={
+                    "subconscious_hints": {
+                        "intent_hint": "decision",
+                        "depth_hint": "expert",
+                        "constraints": {"strict": True},
+                        "subconscious_summary": "risk_averse",
+                    }
+                },
+            )
+        )
+        self.assertEqual(plan.intent.value, "decision")
+        self.assertEqual(plan.depth.value, "expert")
+        self.assertTrue(plan.constraints.get("strict"))
+        self.assertEqual(plan.scope.get("subconscious_summary"), "risk_averse")
+
+    def test_subconscious_rule_fallback_applied(self) -> None:
+        parser = DeterministicQueryParser()
+        plan = parser.parse(Query(text="I am not sure, give me board-ready advice"))
+        self.assertEqual(plan.intent.value, "decision")
+        self.assertTrue(plan.constraints.get("step_by_step"))
+        self.assertTrue(plan.constraints.get("beginner_level"))
+        self.assertTrue(plan.constraints.get("strict"))
+
     def test_parser_combined_scopes(self) -> None:
         parser = DeterministicQueryParser()
         plan = parser.parse(Query(text="latest [author: Ada] [kb: ML101]"))
@@ -350,6 +378,79 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         plan = parser.parse(Query(text="Explain X and if Y then Z"))
         deps = plan.plan_metadata.get("dependencies", [])
         self.assertTrue(any("conditional:" in edge[1] for edge in deps))
+
+    def test_novelty_filter_reduces_duplicates(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Repeat point. Repeat point."], source="test"))
+        bundle = service.retrieve(QueryRequest(text="Repeat")).bundle
+        contents = [item["content"] for item in bundle["evidence"]]
+        self.assertEqual(len(contents), len(set(contents)))
+
+    def test_supersession_prefers_newer(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(
+            IngestRequest(
+                documents=[
+                    "Policy statement in 2020. Policy statement in 2023."
+                ],
+                source="test",
+            )
+        )
+        bundle = service.retrieve(QueryRequest(text="Policy statement")).bundle
+        contents = [item["content"] for item in bundle["evidence"]]
+        self.assertTrue(any("2023" in text for text in contents))
+
+    def test_confidence_bounds(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["One relevant statement."], source="test"))
+        bundle = service.retrieve(QueryRequest(text="statement")).bundle
+        self.assertGreaterEqual(bundle["confidence"], 0.0)
+        self.assertLessEqual(bundle["confidence"], 1.0)
+
+    def test_confidence_drops_with_conflict_penalty(self) -> None:
+        scorer = PlanDrivenRetrieval._compute_confidence
+        low_conf = scorer(
+            evidence_count=3,
+            contradiction_density=0.9,
+            avg_trust=0.2,
+            novelty_ratio=1.0,
+            conflict_cluster_count=4,
+        )
+        high_conf = scorer(
+            evidence_count=3,
+            contradiction_density=0.1,
+            avg_trust=0.2,
+            novelty_ratio=1.0,
+            conflict_cluster_count=0,
+        )
+        self.assertLess(low_conf, high_conf)
 
     def test_plan_cache_invalidation_on_ingest(self) -> None:
         kb = IndexedKnowledgeBase()
@@ -588,6 +689,22 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         response = pipeline.analysis_engine.evaluate(plan, pipeline.retrieval_engine.retrieve(plan))
         self.assertIn("Conflicting viewpoints", response.answer)
 
+    def test_conflict_cluster_metadata(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["A. Not A."], source="test"))
+        result = service.retrieve(QueryRequest(text="A"))
+        clusters = result.bundle.get("metadata", {}).get("conflict_clusters", [])
+        self.assertIsInstance(clusters, list)
+
     def test_beginner_expert_prefix(self) -> None:
         kb = IndexedKnowledgeBase()
         pipeline = build_indexed_pipeline(kb=kb)
@@ -741,6 +858,90 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         expected_weight = 0.5 + (2 / 3)
         expected = 0.1 * expected_weight
         self.assertAlmostEqual(trust_graph.get_trust("u1", atom_id), expected, places=3)
+
+    def test_tenant_policy_profile_applied(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(
+            kb=kb,
+            tenant_policy_overrides={"t1": {"lookup.min_evidence": 3}},
+        )
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(
+            IngestRequest(
+                documents=["Testing improves reliability.", "Automated tests catch regressions."],
+                source="test",
+                tenant_id="t1",
+            )
+        )
+        tenant_response = service.answer(QueryRequest(text="testing", tenant_id="t1"))
+        self.assertEqual(tenant_response.response["action"], "clarify")
+
+    def test_brain_tone_adaptation(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(IngestRequest(documents=["Use clear language."], source="test"))
+        response = service.answer(QueryRequest(text="beginner explanation of testing"))
+        self.assertEqual(response.response["metadata"].get("tone"), "beginner")
+        self.assertIn(response.response["metadata"].get("depth_style"), {"concise", "balanced"})
+        self.assertIn(response.response["metadata"].get("assertiveness"), {"low", "medium", "high"})
+
+    def test_human_in_loop_recommendations(self) -> None:
+        kb = IndexedKnowledgeBase()
+        community_store = InMemoryCommunityStore()
+        pipeline = build_indexed_pipeline(kb=kb, community_store=community_store)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(
+            IngestRequest(documents=["Testing improves quality. [author: Ada]"], source="test")
+        )
+        atom_id = next(iter(kb.atom_store.list_ids()))
+        service.create_thread(
+            ThreadRequest(thread_id="t1", atom_ids=[atom_id], title="Testing discussion")
+        )
+        response = service.answer(QueryRequest(text="testing"))
+        hil = response.response["metadata"].get("human_in_loop", {})
+        self.assertIn("threads", hil)
+        self.assertIn("t1", hil["threads"])
+
+    def test_tenant_behavior_profile_applied(self) -> None:
+        pipeline = build_indexed_pipeline(
+            tenant_behavior_overrides={
+                "t1": {"caution_threshold": 0.2, "assertive_threshold": 0.5}
+            }
+        )
+        adapted = pipeline.brain.adapt(
+            Query(text="testing"),
+            Response(
+                action=ActionType.ANSWER,
+                answer="Testing helps quality.",
+                confidence=0.3,
+                citations=[],
+                metadata={"tenant": "t1", "constraints": {}, "depth": "shallow"},
+            ),
+        )
+        self.assertEqual(adapted.metadata.get("assertiveness"), "medium")
+        self.assertFalse(adapted.answer.startswith("Caution:"))
 
 
 if __name__ == "__main__":

@@ -68,9 +68,9 @@ class StructuredQueryPlan:
     constraints: Dict[str, Any]
     expected_output: str
     confidence_threshold: float
-    plan_metadata: Dict[str, Any] = field(default_factory=dict)
     original_query: Query
     cache_key: str
+    plan_metadata: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

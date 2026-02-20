@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import json
 import re
 import time
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from expertease.core.analysis import AnalysisOrchestrator
 from expertease.core.brain import BrainPolicy
@@ -38,9 +38,9 @@ from expertease.core.models import (
     RetrievalResult,
     StructuredQueryPlan,
 )
-from expertease.core.policy import ResponsePolicy, SimpleResponsePolicy
+from expertease.core.policy import ResponsePolicy, SimpleResponsePolicy, TenantPolicyRegistry
 from expertease.core.planning import FeedbackRefiner, PlanCache
-from expertease.core.query import QueryParser, QueryUnderstandingEngine
+from expertease.core.query import QueryParser, QueryUnderstandingEngine, SubconsciousIntentDetector
 from expertease.core.retrieval import RetrievalEngine
 from expertease.core.store import KnowledgeAtomStore
 from expertease.pipeline import DefaultPipeline
@@ -767,8 +767,72 @@ class SimpleMemory(MemoryStore):
 
 
 @dataclass
+class MetadataSubconsciousDetector(SubconsciousIntentDetector):
+    """Reads LLM-produced intent hints from query metadata."""
+
+    metadata_key: str = "subconscious_hints"
+
+    def detect(self, query: Query) -> Dict[str, Any]:
+        hints = query.metadata.get(self.metadata_key, {})
+        if isinstance(hints, dict):
+            return dict(hints)
+        return {}
+
+
+@dataclass
+class RuleBasedSubconsciousDetector(SubconsciousIntentDetector):
+    """Deterministic fallback when no LLM hints are available."""
+
+    def detect(self, query: Query) -> Dict[str, Any]:
+        text = query.text.lower()
+        hints: Dict[str, Any] = {}
+        constraints: Dict[str, bool] = {}
+        if "uncertain" in text or "not sure" in text or "anxious" in text:
+            constraints["step_by_step"] = True
+            constraints["beginner_level"] = True
+            hints["subconscious_summary"] = "user_needs_reassurance"
+        if "stakeholder" in text or "board" in text or "production risk" in text:
+            hints["intent_hint"] = Intent.DECISION.value
+            constraints["strict"] = True
+        if "deep dive" in text or "root cause" in text:
+            hints["depth_hint"] = Depth.EXPERT.value
+        if constraints:
+            hints["constraints"] = constraints
+        return hints
+
+
+@dataclass
+class SequentialSubconsciousDetector(SubconsciousIntentDetector):
+    detectors: List[SubconsciousIntentDetector] = field(default_factory=list)
+
+    def detect(self, query: Query) -> Dict[str, Any]:
+        merged: Dict[str, Any] = {}
+        merged_constraints: Dict[str, Any] = {}
+        for detector in self.detectors:
+            hints = detector.detect(query)
+            if not isinstance(hints, dict):
+                continue
+            constraints = hints.get("constraints")
+            if isinstance(constraints, dict):
+                merged_constraints.update(constraints)
+            for key, value in hints.items():
+                if key == "constraints":
+                    continue
+                if value is not None:
+                    merged[key] = value
+        if merged_constraints:
+            merged["constraints"] = merged_constraints
+        return merged
+
+
 @dataclass
 class DeterministicQueryParser(QueryParser):
+    subconscious_detector: Optional[SubconsciousIntentDetector] = field(
+        default_factory=lambda: SequentialSubconsciousDetector(
+            detectors=[MetadataSubconsciousDetector(), RuleBasedSubconsciousDetector()]
+        )
+    )
+
     def parse(self, query: Query) -> StructuredQueryPlan:
         lowered = query.text.lower()
         if "compare" in lowered:
@@ -789,6 +853,18 @@ class DeterministicQueryParser(QueryParser):
         scope.update(self._resolve_time_scope(lowered))
         scope.update(self._resolve_kb_scope(lowered))
         scope.update(self._resolve_author_scope(lowered))
+        detector_hints = self._subconscious_hints(query)
+        intent = self._intent_from_hint(detector_hints.get("intent_hint"), fallback=intent)
+        depth = self._depth_from_hint(detector_hints.get("depth_hint"), fallback=depth)
+        hinted_constraints = detector_hints.get("constraints", {})
+        if isinstance(hinted_constraints, dict):
+            constraints.update({k: v for k, v in hinted_constraints.items() if v is not None})
+        hinted_scope = detector_hints.get("scope", {})
+        if isinstance(hinted_scope, dict):
+            scope.update(hinted_scope)
+        if detector_hints.get("subconscious_summary"):
+            scope["subconscious_summary"] = detector_hints.get("subconscious_summary")
+        cache_key = f"{intent.value}:{depth.value}:{lowered}"
         return StructuredQueryPlan(
             intent=intent,
             depth=depth,
@@ -796,10 +872,42 @@ class DeterministicQueryParser(QueryParser):
             constraints=constraints,
             expected_output="explanation",
             confidence_threshold=0.6,
-            plan_metadata={"subquestions": subquestions, "dependencies": dependencies},
+            plan_metadata={
+                "subquestions": subquestions,
+                "dependencies": dependencies,
+                "subconscious_hints": detector_hints,
+            },
             original_query=query,
             cache_key=cache_key,
         )
+
+    def _subconscious_hints(self, query: Query) -> Dict[str, Any]:
+        detector_hints: Dict[str, Any] = {}
+        if not self.subconscious_detector:
+            return detector_hints
+        try:
+            raw_hints = self.subconscious_detector.detect(query)
+        except Exception:
+            return detector_hints
+        if isinstance(raw_hints, dict):
+            detector_hints.update(raw_hints)
+        return detector_hints
+
+    @staticmethod
+    def _intent_from_hint(intent_hint: object, *, fallback: Intent) -> Intent:
+        if isinstance(intent_hint, str):
+            for item in Intent:
+                if item.value == intent_hint.strip().lower():
+                    return item
+        return fallback
+
+    @staticmethod
+    def _depth_from_hint(depth_hint: object, *, fallback: Depth) -> Depth:
+        if isinstance(depth_hint, str):
+            for item in Depth:
+                if item.value == depth_hint.strip().lower():
+                    return item
+        return fallback
 
     @staticmethod
     def _resolve_constraints(text: str) -> Dict[str, object]:
@@ -856,11 +964,6 @@ class SimpleQueryEngine(QueryUnderstandingEngine):
 
     def plan(self, query: Query) -> StructuredQueryPlan:
         parser = self.parser or DeterministicQueryParser()
-        if self.cache:
-            cache_key = parser.parse(query).cache_key
-            cached = self.cache.get(cache_key)
-            if cached:
-                return cached
         query_metadata = dict(query.metadata)
         if self.embedder and "embedding" not in query_metadata:
             query_metadata["embedding"] = self.embedder.embed(query.text)
@@ -872,6 +975,9 @@ class SimpleQueryEngine(QueryUnderstandingEngine):
         )
         plan = parser.parse(embedded_query)
         if self.cache:
+            cached = self.cache.get(plan.cache_key)
+            if cached:
+                return cached
             self.cache.put(plan.cache_key, plan)
         return plan
 
@@ -967,6 +1073,9 @@ class PlanDrivenRetrieval(RetrievalEngine):
                 for item in evidence
                 if self._author_match(item.evidence_id, target_authors)
             ]
+        pre_novelty_count = len(evidence)
+        evidence = self._dedupe_evidence(evidence)
+        evidence = self._novelty_filter(evidence)
         evidence_ids = [e.evidence_id for e in evidence]
         contradiction_edges = self.kb.graph_index.edges_for(
             evidence_ids, relation="contradicts"
@@ -980,6 +1089,11 @@ class PlanDrivenRetrieval(RetrievalEngine):
         contradictions = [
             edge.target_id for edge in (contradiction_edges + supersedes_edges + conflict_edges)
         ]
+        superseding_ids = {edge.target_id for edge in supersedes_edges}
+        superseded_ids = {edge.source_id for edge in supersedes_edges}
+        if superseded_ids:
+            evidence = [item for item in evidence if item.evidence_id not in superseded_ids]
+            evidence_ids = [e.evidence_id for e in evidence]
         graph_refs = [edge.target_id for edge in self.kb.graph_index.edges_for(evidence_ids)]
         provenance_edges = self.kb.graph_index.edges_for(
             evidence_ids, relation="authored_by"
@@ -997,16 +1111,29 @@ class PlanDrivenRetrieval(RetrievalEngine):
         if evidence_ids:
             total_trust = sum(self.kb.trust_scores.get(atom_id, 0.0) for atom_id in evidence_ids)
             avg_trust = total_trust / max(1, len(evidence_ids))
-        evidence = self._rank_by_recency_and_trust(evidence)
+        novelty_ratio = 0.0
+        if evidence:
+            novelty_ratio = len(evidence) / max(1, pre_novelty_count)
+        evidence = self._rank_by_recency_and_trust(evidence, superseding_ids=superseding_ids)
+        clusters = self._cluster_conflicts(contradictions)
+        confidence = self._compute_confidence(
+            evidence_count=len(evidence),
+            contradiction_density=contradiction_density,
+            avg_trust=avg_trust,
+            novelty_ratio=novelty_ratio,
+            conflict_cluster_count=len(clusters),
+        )
         bundle = EvidenceBundle(
             evidence=evidence,
             graph_refs=graph_refs,
             contradictions=contradictions,
-            confidence=0.4 if evidence else 0.0,
+            confidence=confidence,
             metadata={
                 "provenance": provenance,
                 "contradiction_density": contradiction_density,
                 "avg_trust": avg_trust,
+                "conflict_clusters": clusters,
+                "novelty_ratio": novelty_ratio,
             },
         )
         plan.plan_metadata["last_evidence_ids"] = evidence_ids
@@ -1017,7 +1144,11 @@ class PlanDrivenRetrieval(RetrievalEngine):
             notes["validation_summary"] = self.kb.community_store.summary_for_atoms(evidence_ids)
         return RetrievalResult(bundle=bundle, notes=notes)
 
-    def _rank_by_recency_and_trust(self, evidence: List[Evidence]) -> List[Evidence]:
+    def _rank_by_recency_and_trust(
+        self, evidence: List[Evidence], *, superseding_ids: Optional[set[str]] = None
+    ) -> List[Evidence]:
+        superseding_ids = superseding_ids or set()
+
         def score(item: Evidence) -> float:
             atom = self.kb.atom_store.get(item.evidence_id)
             timestamp = None
@@ -1027,9 +1158,78 @@ class PlanDrivenRetrieval(RetrievalEngine):
                     timestamp = float(ts)
             trust = self.kb.trust_scores.get(item.evidence_id, 0.0)
             recency = timestamp or 0.0
-            return item.score + trust + (recency / 1_000_000_000.0)
+            supersession_boost = 0.1 if item.evidence_id in superseding_ids else 0.0
+            return item.score + trust + supersession_boost + (recency / 1_000_000_000.0)
 
         return sorted(evidence, key=score, reverse=True)
+
+    @staticmethod
+    def _dedupe_evidence(evidence: List[Evidence]) -> List[Evidence]:
+        seen = set()
+        deduped = []
+        for item in evidence:
+            if item.evidence_id in seen:
+                continue
+            seen.add(item.evidence_id)
+            deduped.append(item)
+        return deduped
+
+    @staticmethod
+    def _cluster_conflicts(contradictions: List[str]) -> List[List[str]]:
+        clusters: Dict[str, List[str]] = {}
+        for target in contradictions:
+            key = target.split("-", 1)[0]
+            clusters.setdefault(key, []).append(target)
+        return list(clusters.values())
+
+    @staticmethod
+    def _compute_confidence(
+        *,
+        evidence_count: int,
+        contradiction_density: float,
+        avg_trust: float,
+        novelty_ratio: float,
+        conflict_cluster_count: int,
+    ) -> float:
+        if evidence_count == 0:
+            return 0.0
+        evidence_score = min(1.0, evidence_count / 5.0)
+        trust_score = max(0.0, min(1.0, (avg_trust + 1.0) / 2.0))
+        conflict_penalty = max(0.0, min(1.0, contradiction_density))
+        novelty_score = max(0.0, min(1.0, novelty_ratio))
+        cluster_penalty = min(0.5, 0.08 * conflict_cluster_count)
+        confidence = (0.45 * evidence_score) + (0.3 * trust_score) + (0.25 * novelty_score)
+        confidence -= 0.35 * conflict_penalty
+        confidence -= cluster_penalty
+        return max(0.0, min(1.0, confidence))
+
+    @staticmethod
+    def _novelty_filter(evidence: List[Evidence], *, threshold: float = 0.85) -> List[Evidence]:
+        def tokens(text: str) -> set[str]:
+            return {tok for tok in re.findall(r"[a-zA-Z0-9]+", text.lower()) if tok}
+
+        kept: List[Evidence] = []
+        token_sets: List[set[str]] = []
+        for item in evidence:
+            item_tokens = tokens(item.content)
+            if not item_tokens:
+                kept.append(item)
+                token_sets.append(set())
+                continue
+            is_duplicate = False
+            for existing in token_sets:
+                if not existing:
+                    continue
+                overlap = len(item_tokens.intersection(existing))
+                union = len(item_tokens.union(existing))
+                similarity = overlap / max(1, union)
+                if similarity >= threshold:
+                    is_duplicate = True
+                    break
+            if not is_duplicate:
+                kept.append(item)
+                token_sets.append(item_tokens)
+        return kept
 
     def _author_match(self, atom_id: str, target_authors: set[str]) -> bool:
         edges = self.kb.graph_index.edges_for([atom_id], relation="authored_by")
@@ -1056,20 +1256,28 @@ class PlanDrivenRetrieval(RetrievalEngine):
 @dataclass
 class SimpleAnalysis(AnalysisOrchestrator):
     policy: ResponsePolicy = field(default_factory=SimpleResponsePolicy)
+    tenant_policies: Optional[TenantPolicyRegistry] = None
 
     def evaluate(self, plan: StructuredQueryPlan, result: RetrievalResult) -> Response:
+        active_policy = self._policy_for(plan)
+        base_metadata = {
+            "intent": plan.intent.value,
+            "depth": plan.depth.value,
+            "tenant": plan.scope.get("tenant"),
+            "constraints": plan.constraints,
+        }
         if not result.bundle.evidence:
             return Response(
                 action=ActionType.CLARIFY,
                 answer="I need more detail to answer this precisely.",
                 confidence=0.2,
                 citations=[],
-                metadata={"reason": "no_evidence"},
+                metadata={"reason": "no_evidence", **base_metadata},
             )
 
         contradiction_density = result.bundle.metadata.get("contradiction_density", 0.0)
         avg_trust = result.bundle.metadata.get("avg_trust", 0.0)
-        if contradiction_density > self.policy.contradiction_threshold(plan.intent):
+        if contradiction_density > active_policy.contradiction_threshold(plan.intent):
             if plan.intent == Intent.COMPARISON:
                 comparison = self._format_comparison(result.bundle)
                 return Response(
@@ -1082,6 +1290,7 @@ class SimpleAnalysis(AnalysisOrchestrator):
                         "contradiction_density": contradiction_density,
                         "avg_trust": avg_trust,
                         "bundle": self._format_bundle(result.bundle),
+                        **base_metadata,
                     },
                 )
             return Response(
@@ -1094,6 +1303,7 @@ class SimpleAnalysis(AnalysisOrchestrator):
                     "contradiction_density": contradiction_density,
                     "avg_trust": avg_trust,
                     "bundle": self._format_bundle(result.bundle),
+                    **base_metadata,
                 },
             )
 
@@ -1107,10 +1317,11 @@ class SimpleAnalysis(AnalysisOrchestrator):
                 metadata={
                     "reason": "opposing_views_requested",
                     "bundle": self._format_bundle(result.bundle),
+                    **base_metadata,
                 },
             )
 
-        if len(result.bundle.evidence) < self.policy.min_evidence(plan.intent):
+        if len(result.bundle.evidence) < active_policy.min_evidence(plan.intent):
             return Response(
                 action=ActionType.CLARIFY,
                 answer="I need more evidence to answer reliably. Can you narrow the scope?",
@@ -1121,10 +1332,11 @@ class SimpleAnalysis(AnalysisOrchestrator):
                     "contradiction_density": contradiction_density,
                     "avg_trust": avg_trust,
                     "bundle": self._format_bundle(result.bundle),
+                    **base_metadata,
                 },
             )
 
-        confidence_threshold = self.policy.confidence_threshold(plan.intent)
+        confidence_threshold = active_policy.confidence_threshold(plan.intent)
         if avg_trust < confidence_threshold - 0.4:
             return Response(
                 action=ActionType.DEFER,
@@ -1136,6 +1348,7 @@ class SimpleAnalysis(AnalysisOrchestrator):
                     "contradiction_density": contradiction_density,
                     "avg_trust": avg_trust,
                     "bundle": self._format_bundle(result.bundle),
+                    **base_metadata,
                 },
             )
 
@@ -1163,14 +1376,20 @@ class SimpleAnalysis(AnalysisOrchestrator):
             confidence=0.6,
             citations=[item.source for item in result.bundle.evidence[:3]],
             metadata={
-                "intent": plan.intent.value,
                 "provenance": provenance,
                 "contradiction_density": contradiction_density,
                 "avg_trust": avg_trust,
                 "bundle": self._format_bundle(result.bundle),
                 "validation_summary": validation_summary,
+                **base_metadata,
             },
         )
+
+    def _policy_for(self, plan: StructuredQueryPlan) -> ResponsePolicy:
+        if self.tenant_policies:
+            tenant_id = plan.scope.get("tenant")
+            return self.tenant_policies.policy_for(tenant_id)
+        return self.policy
 
     @staticmethod
     def _format_comparison(bundle: EvidenceBundle) -> str:
@@ -1230,9 +1449,50 @@ class SimpleAnalysis(AnalysisOrchestrator):
 
 @dataclass
 class SimpleBrain(BrainPolicy):
+    tenant_behavior_overrides: Optional[Dict[str, Dict[str, object]]] = None
+
     def adapt(self, query: Query, response: Response) -> Response:
         _ = query
-        return response
+        metadata = dict(response.metadata)
+        constraints = metadata.get("constraints", {})
+        tenant_id = metadata.get("tenant")
+        tenant_profile = {}
+        if self.tenant_behavior_overrides and tenant_id in self.tenant_behavior_overrides:
+            tenant_profile = self.tenant_behavior_overrides[tenant_id]
+
+        tone = "default"
+        if constraints.get("beginner_level"):
+            tone = "beginner"
+        elif constraints.get("expert_level"):
+            tone = "expert"
+        metadata["tone"] = tone
+
+        depth = metadata.get("depth")
+        depth_style = "balanced"
+        if depth == Depth.SHALLOW.value:
+            depth_style = "concise"
+        elif depth == Depth.EXPERT.value:
+            depth_style = "detailed"
+        metadata["depth_style"] = depth_style
+
+        answer = response.answer
+        caution_threshold = float(tenant_profile.get("caution_threshold", 0.4))
+        assertive_threshold = float(tenant_profile.get("assertive_threshold", 0.8))
+        if response.confidence < caution_threshold:
+            answer = f"Caution: {answer}"
+            metadata["assertiveness"] = "low"
+        elif response.action == ActionType.ANSWER and response.confidence >= assertive_threshold:
+            answer = f"Confident answer: {answer}"
+            metadata["assertiveness"] = "high"
+        else:
+            metadata["assertiveness"] = "medium"
+        return Response(
+            action=response.action,
+            answer=answer,
+            confidence=response.confidence,
+            citations=response.citations,
+            metadata=metadata,
+        )
 
 
 @dataclass
@@ -1262,6 +1522,7 @@ class SimpleCommunity(CommunityRouter):
         response = self._annotate_resolved(response)
         response = self._annotate_dispute_summary(response)
         response = self._annotate_drift(response)
+        response = self._annotate_human_in_loop(response)
         if response.metadata.get("drift_flag") and self.plan_invalidator:
             self.plan_invalidator.invalidate_for_kb_update()
         if response.action == ActionType.ANSWER and (
@@ -1278,6 +1539,30 @@ class SimpleCommunity(CommunityRouter):
                 },
             )
         return response
+
+    def _annotate_human_in_loop(self, response: Response) -> Response:
+        metadata = dict(response.metadata)
+        provenance = metadata.get("provenance", {})
+        authors = provenance.get("authors", [])
+        threads = metadata.get("threads", {})
+        thread_ids: List[str] = []
+        for values in threads.values():
+            thread_ids.extend(values)
+        recommendations = {}
+        if authors:
+            recommendations["experts"] = list(dict.fromkeys(authors))[:3]
+        if thread_ids:
+            recommendations["threads"] = list(dict.fromkeys(thread_ids))[:3]
+        if not recommendations:
+            return response
+        metadata["human_in_loop"] = recommendations
+        return Response(
+            action=response.action,
+            answer=response.answer,
+            confidence=response.confidence,
+            citations=response.citations,
+            metadata=metadata,
+        )
 
     def _annotate_contested(self, response: Response) -> Response:
         if not self.store:
@@ -1667,9 +1952,21 @@ class InMemoryMetadataStore(MetadataStore):
 
 
 def build_simple_pipeline(
-    kb: Optional[KnowledgeBase] = None, policy_overrides: Optional[Dict[str, float]] = None
+    kb: Optional[KnowledgeBase] = None,
+    policy_overrides: Optional[Dict[str, float]] = None,
+    tenant_policy_overrides: Optional[Dict[str, Dict[str, float]]] = None,
+    tenant_behavior_overrides: Optional[Dict[str, Dict[str, object]]] = None,
 ) -> DefaultPipeline:
     kb = kb or SimpleKnowledgeBase()
+    tenant_registry = None
+    if tenant_policy_overrides:
+        tenant_registry = TenantPolicyRegistry(
+            default_policy=SimpleResponsePolicy(policy_overrides),
+            tenant_policies={
+                tenant: SimpleResponsePolicy(overrides)
+                for tenant, overrides in tenant_policy_overrides.items()
+            },
+        )
     return DefaultPipeline(
         query_engine=SimpleQueryEngine(
             cache=SimplePlanCache(),
@@ -1677,8 +1974,11 @@ def build_simple_pipeline(
             embedder=SimpleHashEmbedder(),
         ),
         retrieval_engine=SimpleRetrieval(kb=kb),
-        analysis_engine=SimpleAnalysis(policy=SimpleResponsePolicy(policy_overrides)),
-        brain=SimpleBrain(),
+        analysis_engine=SimpleAnalysis(
+            policy=SimpleResponsePolicy(policy_overrides),
+            tenant_policies=tenant_registry,
+        ),
+        brain=SimpleBrain(tenant_behavior_overrides=tenant_behavior_overrides),
         community=SimpleCommunity(),
     )
 
@@ -1686,22 +1986,33 @@ def build_simple_pipeline(
 def build_indexed_pipeline(
     kb: Optional[IndexedKnowledgeBase] = None,
     policy_overrides: Optional[Dict[str, float]] = None,
+    tenant_policy_overrides: Optional[Dict[str, Dict[str, float]]] = None,
+    tenant_behavior_overrides: Optional[Dict[str, Dict[str, object]]] = None,
     thread_index: Optional[ThreadIndex] = None,
     trust_graph: Optional[TrustGraph] = None,
     community_store: Optional[CommunityStore] = None,
     metadata_store: Optional[MetadataStore] = None,
 ) -> DefaultPipeline:
     kb = kb or IndexedKnowledgeBase()
+    cache = SimplePlanCache()
+    invalidator = PlanInvalidator(cache=cache)
     if community_store and isinstance(kb, IndexedKnowledgeBase):
         kb.community_store = community_store
     if metadata_store and isinstance(kb, IndexedKnowledgeBase):
         kb.metadata_store = metadata_store
     if isinstance(kb, IndexedKnowledgeBase):
         kb.plan_invalidator = invalidator
-    cache = SimplePlanCache()
-    invalidator = PlanInvalidator(cache=cache)
     refiner = SimpleFeedbackRefiner(kb=kb, trust_graph=trust_graph)
     embedder = SimpleHashEmbedder()
+    tenant_registry = None
+    if tenant_policy_overrides:
+        tenant_registry = TenantPolicyRegistry(
+            default_policy=SimpleResponsePolicy(policy_overrides),
+            tenant_policies={
+                tenant: SimpleResponsePolicy(overrides)
+                for tenant, overrides in tenant_policy_overrides.items()
+            },
+        )
     if isinstance(kb.ingestion, AdvancedIngestionPipeline) and isinstance(
         kb.ingestion.distiller, HeuristicDistiller
     ):
@@ -1709,8 +2020,11 @@ def build_indexed_pipeline(
     return DefaultPipeline(
         query_engine=SimpleQueryEngine(cache=cache, refiner=refiner, embedder=embedder),
         retrieval_engine=PlanDrivenRetrieval(kb=kb),
-        analysis_engine=SimpleAnalysis(policy=SimpleResponsePolicy(policy_overrides)),
-        brain=SimpleBrain(),
+        analysis_engine=SimpleAnalysis(
+            policy=SimpleResponsePolicy(policy_overrides),
+            tenant_policies=tenant_registry,
+        ),
+        brain=SimpleBrain(tenant_behavior_overrides=tenant_behavior_overrides),
         community=SimpleCommunity(
             thread_index=thread_index,
             trust_graph=trust_graph,

@@ -68,10 +68,10 @@ Acceptance criteria
 Goal: increase precision and reduce hallucinations.
 
 Deliverables
-- Hybrid ranking: graph traversal + vector recall + trust biasing.
-- Evidence bundle scoring and conflict clustering.
-- Temporal supersession handling and recency weighting.
-- Novelty detection to avoid redundancy.
+- Hybrid ranking: graph traversal + vector recall + trust biasing. (in progress)
+- Evidence bundle scoring and conflict clustering. (done)
+- Temporal supersession handling and recency weighting. (done)
+- Novelty detection to avoid redundancy. (done)
 
 Acceptance criteria
 - Answer quality improves on benchmark set.
@@ -82,10 +82,10 @@ Acceptance criteria
 Goal: formalize control logic outside the LLM.
 
 Deliverables
-- Policy engine per‑tenant thresholds.
-- Adaptive behavior (tone, depth, certainty).
-- Human‑in‑the‑loop routing rules.
-- Subconscious intent detection (LLM‑assisted).
+- Policy engine per‑tenant thresholds. (done)
+- Adaptive behavior (tone, depth, certainty). (done)
+- Human‑in‑the‑loop routing rules. (done)
+- Subconscious intent detection (LLM‑assisted). (done: hook + deterministic fallback)
 
 Acceptance criteria
 - Predictable behavior across intents.
