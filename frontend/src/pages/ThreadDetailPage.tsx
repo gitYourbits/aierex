@@ -1,0 +1,169 @@
+import { useEffect, useState } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import { threadService } from "@/services/threadService";
+import type { Thread, ThreadMessage } from "@/types";
+import { ThreadStatusPill } from "@/components/shared/ThreadStatusPill";
+import { TrustBadge } from "@/components/shared/TrustBadge";
+import { Button } from "@/components/ui/button";
+import { SkeletonList } from "@/components/shared/StateComponents";
+import { cn } from "@/lib/utils";
+import { ArrowLeft, CheckCircle, XCircle, GitMerge, ThumbsUp, Send } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+
+export default function ThreadDetailPage() {
+  const { thread_id } = useParams<{ thread_id: string }>();
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const [thread, setThread] = useState<Thread | null>(null);
+  const [messages, setMessages] = useState<ThreadMessage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [resolveNote, setResolveNote] = useState("");
+  const [showResolve, setShowResolve] = useState(false);
+  const [newMessage, setNewMessage] = useState("");
+  const [posting, setPosting] = useState(false);
+
+  useEffect(() => {
+    if (!thread_id) return;
+    Promise.all([threadService.getById(thread_id), threadService.getMessages(thread_id)]).then(([t, msgs]) => {
+      setThread(t ?? null);
+      setMessages(msgs);
+      setLoading(false);
+    });
+  }, [thread_id]);
+
+  const handleResolve = async () => {
+    if (!thread_id || !resolveNote.trim()) return;
+    const updated = await threadService.resolveThread(thread_id, resolveNote);
+    setThread(updated);
+    setShowResolve(false);
+    toast({ title: "Thread resolved", description: "Resolution note saved." });
+  };
+
+  const handlePostMessage = async () => {
+    if (!thread_id || !newMessage.trim() || posting) return;
+    setPosting(true);
+    const msg = await threadService.postMessage(thread_id, newMessage);
+    setMessages((prev) => [...prev, msg]);
+    setNewMessage("");
+    setPosting(false);
+    toast({ title: "Message posted" });
+  };
+
+  if (loading) return <div className="p-6"><SkeletonList count={4} /></div>;
+  if (!thread) return <div className="p-6 text-muted-foreground">Thread not found.</div>;
+
+  return (
+    <div className="p-6 max-w-3xl mx-auto space-y-6">
+      <button onClick={() => navigate("/community")} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
+        <ArrowLeft className="h-4 w-4" />Back to Threads
+      </button>
+
+      <div className="rounded-xl border bg-card p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <h1 className="text-xl font-bold leading-snug flex-1">{thread.title}</h1>
+          <ThreadStatusPill status={thread.status} />
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          {thread.tags.map((tag) => <span key={tag} className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">{tag}</span>)}
+        </div>
+        <div className="flex items-center gap-4 text-xs text-muted-foreground">
+          <span>{thread.participant_count} participants</span>
+          <span>{thread.message_count} messages</span>
+          <span className="text-confidence-high flex items-center gap-1"><CheckCircle className="h-3.5 w-3.5" />{thread.validation_count}</span>
+          <span className="text-confidence-low flex items-center gap-1"><XCircle className="h-3.5 w-3.5" />{thread.rejection_count}</span>
+        </div>
+        {thread.resolution_note && (
+          <div className="bg-confidence-high-bg text-confidence-high p-3 rounded-lg text-sm"><strong>Resolution:</strong> {thread.resolution_note}</div>
+        )}
+        {thread.linked_claims.length > 0 && (
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">Linked claims</p>
+            {thread.linked_claims.map((claim, i) => (
+              <div key={i} className="text-sm text-foreground bg-muted/50 px-3 py-2 rounded-lg">{claim}</div>
+            ))}
+          </div>
+        )}
+        {thread.status !== "resolved" && (
+          <div className="flex gap-2 flex-wrap">
+            <Button size="sm" variant="outline" className="gap-1.5 text-confidence-high border-confidence-high/30 hover:bg-confidence-high-bg" onClick={() => toast({ title: "Validation accepted" })}>
+              <CheckCircle className="h-4 w-4" />Accept
+            </Button>
+            <Button size="sm" variant="outline" className="gap-1.5 text-confidence-low border-confidence-low/30 hover:bg-confidence-low-bg" onClick={() => toast({ title: "Validation rejected" })}>
+              <XCircle className="h-4 w-4" />Reject
+            </Button>
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setShowResolve((v) => !v)}>
+              <GitMerge className="h-4 w-4" />Resolve
+            </Button>
+          </div>
+        )}
+        {showResolve && (
+          <div className="space-y-2 animate-fade-in">
+            <textarea value={resolveNote} onChange={(e) => setResolveNote(e.target.value)}
+              placeholder="Describe the resolution consensus..." rows={3}
+              className="w-full p-3 rounded-lg bg-muted border-0 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring" />
+            <div className="flex gap-2">
+              <Button size="sm" onClick={handleResolve} disabled={!resolveNote.trim()}>Save Resolution</Button>
+              <Button size="sm" variant="outline" onClick={() => setShowResolve(false)}>Cancel</Button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Messages */}
+      <div className="space-y-3">
+        <h2 className="font-semibold">Discussion ({messages.length})</h2>
+        {messages.length === 0 ? (
+          <div className="text-center py-8 text-muted-foreground text-sm">No messages yet. Start the discussion.</div>
+        ) : (
+          messages.map((msg) => (
+            <div key={msg.message_id} className={cn("rounded-xl border bg-card p-4 space-y-2", msg.message_type === "validation" && "border-l-4", msg.validation?.accepted ? "border-l-confidence-high" : msg.validation?.accepted === false ? "border-l-confidence-low" : "")}>
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="w-6 h-6 rounded-full bg-gradient-primary flex items-center justify-center text-xs font-bold text-white">{msg.author_name[0]}</div>
+                <span className="text-sm font-medium">{msg.author_name}</span>
+                <TrustBadge tier={msg.author_trust} size="sm" />
+                {msg.message_type === "validation" && (
+                  <span className={cn("text-xs font-medium flex items-center gap-1", msg.validation?.accepted ? "text-confidence-high" : "text-confidence-low")}>
+                    {msg.validation?.accepted ? <CheckCircle className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
+                    {msg.validation?.accepted ? "Accepted" : "Rejected"}
+                  </span>
+                )}
+                <span className="text-xs text-muted-foreground ml-auto">{new Date(msg.created_at).toLocaleString()}</span>
+              </div>
+              <p className="text-sm text-foreground leading-relaxed">{msg.content}</p>
+              {msg.validation?.reason && <p className="text-xs text-muted-foreground italic">Reason: {msg.validation.reason}</p>}
+              <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                <ThumbsUp className="h-3 w-3" />{msg.upvotes}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Reply composer */}
+      {thread.status !== "resolved" && thread.status !== "closed" && (
+        <div className="rounded-xl border bg-card p-4 space-y-3">
+          <h3 className="text-sm font-semibold">Add to Discussion</h3>
+          <textarea
+            value={newMessage}
+            onChange={(e) => setNewMessage(e.target.value)}
+            placeholder="Share evidence, reasoning, or validation notes..."
+            rows={3}
+            className="w-full p-3 rounded-lg bg-muted border-0 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring"
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) handlePostMessage(); }}
+          />
+          <div className="flex items-center justify-between">
+            <p className="text-xs text-muted-foreground">⌘↵ to post</p>
+            <Button size="sm" onClick={handlePostMessage} disabled={!newMessage.trim() || posting} className="gap-1.5">
+              {posting ? (
+                <div className="h-3.5 w-3.5 rounded-full border-2 border-primary-foreground/30 border-t-primary-foreground animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              Post Message
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

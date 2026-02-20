@@ -23,3 +23,11 @@ This project uses environment variables to configure adapters and embeddings.
 
 - If OpenAI values are not provided, the system falls back to local embeddings.
 - If neither is set, the deterministic hash embedder is used for testing.
+- In production pipeline wiring, vector/graph/metadata adapters must be explicitly configured; no in-memory index fallback is used.
+- Tenant metadata strategy: service-level tenant guards stamp `tenant_id` into payload metadata, and the Postgres adapter mirrors it into a dedicated `tenant_id` column for indexing and audits.
+
+## Enterprise/API hardening
+
+- `EXPERTEASE_REQUIRE_AUTH`: If `true`, API key auth is required for protected endpoints.
+- `EXPERTEASE_API_KEYS`: Comma-separated API keys in `key:tenant:role` format (role: `reader|writer|admin`).
+- `EXPERTEASE_RATE_LIMIT_PER_MIN`: Per-bucket request limit in one-minute windows.

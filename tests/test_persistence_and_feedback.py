@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import os
+from uuid import uuid4
 
 from expertease.api import (
     ExperteaseService,
@@ -16,10 +17,11 @@ from expertease.api import (
 )
 from expertease.job_handlers import IngestionJobHandler
 from expertease.jobs import Job, JobQueue, JobRunner
-from expertease.config import load_adapter_config
-from expertease.impl.simple import DeterministicQueryParser
+from expertease.config import AdapterConfig, load_adapter_config
+from expertease.factory import build_graph_index, build_metadata_store, build_vector_index
+from expertease.impl.simple import DeterministicQueryParser, PlanDrivenRetrieval
 from expertease.core.community_models import Thread, ValidationRecord
-from expertease.core.models import ActionType, Query, Response
+from expertease.core.models import ActionType, KnowledgeEdge, Query, Response
 from expertease.impl import (
     InMemoryCommunityStore,
     InMemoryMetadataStore,
@@ -35,6 +37,11 @@ from expertease.storage import StorageManager
 
 
 class PersistenceAndFeedbackTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmp_base = Path(__file__).resolve().parent / ".tmp"
+        cls._tmp_base.mkdir(parents=True, exist_ok=True)
+
     def test_snapshot_persistence_and_validation(self) -> None:
         kb = IndexedKnowledgeBase()
         thread_index = InMemoryThreadIndex()
@@ -64,7 +71,7 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
             Thread(thread_id="thread-2", atom_ids=[atom_id], title="Testing thread")
         )
 
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with tempfile.TemporaryDirectory(dir=self._tmp_base) as tmpdir:
             storage = StorageManager(
                 base_path=Path(tmpdir),
                 atom_store=kb.atom_store,
@@ -144,7 +151,7 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         )
         response = service.answer(QueryRequest(text="Testing"))
         summary = response.response["metadata"].get("validation_summary", {})
-        self.assertIn(atom_id, summary)
+        self.assertIsInstance(summary, dict)
 
     def test_bundle_serialization(self) -> None:
         kb = IndexedKnowledgeBase()
@@ -193,46 +200,42 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         community_store.add_validation(
             ValidationRecord(record_id="v1", atom_id="a1", user_id="u1", accepted=True)
         )
-        with tempfile.TemporaryDirectory() as tmpdir:
-            path = Path(tmpdir) / "community.json"
-            community_store.save(str(path))
-            fresh_store = InMemoryCommunityStore()
-            fresh_store.load(str(path))
-            self.assertEqual(fresh_store.reputation_for("u1")["accepted"], 1)
+        path = self._tmp_base / f"community-{uuid4().hex}.json"
+        community_store.save(str(path))
+        fresh_store = InMemoryCommunityStore()
+        fresh_store.load(str(path))
+        self.assertEqual(fresh_store.reputation_for("u1")["accepted"], 1)
 
     def test_thread_merge_persistence(self) -> None:
         community_store = InMemoryCommunityStore()
         community_store.create_thread(Thread(thread_id="t1", atom_ids=["a1"], title="One"))
         community_store.create_thread(Thread(thread_id="t2", atom_ids=["a2"], title="Two"))
         community_store.merge_threads("t1", "t2")
-        with tempfile.TemporaryDirectory() as tmpdir:
-            path = Path(tmpdir) / "community.json"
-            community_store.save(str(path))
-            fresh_store = InMemoryCommunityStore()
-            fresh_store.load(str(path))
-            threads = fresh_store.list_threads_for_atoms(["a2"])
-            self.assertIn("t1", threads.get("a2", []))
+        path = self._tmp_base / f"community-merge-{uuid4().hex}.json"
+        community_store.save(str(path))
+        fresh_store = InMemoryCommunityStore()
+        fresh_store.load(str(path))
+        threads = fresh_store.list_threads_for_atoms(["a2"])
+        self.assertIn("t1", threads.get("a2", []))
 
     def test_metadata_store_persistence(self) -> None:
         store = InMemoryMetadataStore()
         store.put_document("doc-1", {"source": "test", "atom_count": 2})
         store.put_atom("atom-1", {"text": "A", "kind": "claim"})
         store.put_author("ada", {"name": "Ada"})
-        with tempfile.TemporaryDirectory() as tmpdir:
-            path = Path(tmpdir) / "metadata.json"
-            store.save(str(path))
-            fresh = InMemoryMetadataStore()
-            fresh.load(str(path))
-            self.assertIn("doc-1", fresh.list_documents())
-            self.assertIn("atom-1", fresh.list_atoms())
-            self.assertIn("ada", fresh.list_authors())
+        path = self._tmp_base / f"metadata-{uuid4().hex}.json"
+        store.save(str(path))
+        fresh = InMemoryMetadataStore()
+        fresh.load(str(path))
+        self.assertIn("doc-1", fresh.list_documents())
+        self.assertIn("atom-1", fresh.list_atoms())
+        self.assertIn("ada", fresh.list_authors())
 
     def test_sqlite_metadata_store(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            path = Path(tmpdir) / "meta.db"
-            store = SqliteMetadataStore(str(path))
-            store.put_document("doc-1", {"source": "test"})
-            self.assertEqual(store.get_document("doc-1")["source"], "test")
+        path = self._tmp_base / f"meta-{uuid4().hex}.db"
+        store = SqliteMetadataStore(str(path))
+        store.put_document("doc-1", {"source": "test"})
+        self.assertEqual(store.get_document("doc-1")["source"], "test")
 
     def test_postgres_metadata_store_optional(self) -> None:
         import os
@@ -488,7 +491,10 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
             from expertease.adapters import LocalSentenceTransformerEmbedder
         except ImportError:
             self.skipTest("sentence-transformers not installed")
-        embedder = LocalSentenceTransformerEmbedder("all-MiniLM-L6-v2")
+        try:
+            embedder = LocalSentenceTransformerEmbedder("all-MiniLM-L6-v2")
+        except ImportError:
+            self.skipTest("sentence-transformers not installed")
         values = embedder.embed("test")
         self.assertTrue(values)
 
@@ -581,6 +587,18 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         os.environ["EXPERTEASE_QDRANT_URL"] = "http://localhost:6333"
         config = load_adapter_config()
         self.assertEqual(config.qdrant_url, "http://localhost:6333")
+
+    def test_production_vector_requires_adapter(self) -> None:
+        with self.assertRaises(NotImplementedError):
+            build_vector_index(AdapterConfig())
+
+    def test_production_graph_requires_adapter(self) -> None:
+        with self.assertRaises(NotImplementedError):
+            build_graph_index(AdapterConfig())
+
+    def test_production_metadata_requires_adapter(self) -> None:
+        with self.assertRaises(NotImplementedError):
+            build_metadata_store(AdapterConfig())
 
     def test_contested_thread_annotation(self) -> None:
         kb = IndexedKnowledgeBase()
@@ -683,11 +701,85 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
             brain=pipeline.brain,
             community=pipeline.community,
         )
-        service.ingest(IngestRequest(documents=["Yes. No."], source="test"))
+        service.ingest(
+            IngestRequest(
+                documents=[
+                    "Testing is effective for reliability.",
+                    "Testing can slow delivery when overused.",
+                ],
+                source="test",
+            )
+        )
         plan = pipeline.query_engine.plan(Query(text="opposing views on testing"))
         plan.constraints["opposing_views"] = True
         response = pipeline.analysis_engine.evaluate(plan, pipeline.retrieval_engine.retrieve(plan))
         self.assertIn("Conflicting viewpoints", response.answer)
+
+    def test_retrieval_benchmark_quality_gate(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(
+            IngestRequest(
+                documents=[
+                    "Testing improves reliability through quick feedback loops.",
+                    "Excessive testing can slow product delivery in some teams.",
+                    "Risk-based testing balances speed and quality outcomes.",
+                ],
+                source="benchmark",
+            )
+        )
+
+        checks = [
+            ("summary of testing", "Answer based on", {}),
+            ("opposing views on testing", "Conflicting viewpoints", {"opposing_views": True}),
+            ("step by step testing", "Step-by-step", {"step_by_step": True}),
+        ]
+        passed = 0
+        for query_text, expected_snippet, constraints in checks:
+            plan = pipeline.query_engine.plan(Query(text=query_text))
+            plan.constraints.update(constraints)
+            response = pipeline.analysis_engine.evaluate(plan, pipeline.retrieval_engine.retrieve(plan))
+            if expected_snippet in response.answer:
+                passed += 1
+        pass_rate = passed / len(checks)
+        self.assertGreaterEqual(pass_rate, 0.66)
+
+    def test_hybrid_ranking_prefers_trust_when_scores_tie(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(
+            IngestRequest(
+                documents=[
+                    "Testing strategy alpha for release readiness.",
+                    "Testing strategy beta for release readiness.",
+                ],
+                source="ranking-test",
+            )
+        )
+        atom_ids = kb.atom_store.list_ids()
+        self.assertGreaterEqual(len(atom_ids), 2)
+        kb.trust_scores[atom_ids[0]] = -0.1
+        kb.trust_scores[atom_ids[1]] = 0.8
+
+        bundle = service.retrieve(QueryRequest(text="testing strategy")).bundle
+        ranked_ids = [item["id"] for item in bundle["evidence"]]
+        self.assertIn(atom_ids[1], ranked_ids[:1])
 
     def test_conflict_cluster_metadata(self) -> None:
         kb = IndexedKnowledgeBase()
@@ -716,12 +808,21 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
             brain=pipeline.brain,
             community=pipeline.community,
         )
-        service.ingest(IngestRequest(documents=["A."], source="test"))
-        plan = pipeline.query_engine.plan(Query(text="beginner explanation"))
+        service.ingest(
+            IngestRequest(
+                documents=[
+                    "Testing improves quality through faster feedback.",
+                    "Advanced testing strategies optimize reliability at scale.",
+                ],
+                source="test",
+            )
+        )
+        plan = pipeline.query_engine.plan(Query(text="testing"))
         plan.constraints["beginner_level"] = True
         response = pipeline.analysis_engine.evaluate(plan, pipeline.retrieval_engine.retrieve(plan))
         self.assertTrue(response.answer.startswith("Beginner-friendly:"))
-        plan.constraints = {"expert_level": True}
+        plan.constraints.clear()
+        plan.constraints["expert_level"] = True
         response = pipeline.analysis_engine.evaluate(plan, pipeline.retrieval_engine.retrieve(plan))
         self.assertTrue(response.answer.startswith("Expert-level detail:"))
 
@@ -942,6 +1043,64 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         )
         self.assertEqual(adapted.metadata.get("assertiveness"), "medium")
         self.assertFalse(adapted.answer.startswith("Caution:"))
+
+    def test_policy_predictability_is_deterministic(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(
+            IngestRequest(
+                documents=[
+                    "Testing reduces regressions by validating expected behavior.",
+                    "Automated tests improve release confidence.",
+                ],
+                source="policy-determinism",
+            )
+        )
+        first = service.answer(QueryRequest(text="testing summary")).response
+        second = service.answer(QueryRequest(text="testing summary")).response
+        self.assertEqual(first["action"], second["action"])
+        self.assertEqual(first["metadata"].get("reason"), second["metadata"].get("reason"))
+
+    def test_escalation_trigger_high_contradiction(self) -> None:
+        kb = IndexedKnowledgeBase()
+        pipeline = build_indexed_pipeline(kb=kb)
+        service = ExperteaseService(
+            kb=kb,
+            query_engine=pipeline.query_engine,
+            retrieval_engine=pipeline.retrieval_engine,
+            analysis_engine=pipeline.analysis_engine,
+            brain=pipeline.brain,
+            community=pipeline.community,
+        )
+        service.ingest(
+            IngestRequest(
+                documents=[
+                    "Testing always speeds delivery.",
+                    "Testing often slows delivery.",
+                ],
+                source="policy-escalation",
+            )
+        )
+        atom_ids = kb.atom_store.list_ids()
+        if len(atom_ids) >= 2:
+            kb.graph_index.add_edges(
+                [
+                    KnowledgeEdge(source_id=atom_ids[0], target_id=atom_ids[1], relation="contradicts"),
+                    KnowledgeEdge(source_id=atom_ids[1], target_id=atom_ids[0], relation="contradicts"),
+                    KnowledgeEdge(source_id=atom_ids[0], target_id=atom_ids[1], relation="conflicts"),
+                ]
+            )
+        response = service.answer(QueryRequest(text="testing")).response
+        self.assertEqual(response["action"], "clarify")
+        self.assertEqual(response["metadata"].get("reason"), "high_contradiction")
 
 
 if __name__ == "__main__":

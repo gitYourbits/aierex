@@ -1,0 +1,342 @@
+// ============================================================
+// EXPERTEASE — CORE TYPES & DATA CONTRACTS
+// Mock-now, backend-ready naming convention
+// ============================================================
+
+export type UserRole = "expert" | "member" | "admin";
+
+export type ConfidenceLevel = "high" | "medium" | "low";
+
+export type ActionType = "answer" | "clarify" | "defer" | "escalate";
+
+export type ThreadStatus = "open" | "contested" | "closed" | "resolved";
+
+export type KBStatus = "active" | "indexing" | "draft" | "error";
+
+export type TrustTier = "verified" | "trusted" | "provisional" | "contested";
+
+// ---- Auth ----
+export interface AuthUser {
+  user_id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  avatar_url?: string;
+  tenant_id: string;
+  reputation_score: number;
+  trust_tier: TrustTier;
+}
+
+// ---- Tenant ----
+export interface Tenant {
+  tenant_id: string;
+  name: string;
+  domain: string;
+  logo_url?: string;
+  plan: "starter" | "pro" | "enterprise";
+}
+
+// ---- Citation ----
+export interface Citation {
+  citation_id: string;
+  source_title: string;
+  source_type: "document" | "web" | "expert" | "thread";
+  author?: string;
+  kb_id?: string;
+  relevance_score: number;
+  excerpt: string;
+  page?: number;
+  url?: string;
+  created_at: string;
+}
+
+// ---- Evidence Bundle ----
+export interface EvidenceBundleItem {
+  evidence_id: string;
+  atom_id: string;
+  claim: string;
+  support_type: "supporting" | "contradicting" | "neutral";
+  citations: Citation[];
+  confidence: number;
+  source_kb: string;
+}
+
+export interface ContradictionCluster {
+  cluster_id: string;
+  summary: string;
+  conflicting_claims: string[];
+  severity: "low" | "medium" | "high";
+  resolution_status: "unresolved" | "partially_resolved" | "resolved";
+  related_thread_ids: string[];
+}
+
+export interface EvidenceBundle {
+  evidence: EvidenceBundleItem[];
+  contradictions: ContradictionCluster[];
+  metadata: {
+    total_sources: number;
+    kb_ids: string[];
+    time_range?: string;
+    generated_at: string;
+  };
+}
+
+// ---- Query ----
+export interface QueryOptions {
+  tone: "beginner" | "concise" | "expert";
+  opposing_views: boolean;
+  step_by_step: boolean;
+  scope_kb_ids?: string[];
+  scope_author_ids?: string[];
+  time_range?: string;
+  tenant_id?: string;
+}
+
+export interface ValidationRecord {
+  atom_id: string;
+  user_id: string;
+  accepted: boolean;
+  reason: string;
+  created_at: string;
+  validator_name: string;
+  validator_trust: TrustTier;
+}
+
+export interface HumanInLoopRecommendation {
+  type: "expert" | "thread" | "escalate";
+  label: string;
+  description: string;
+  target_id?: string;
+  urgency: "low" | "medium" | "high";
+}
+
+export interface QueryResponse {
+  query_id: string;
+  action: ActionType;
+  answer: string;
+  confidence: number;
+  confidence_level: ConfidenceLevel;
+  citations: Citation[];
+  evidence_bundle: EvidenceBundle;
+  related_thread_ids: string[];
+  human_in_loop: HumanInLoopRecommendation[];
+  validation_summary: {
+    total_validators: number;
+    accepted: number;
+    rejected: number;
+    pending: number;
+  };
+  metadata: {
+    model: string;
+    kb_ids: string[];
+    query_time_ms: number;
+    generated_at: string;
+    tone: string;
+    tokens_used: number;
+  };
+}
+
+// ---- Knowledgebase ----
+export interface KBDocument {
+  doc_id: string;
+  kb_id: string;
+  title: string;
+  file_type: string;
+  file_size_kb: number;
+  status: "indexed" | "indexing" | "failed" | "pending";
+  author?: string;
+  tags: string[];
+  ingested_at?: string;
+  page_count?: number;
+  chunk_count?: number;
+}
+
+export interface KBIngestionEvent {
+  event_id: string;
+  kb_id: string;
+  doc_id?: string;
+  event_type: "upload" | "indexing" | "completed" | "failed" | "reindex";
+  message: string;
+  created_at: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface LinkedAuthor {
+  author_id: string;
+  name: string;
+  domain: string;
+  trust_score: number;
+  trust_tier: TrustTier;
+  doc_count: number;
+  last_active: string;
+}
+
+export interface TrustSignal {
+  signal_id: string;
+  signal_type: "validation" | "dispute" | "endorsement" | "drift";
+  description: string;
+  impact: number; // -1 to +1
+  created_at: string;
+  actor_name: string;
+}
+
+export interface Knowledgebase {
+  kb_id: string;
+  name: string;
+  description: string;
+  owner_id: string;
+  owner_name: string;
+  domain: string;
+  status: KBStatus;
+  trust_score: number;
+  trust_tier: TrustTier;
+  doc_count: number;
+  query_count: number;
+  tags: string[];
+  tenant_id: string;
+  created_at: string;
+  updated_at: string;
+  last_activity: string;
+}
+
+// ---- Thread ----
+export interface ThreadMessage {
+  message_id: string;
+  thread_id: string;
+  author_id: string;
+  author_name: string;
+  author_trust: TrustTier;
+  content: string;
+  message_type: "comment" | "validation" | "moderation" | "resolution";
+  validation?: { accepted: boolean; reason: string };
+  created_at: string;
+  upvotes: number;
+}
+
+export interface Thread {
+  thread_id: string;
+  title: string;
+  status: ThreadStatus;
+  atom_ids: string[];
+  kb_ids: string[];
+  tags: string[];
+  created_by: string;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+  participant_count: number;
+  validation_count: number;
+  rejection_count: number;
+  linked_claims: string[];
+  resolution_note?: string;
+  metadata: {
+    confidence_impact?: number;
+    trust_impact?: number;
+    priority: "low" | "medium" | "high" | "critical";
+  };
+}
+
+// ---- Reputation ----
+export interface ReputationSummary {
+  user_id: string;
+  name: string;
+  role: UserRole;
+  trust_tier: TrustTier;
+  score: number;
+  trend: number; // delta
+  accepted: number;
+  rejected: number;
+  total_validations: number;
+  expertise_domains: string[];
+  last_active: string;
+  avatar_url?: string;
+}
+
+export interface AuthorTrust {
+  author_id: string;
+  name: string;
+  trust_score: number;
+  trust_tier: TrustTier;
+  domain: string;
+  doc_count: number;
+  validated_claims: number;
+  contested_claims: number;
+  score_history: { date: string; score: number }[];
+  trend: number;
+}
+
+export interface KBTrust {
+  kb_id: string;
+  kb_name: string;
+  trust_score: number;
+  trust_tier: TrustTier;
+  doc_count: number;
+  contested_count: number;
+  drift_alerts: number;
+  score_history: { date: string; score: number }[];
+  trend: number;
+}
+
+// ---- Dispute ----
+export interface Dispute {
+  dispute_id: string;
+  thread_id: string;
+  title: string;
+  status: "open" | "under_review" | "resolved" | "dismissed";
+  severity: "low" | "medium" | "high" | "critical";
+  raised_by: string;
+  raised_by_name: string;
+  assigned_to?: string;
+  created_at: string;
+  updated_at: string;
+  description: string;
+  resolution?: string;
+  tags: string[];
+}
+
+// ---- Drift Alert ----
+export interface DriftAlert {
+  alert_id: string;
+  kb_id: string;
+  kb_name: string;
+  claim_summary: string;
+  drift_type: "contradiction" | "staleness" | "source_conflict" | "confidence_drop";
+  severity: "low" | "medium" | "high";
+  detected_at: string;
+  status: "active" | "acknowledged" | "resolved";
+  confidence_delta?: number;
+  related_thread_ids: string[];
+}
+
+// ---- Dashboard ----
+export interface DashboardKPI {
+  label: string;
+  value: number | string;
+  delta?: number;
+  delta_label?: string;
+  trend: "up" | "down" | "stable";
+  icon: string;
+}
+
+export interface ActivityItem {
+  activity_id: string;
+  type: "query" | "thread" | "validation" | "upload" | "dispute" | "resolution";
+  description: string;
+  actor_name: string;
+  created_at: string;
+  metadata?: Record<string, unknown>;
+}
+
+// ---- Audit Log ----
+export interface AuditLogEntry {
+  log_id: string;
+  action: string;
+  actor_id: string;
+  actor_name: string;
+  target_type: string;
+  target_id: string;
+  details: string;
+  ip_address: string;
+  created_at: string;
+}

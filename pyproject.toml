@@ -4,6 +4,11 @@ version = "0.1.0"
 description = "Modular knowledge-executing system scaffolding."
 readme = "README.md"
 requires-python = ">=3.10"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
+]
 
 [build-system]
 requires = ["setuptools>=68"]

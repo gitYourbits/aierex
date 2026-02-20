@@ -26,7 +26,9 @@ def serialize_response(response: Response) -> Dict[str, Any]:
     return data
 
 
-def serialize_bundle(bundle: EvidenceBundle) -> Dict[str, Any]:
+def serialize_bundle(bundle: EvidenceBundle | Dict[str, Any]) -> Dict[str, Any]:
+    if isinstance(bundle, dict):
+        return bundle
     return {
         "evidence": [
             {

@@ -110,13 +110,13 @@ Acceptance criteria
 Goal: build the platform experience.
 
 Deliverables
-- Expert KB creation and management UI.
-- Community threads + moderation tools.
-- Trust dashboards (author/KB/user).
-- Admin tools for disputes and drift.
+- Expert KB creation and management UI. (UI delivered + backend integration wired)
+- Community threads + moderation tools. (UI delivered + backend integration wired)
+- Trust dashboards (author/KB/user). (UI delivered + backend integration wired)
+- Admin tools for disputes and drift. (UI delivered + backend integration wired)
 
 Acceptance criteria
-- Full user journey works end‑to‑end.
+- Full user journey works end‑to‑end. (in progress: automated smoke checks passing)
 - Experts can publish and monetize.
 
 ## Phase 12 — Testing & Evaluation

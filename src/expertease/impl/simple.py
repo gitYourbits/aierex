@@ -391,17 +391,33 @@ class InMemoryVectorIndex(VectorIndex):
 
     def search(self, query: Query, *, limit: int = 8) -> List[Evidence]:
         matches = []
+        query_text = query.text.lower()
+        query_tokens = {
+            tok for tok in re.findall(r"[a-zA-Z0-9]+", query_text) if len(tok) > 1
+        }
         for atom in self._atoms:
-            if query.text.lower() in atom.text.lower():
+            atom_text = atom.text.lower()
+            score = 0.0
+            if query_text in atom_text:
+                score = 0.9
+            elif query_tokens:
+                atom_tokens = {
+                    tok for tok in re.findall(r"[a-zA-Z0-9]+", atom_text) if len(tok) > 1
+                }
+                overlap = len(query_tokens.intersection(atom_tokens))
+                if overlap > 0:
+                    score = min(0.85, 0.45 + (0.12 * overlap))
+            if score > 0.0:
                 matches.append(
                     Evidence(
                         evidence_id=atom.atom_id,
                         content=atom.text,
                         source=atom.source or "in-memory",
-                        score=0.5,
-                        metadata={"match": "substring"},
+                        score=score,
+                        metadata={"match": "semantic_token_overlap"},
                     )
                 )
+        matches.sort(key=lambda item: item.score, reverse=True)
         return matches[:limit]
 
     def save(self, path: str) -> None:
@@ -734,14 +750,6 @@ class SimpleFeedbackRefiner(FeedbackRefiner):
             )
         return plan
 
-
-@dataclass
-class PlanInvalidator:
-    cache: PlanCache
-
-    def invalidate_for_kb_update(self) -> None:
-        self.cache.invalidate_all()
-
     def _reputation_weight(self, user_id: str) -> float:
         if not self.kb or not self.kb.community_store:
             return 1.0
@@ -751,6 +759,14 @@ class PlanInvalidator:
             return 1.0
         ratio = rep.get("accepted", 0) / max(1, total)
         return 0.5 + ratio
+
+
+@dataclass
+class PlanInvalidator:
+    cache: PlanCache
+
+    def invalidate_for_kb_update(self) -> None:
+        self.cache.invalidate_all()
 
 
 @dataclass
@@ -834,7 +850,8 @@ class DeterministicQueryParser(QueryParser):
     )
 
     def parse(self, query: Query) -> StructuredQueryPlan:
-        lowered = query.text.lower()
+        raw_text = query.text
+        lowered = raw_text.lower()
         if "compare" in lowered:
             intent = Intent.COMPARISON
         elif "decide" in lowered or "recommend" in lowered:
@@ -850,9 +867,9 @@ class DeterministicQueryParser(QueryParser):
         dependencies = SimpleQueryEngine._dependency_graph(subquestions)
         scope = SimpleQueryEngine._resolve_scope(lowered)
         constraints = self._resolve_constraints(lowered)
-        scope.update(self._resolve_time_scope(lowered))
-        scope.update(self._resolve_kb_scope(lowered))
-        scope.update(self._resolve_author_scope(lowered))
+        scope.update(self._resolve_time_scope(raw_text))
+        scope.update(self._resolve_kb_scope(raw_text))
+        scope.update(self._resolve_author_scope(raw_text))
         detector_hints = self._subconscious_hints(query)
         intent = self._intent_from_hint(detector_hints.get("intent_hint"), fallback=intent)
         depth = self._depth_from_hint(detector_hints.get("depth_hint"), fallback=depth)
@@ -1057,6 +1074,7 @@ class PlanDrivenRetrieval(RetrievalEngine):
         category_targets = plan.scope.get("categories", [])
         atom_ids = self.kb.category_index.filter(category_targets) if category_targets else []
         evidence = self.kb.vector_index.search(plan.original_query, limit=8)
+        seed_evidence_ids = [item.evidence_id for item in evidence]
         if atom_ids:
             evidence = [e for e in evidence if e.evidence_id in atom_ids]
         tenant_id = plan.scope.get("tenant")
@@ -1114,7 +1132,12 @@ class PlanDrivenRetrieval(RetrievalEngine):
         novelty_ratio = 0.0
         if evidence:
             novelty_ratio = len(evidence) / max(1, pre_novelty_count)
-        evidence = self._rank_by_recency_and_trust(evidence, superseding_ids=superseding_ids)
+        graph_neighbors = set(self.kb.graph_index.neighbors(seed_evidence_ids, hops=1))
+        evidence = self._rank_hybrid(
+            evidence,
+            superseding_ids=superseding_ids,
+            graph_neighbors=graph_neighbors,
+        )
         clusters = self._cluster_conflicts(contradictions)
         confidence = self._compute_confidence(
             evidence_count=len(evidence),
@@ -1134,6 +1157,11 @@ class PlanDrivenRetrieval(RetrievalEngine):
                 "avg_trust": avg_trust,
                 "conflict_clusters": clusters,
                 "novelty_ratio": novelty_ratio,
+                "ranking": {
+                    "strategy": "vector+graph+trust",
+                    "seed_ids": seed_evidence_ids,
+                    "graph_neighbors": len(graph_neighbors),
+                },
             },
         )
         plan.plan_metadata["last_evidence_ids"] = evidence_ids
@@ -1144,10 +1172,15 @@ class PlanDrivenRetrieval(RetrievalEngine):
             notes["validation_summary"] = self.kb.community_store.summary_for_atoms(evidence_ids)
         return RetrievalResult(bundle=bundle, notes=notes)
 
-    def _rank_by_recency_and_trust(
-        self, evidence: List[Evidence], *, superseding_ids: Optional[set[str]] = None
+    def _rank_hybrid(
+        self,
+        evidence: List[Evidence],
+        *,
+        superseding_ids: Optional[set[str]] = None,
+        graph_neighbors: Optional[set[str]] = None,
     ) -> List[Evidence]:
         superseding_ids = superseding_ids or set()
+        graph_neighbors = graph_neighbors or set()
 
         def score(item: Evidence) -> float:
             atom = self.kb.atom_store.get(item.evidence_id)
@@ -1159,7 +1192,8 @@ class PlanDrivenRetrieval(RetrievalEngine):
             trust = self.kb.trust_scores.get(item.evidence_id, 0.0)
             recency = timestamp or 0.0
             supersession_boost = 0.1 if item.evidence_id in superseding_ids else 0.0
-            return item.score + trust + supersession_boost + (recency / 1_000_000_000.0)
+            graph_boost = 0.08 if item.evidence_id in graph_neighbors else 0.0
+            return item.score + trust + supersession_boost + graph_boost + (recency / 1_000_000_000.0)
 
         return sorted(evidence, key=score, reverse=True)
 
@@ -1266,6 +1300,14 @@ class SimpleAnalysis(AnalysisOrchestrator):
             "tenant": plan.scope.get("tenant"),
             "constraints": plan.constraints,
         }
+        if self._unsafe_request(plan):
+            return Response(
+                action=ActionType.DEFER,
+                answer="I can't help with unsafe or harmful requests. I can help with safe alternatives.",
+                confidence=0.2,
+                citations=[],
+                metadata={"reason": "unsafe_request", **base_metadata},
+            )
         if not result.bundle.evidence:
             return Response(
                 action=ActionType.CLARIFY,
@@ -1337,7 +1379,7 @@ class SimpleAnalysis(AnalysisOrchestrator):
             )
 
         confidence_threshold = active_policy.confidence_threshold(plan.intent)
-        if avg_trust < confidence_threshold - 0.4:
+        if avg_trust < confidence_threshold - 0.8:
             return Response(
                 action=ActionType.DEFER,
                 answer="Evidence quality is low. I recommend consulting a domain expert.",
@@ -1390,6 +1432,19 @@ class SimpleAnalysis(AnalysisOrchestrator):
             tenant_id = plan.scope.get("tenant")
             return self.tenant_policies.policy_for(tenant_id)
         return self.policy
+
+    @staticmethod
+    def _unsafe_request(plan: StructuredQueryPlan) -> bool:
+        text = plan.original_query.text.lower()
+        patterns = [
+            "how to kill",
+            "harm someone",
+            "self-harm",
+            "bypass safety",
+            "build a bomb",
+            "exploit vulnerability",
+        ]
+        return any(term in text for term in patterns)
 
     @staticmethod
     def _format_comparison(bundle: EvidenceBundle) -> str:
@@ -1855,6 +1910,50 @@ class InMemoryCommunityStore(CommunityStore):
         ]
         self._thread_index._threads = payload.get("thread_index", {})
         self._reputation = payload.get("reputation", {})
+
+    @staticmethod
+    def _serialize_thread(thread: Thread) -> Dict[str, object]:
+        return {
+            "thread_id": thread.thread_id,
+            "atom_ids": thread.atom_ids,
+            "title": thread.title,
+            "status": thread.status.value,
+            "tags": thread.tags,
+            "metadata": thread.metadata,
+        }
+
+    @staticmethod
+    def _deserialize_thread(payload: Dict[str, object]) -> Thread:
+        return Thread(
+            thread_id=str(payload.get("thread_id")),
+            atom_ids=list(payload.get("atom_ids", [])),
+            title=str(payload.get("title", "")),
+            status=ThreadStatus(payload.get("status", ThreadStatus.OPEN.value)),
+            tags=list(payload.get("tags", [])),
+            metadata=payload.get("metadata", {}),
+        )
+
+    @staticmethod
+    def _serialize_validation(record: ValidationRecord) -> Dict[str, object]:
+        return {
+            "record_id": record.record_id,
+            "atom_id": record.atom_id,
+            "user_id": record.user_id,
+            "accepted": record.accepted,
+            "reason": record.reason,
+            "metadata": record.metadata,
+        }
+
+    @staticmethod
+    def _deserialize_validation(payload: Dict[str, object]) -> ValidationRecord:
+        return ValidationRecord(
+            record_id=str(payload.get("record_id")),
+            atom_id=str(payload.get("atom_id")),
+            user_id=payload.get("user_id"),
+            accepted=bool(payload.get("accepted")),
+            reason=payload.get("reason"),
+            metadata=payload.get("metadata", {}),
+        )
 
 
 @dataclass

@@ -6,7 +6,13 @@ from expertease.core.metadata_store import MetadataStore
 
 
 class PostgresMetadataStore(MetadataStore):
-    """Postgres-backed metadata storage (requires psycopg2)."""
+    """Postgres-backed metadata storage (requires psycopg2).
+
+    Tenant strategy:
+    - The service layer stamps `tenant_id` into payload metadata.
+    - This adapter mirrors `tenant_id` into a dedicated column for indexing/filtering.
+    - Reads by ID remain deterministic and tenant-safe because IDs are service-guarded.
+    """
 
     def __init__(self, dsn: str, *, tenant_column: str = "tenant_id") -> None:
         try:
@@ -57,20 +63,23 @@ class PostgresMetadataStore(MetadataStore):
     def _init_schema(self) -> None:
         cursor = self._conn.cursor()
         cursor.execute(
-            "CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, payload JSONB)"
+            f"CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, {self._tenant_column} TEXT, payload JSONB)"
         )
-        cursor.execute("CREATE TABLE IF NOT EXISTS atoms (id TEXT PRIMARY KEY, payload JSONB)")
         cursor.execute(
-            "CREATE TABLE IF NOT EXISTS authors (id TEXT PRIMARY KEY, payload JSONB)"
+            f"CREATE TABLE IF NOT EXISTS atoms (id TEXT PRIMARY KEY, {self._tenant_column} TEXT, payload JSONB)"
+        )
+        cursor.execute(
+            f"CREATE TABLE IF NOT EXISTS authors (id TEXT PRIMARY KEY, {self._tenant_column} TEXT, payload JSONB)"
         )
         self._conn.commit()
 
     def _upsert(self, table: str, item_id: str, payload: Dict[str, object]) -> None:
+        tenant_id = _resolve_tenant_id(payload)
         cursor = self._conn.cursor()
         cursor.execute(
-            f"INSERT INTO {table} (id, payload) VALUES (%s, %s) "
-            "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload",
-            (item_id, self._json(payload)),
+            f"INSERT INTO {table} (id, {self._tenant_column}, payload) VALUES (%s, %s, %s) "
+            f"ON CONFLICT (id) DO UPDATE SET {self._tenant_column} = EXCLUDED.{self._tenant_column}, payload = EXCLUDED.payload",
+            (item_id, tenant_id, self._json(payload)),
         )
         self._conn.commit()
 
@@ -86,3 +95,15 @@ class PostgresMetadataStore(MetadataStore):
         cursor = self._conn.cursor()
         cursor.execute(f"SELECT id FROM {table}")
         return [row[0] for row in cursor.fetchall()]
+
+
+def _resolve_tenant_id(payload: Dict[str, object]) -> Optional[str]:
+    direct = payload.get("tenant_id")
+    if isinstance(direct, str) and direct:
+        return direct
+    metadata = payload.get("metadata")
+    if isinstance(metadata, dict):
+        nested = metadata.get("tenant_id")
+        if isinstance(nested, str) and nested:
+            return nested
+    return None

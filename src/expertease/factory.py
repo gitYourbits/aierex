@@ -13,6 +13,8 @@ from expertease.core.embedder import Embedder, SimpleHashEmbedder
 from expertease.core.indices import GraphIndex, VectorIndex
 from expertease.core.metadata_store import MetadataStore
 from expertease.impl.simple import (
+    AdvancedIngestionPipeline,
+    HeuristicDistiller,
     IndexedKnowledgeBase,
     PlanDrivenRetrieval,
     SimpleAnalysis,
