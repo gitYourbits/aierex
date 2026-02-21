@@ -46,6 +46,12 @@ npm run build
 npm run dev
 ```
 
+UI notes in strict mode:
+- `/` is the public platform landing page.
+- If no account exists yet, go to `/signup` first.
+- Signup requires password length >= 8.
+- After login/signup, app lands on `/dashboard`.
+
 ## 7) Run beta smoke
 
 ```bash

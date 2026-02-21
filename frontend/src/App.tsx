@@ -18,6 +18,7 @@ import SettingsPage from "./pages/SettingsPage";
 import NotFound from "./pages/NotFound";
 import LoginPage from "./pages/LoginPage";
 import SignupPage from "./pages/SignupPage";
+import LandingPage from "./pages/LandingPage";
 import { authService } from "@/services/authService";
 
 const queryClient = new QueryClient();
@@ -57,6 +58,7 @@ const App = () => {
         <Sonner />
         <BrowserRouter>
           <Routes>
+            <Route path="/" element={<LandingPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignupPage />} />
             <Route
@@ -66,7 +68,7 @@ const App = () => {
                 </RequireAuth>
               }
             >
-              <Route path="/" element={<Dashboard />} />
+              <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/knowledgebases" element={<KnowledgebasesPage />} />
               <Route path="/knowledgebases/new" element={<NewKBPage />} />
               <Route path="/knowledgebases/:id" element={<KBDetailPage />} />

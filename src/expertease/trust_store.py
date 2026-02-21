@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
@@ -11,6 +12,7 @@ class SqliteTrustStore:
 
     def __init__(self, db_path: str) -> None:
         self._db_path = db_path
+        self._lock = threading.RLock()
         if db_path != ":memory:":
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
@@ -18,8 +20,9 @@ class SqliteTrustStore:
         self._init_schema()
 
     def _init_schema(self) -> None:
-        cur = self._conn.cursor()
-        cur.execute(
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute(
             """
             CREATE TABLE IF NOT EXISTS trust_events (
                 event_id TEXT PRIMARY KEY,
@@ -32,7 +35,7 @@ class SqliteTrustStore:
             )
             """
         )
-        cur.execute(
+            cur.execute(
             """
             CREATE TABLE IF NOT EXISTS trust_authors (
                 tenant_id TEXT NOT NULL,
@@ -52,7 +55,7 @@ class SqliteTrustStore:
             )
             """
         )
-        cur.execute(
+            cur.execute(
             """
             CREATE TABLE IF NOT EXISTS trust_kbs (
                 tenant_id TEXT NOT NULL,
@@ -71,7 +74,7 @@ class SqliteTrustStore:
             )
             """
         )
-        cur.execute(
+            cur.execute(
             """
             CREATE TABLE IF NOT EXISTS trust_users (
                 tenant_id TEXT NOT NULL,
@@ -92,7 +95,7 @@ class SqliteTrustStore:
             )
             """
         )
-        cur.execute(
+            cur.execute(
             """
             CREATE TABLE IF NOT EXISTS drift_alerts (
                 tenant_id TEXT NOT NULL,
@@ -112,7 +115,7 @@ class SqliteTrustStore:
             )
             """
         )
-        cur.execute(
+            cur.execute(
             """
             CREATE TABLE IF NOT EXISTS disputes (
                 tenant_id TEXT NOT NULL,
@@ -132,7 +135,7 @@ class SqliteTrustStore:
             )
             """
         )
-        cur.execute(
+            cur.execute(
             """
             CREATE TABLE IF NOT EXISTS dashboard_kpis (
                 tenant_id TEXT NOT NULL,
@@ -146,7 +149,7 @@ class SqliteTrustStore:
             )
             """
         )
-        cur.execute(
+            cur.execute(
             """
             CREATE TABLE IF NOT EXISTS dashboard_activity (
                 tenant_id TEXT NOT NULL,
@@ -160,66 +163,70 @@ class SqliteTrustStore:
             )
             """
         )
-        self._conn.commit()
+            self._conn.commit()
 
     def record_event(self, row: Dict[str, Any]) -> None:
-        self._conn.execute(
-            """
-            INSERT OR REPLACE INTO trust_events
-            (event_id, tenant_id, event_type, entity_type, entity_id, payload, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                row["event_id"],
-                row["tenant_id"],
-                row["event_type"],
-                row["entity_type"],
-                row["entity_id"],
-                json.dumps(row.get("payload", {})),
-                row["created_at"],
-            ),
-        )
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT OR REPLACE INTO trust_events
+                (event_id, tenant_id, event_type, entity_type, entity_id, payload, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    row["event_id"],
+                    row["tenant_id"],
+                    row["event_type"],
+                    row["entity_type"],
+                    row["entity_id"],
+                    json.dumps(row.get("payload", {})),
+                    row["created_at"],
+                ),
+            )
+            self._conn.commit()
 
     def replace_rows(self, table: str, tenant_id: str, rows: Iterable[Dict[str, Any]]) -> None:
-        self._conn.execute(f"DELETE FROM {table} WHERE tenant_id = ?", (tenant_id,))
-        rows_list = list(rows)
-        if not rows_list:
+        with self._lock:
+            self._conn.execute(f"DELETE FROM {table} WHERE tenant_id = ?", (str(tenant_id),))
+            rows_list = list(rows)
+            if not rows_list:
+                self._conn.commit()
+                return
+            keys = list(rows_list[0].keys())
+            placeholders = ", ".join(["?"] * len(keys))
+            columns = ", ".join(keys)
+            payload = [tuple(row.get(k) for k in keys) for row in rows_list]
+            self._conn.executemany(
+                f"INSERT OR REPLACE INTO {table} ({columns}) VALUES ({placeholders})",
+                payload,
+            )
             self._conn.commit()
-            return
-        keys = list(rows_list[0].keys())
-        placeholders = ", ".join(["?"] * len(keys))
-        columns = ", ".join(keys)
-        payload = [tuple(row.get(k) for k in keys) for row in rows_list]
-        self._conn.executemany(
-            f"INSERT OR REPLACE INTO {table} ({columns}) VALUES ({placeholders})",
-            payload,
-        )
-        self._conn.commit()
 
     def list_rows(self, table: str, tenant_id: str, *, order_by: str = "updated_at DESC") -> List[Dict[str, Any]]:
-        cur = self._conn.cursor()
-        cur.execute(f"SELECT * FROM {table} WHERE tenant_id = ? ORDER BY {order_by}", (tenant_id,))
-        result: List[Dict[str, Any]] = []
-        for row in cur.fetchall():
-            data = dict(row)
-            for key in ("score_history", "expertise_domains", "related_thread_ids", "tags"):
-                if key in data and isinstance(data[key], str):
-                    try:
-                        data[key] = json.loads(data[key])
-                    except Exception:
-                        pass
-            result.append(data)
-        return result
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute(f"SELECT * FROM {table} WHERE tenant_id = ? ORDER BY {order_by}", (str(tenant_id),))
+            result: List[Dict[str, Any]] = []
+            for row in cur.fetchall():
+                data = dict(row)
+                for key in ("score_history", "expertise_domains", "related_thread_ids", "tags"):
+                    if key in data and isinstance(data[key], str):
+                        try:
+                            data[key] = json.loads(data[key])
+                        except Exception:
+                            pass
+                result.append(data)
+            return result
 
     def upsert_row(self, table: str, row: Dict[str, Any]) -> None:
-        keys = list(row.keys())
-        placeholders = ", ".join(["?"] * len(keys))
-        columns = ", ".join(keys)
-        values = tuple(row[k] for k in keys)
-        self._conn.execute(
-            f"INSERT OR REPLACE INTO {table} ({columns}) VALUES ({placeholders})",
-            values,
-        )
-        self._conn.commit()
+        with self._lock:
+            keys = list(row.keys())
+            placeholders = ", ".join(["?"] * len(keys))
+            columns = ", ".join(keys)
+            values = tuple(row[k] for k in keys)
+            self._conn.execute(
+                f"INSERT OR REPLACE INTO {table} ({columns}) VALUES ({placeholders})",
+                values,
+            )
+            self._conn.commit()
 

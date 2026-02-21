@@ -8,7 +8,7 @@ import { authService } from "@/services/authService";
 import { TrustBadge } from "@/components/shared/TrustBadge";
 
 const NAV_ITEMS = [
-  { to: "/", icon: LayoutDashboard, label: "Dashboard", end: true },
+  { to: "/dashboard", icon: LayoutDashboard, label: "Dashboard", end: true },
   { to: "/knowledgebases", icon: Database, label: "Knowledgebases" },
   { to: "/query", icon: Search, label: "Query Studio" },
   { to: "/community", icon: MessageSquare, label: "Community" },

@@ -17,7 +17,7 @@ export default function SignupPage() {
     setError(null);
     try {
       await authService.signup(name, email, password, tenantId);
-      navigate("/", { replace: true });
+      navigate("/dashboard", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
     } finally {
@@ -31,24 +31,43 @@ export default function SignupPage() {
         <h1 className="text-xl font-semibold">Create your account</h1>
         <div>
           <label className="block text-sm mb-1">Name</label>
-          <input className="w-full border rounded px-3 py-2 bg-background" value={name} onChange={(e) => setName(e.target.value)} />
+          <input
+            required
+            className="w-full border rounded px-3 py-2 bg-background"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
         </div>
         <div>
           <label className="block text-sm mb-1">Email</label>
-          <input className="w-full border rounded px-3 py-2 bg-background" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input
+            type="email"
+            required
+            className="w-full border rounded px-3 py-2 bg-background"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </div>
         <div>
           <label className="block text-sm mb-1">Password</label>
           <input
             type="password"
+            minLength={8}
+            required
             className="w-full border rounded px-3 py-2 bg-background"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
+          <p className="mt-1 text-xs text-muted-foreground">Use at least 8 characters.</p>
         </div>
         <div>
           <label className="block text-sm mb-1">Tenant ID</label>
-          <input className="w-full border rounded px-3 py-2 bg-background" value={tenantId} onChange={(e) => setTenantId(e.target.value)} />
+          <input
+            required
+            className="w-full border rounded px-3 py-2 bg-background"
+            value={tenantId}
+            onChange={(e) => setTenantId(e.target.value)}
+          />
         </div>
         {error && <p className="text-sm text-red-500">{error}</p>}
         <button

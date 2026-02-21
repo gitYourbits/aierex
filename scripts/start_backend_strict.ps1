@@ -1,0 +1,17 @@
+$env:PYTHONPATH = "src"
+$env:EXPERTEASE_SEED_AUTH_DEMO = "false"
+$env:EXPERTEASE_SEED_DEMO_DATA = "false"
+$env:EXPERTEASE_STRICT_TRUST_READS = "true"
+$env:EXPERTEASE_TRUST_DB_PATH = ".tmp/expertease_trust.db"
+$env:EXPERTEASE_REQUIRE_AUTH = "true"
+$env:EXPERTEASE_API_KEYS = "sdk-writer:t-001:writer,sdk-reader:t-001:reader"
+$env:EXPERTEASE_RATE_LIMIT_PER_MIN = "120"
+$env:EXPERTEASE_POSTGRES_DSN = "postgresql://expertease:expertease@localhost:5433/expertease"
+$env:EXPERTEASE_QDRANT_URL = "http://localhost:6333"
+$env:EXPERTEASE_QDRANT_COLLECTION = "expertease_prod"
+$env:EXPERTEASE_NEO4J_URI = "bolt://localhost:7687"
+$env:EXPERTEASE_NEO4J_USER = "neo4j"
+$env:EXPERTEASE_NEO4J_PASSWORD = "expertease123"
+$env:EXPERTEASE_LOCAL_EMBED_MODEL = "all-MiniLM-L6-v2"
+
+python -m uvicorn expertease.web_api:app --host 127.0.0.1 --port 8000

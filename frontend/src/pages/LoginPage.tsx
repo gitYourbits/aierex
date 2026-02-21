@@ -5,8 +5,8 @@ import { authService } from "@/services/authService";
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [email, setEmail] = useState("aisha@expertease.ai");
-  const [password, setPassword] = useState("demo12345");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -16,7 +16,7 @@ export default function LoginPage() {
     setError(null);
     try {
       await authService.login(email, password);
-      const nextPath = (location.state as { from?: string } | null)?.from || "/";
+      const nextPath = (location.state as { from?: string } | null)?.from || "/dashboard";
       navigate(nextPath, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
@@ -31,12 +31,19 @@ export default function LoginPage() {
         <h1 className="text-xl font-semibold">Sign in to Expertease</h1>
         <div>
           <label className="block text-sm mb-1">Email</label>
-          <input className="w-full border rounded px-3 py-2 bg-background" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input
+            type="email"
+            required
+            className="w-full border rounded px-3 py-2 bg-background"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </div>
         <div>
           <label className="block text-sm mb-1">Password</label>
           <input
             type="password"
+            required
             className="w-full border rounded px-3 py-2 bg-background"
             value={password}
             onChange={(e) => setPassword(e.target.value)}

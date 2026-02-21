@@ -17,7 +17,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   if (!res.ok) {
-    throw new Error(`API ${res.status}: ${res.statusText}`);
+    let message = `API ${res.status}: ${res.statusText}`;
+    try {
+      const payload = (await res.json()) as { detail?: string };
+      if (payload?.detail) {
+        message = payload.detail;
+      }
+    } catch {
+      // Keep fallback status text for non-JSON responses.
+    }
+    throw new Error(message);
   }
   return (await res.json()) as T;
 }
@@ -42,7 +51,16 @@ export const apiClient = {
       body: form,
     });
     if (!res.ok) {
-      throw new Error(`API ${res.status}: ${res.statusText}`);
+      let message = `API ${res.status}: ${res.statusText}`;
+      try {
+        const payload = (await res.json()) as { detail?: string };
+        if (payload?.detail) {
+          message = payload.detail;
+        }
+      } catch {
+        // Keep fallback status text for non-JSON responses.
+      }
+      throw new Error(message);
     }
     return (await res.json()) as T;
   },
