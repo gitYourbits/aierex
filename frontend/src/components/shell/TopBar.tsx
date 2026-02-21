@@ -31,6 +31,11 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
     }
   };
 
+  const handleLogout = async () => {
+    await authService.logout();
+    navigate("/login");
+  };
+
   return (
     <header className="h-14 border-b border-border bg-background/95 backdrop-blur-sm sticky top-0 z-30 flex items-center px-4 gap-4">
       {/* Mobile menu */}
@@ -119,7 +124,7 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            {authService.getAllUsers().map((u) => (
+            {!authService.isAuthenticated() ? null : authService.getAllUsers().map((u) => (
               <DropdownMenuItem key={u.user_id} onClick={() => authService.switchUser(u.user_id)} className="text-sm">
                 <div className="w-5 h-5 rounded-full bg-gradient-primary flex items-center justify-center mr-2">
                   <span className="text-[10px] font-bold text-white">{u.name[0]}</span>
@@ -130,6 +135,7 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
             ))}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => navigate("/settings")} className="text-sm">Settings</DropdownMenuItem>
+            <DropdownMenuItem onClick={handleLogout} className="text-sm text-red-500">Logout</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

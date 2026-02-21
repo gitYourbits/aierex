@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import hashlib
+import hmac
 import os
+import secrets
 import time
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
@@ -33,6 +36,74 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _hash_password(password: str, *, salt: Optional[str] = None) -> str:
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.sha256(f"{salt}:{password}".encode("utf-8")).hexdigest()
+    return f"{salt}${digest}"
+
+
+def _verify_password(password: str, password_hash: str) -> bool:
+    if "$" not in password_hash:
+        return False
+    salt, expected = password_hash.split("$", 1)
+    actual = hashlib.sha256(f"{salt}:{password}".encode("utf-8")).hexdigest()
+    return hmac.compare_digest(actual, expected)
+
+
+def _create_session(state: "WebApiState", user: Dict[str, Any]) -> str:
+    token = secrets.token_urlsafe(32)
+    state.sessions[token] = {
+        "user_id": user["user_id"],
+        "tenant_id": user["tenant_id"],
+        "role": user["role"],
+        "expires_at": time.time() + 60 * 60 * 24,
+    }
+    return token
+
+
+def _seed_auth(state: "WebApiState") -> None:
+    state.tenants = {
+        "t-001": {
+            "tenant_id": "t-001",
+            "name": "Expertease Labs",
+            "domain": "expertease.ai",
+            "plan": "enterprise",
+        },
+        "t-002": {
+            "tenant_id": "t-002",
+            "name": "BioMed Research",
+            "domain": "biomed.org",
+            "plan": "pro",
+        },
+    }
+    seed_users = [
+        {
+            "user_id": "u-001",
+            "name": "Dr. Aisha Kowalski",
+            "email": "aisha@expertease.ai",
+            "tenant_id": "t-001",
+            "role": "admin",
+            "reputation_score": 94,
+            "trust_tier": "verified",
+        },
+        {
+            "user_id": "u-002",
+            "name": "Marcus Chen",
+            "email": "marcus@expertease.ai",
+            "tenant_id": "t-001",
+            "role": "expert",
+            "reputation_score": 82,
+            "trust_tier": "trusted",
+        },
+    ]
+    for item in seed_users:
+        state.users[item["user_id"]] = {
+            **item,
+            "password_hash": _hash_password("demo12345"),
+            "created_at": _now_iso(),
+        }
+
+
 class AskBody(BaseModel):
     query: str
     options: Dict[str, Any] = Field(default_factory=dict)
@@ -45,6 +116,20 @@ class FeedbackBody(BaseModel):
     query_id: str
     score: float
     correction: Optional[str] = None
+
+
+class SignupBody(BaseModel):
+    name: str
+    email: str
+    password: str
+    tenant_id: str = "t-001"
+    role: str = "member"
+
+
+class LoginBody(BaseModel):
+    email: str
+    password: str
+    tenant_id: Optional[str] = None
 
 
 class CreateKbBody(BaseModel):
@@ -61,7 +146,7 @@ class CreateThreadBody(BaseModel):
     atom_ids: List[str] = Field(default_factory=list)
     tags: List[str] = Field(default_factory=list)
     created_by: str = "u-001"
-    created_by_name: str = "Dr. Aisha Kowalski"
+    created_by_name: str = "User"
 
 
 class ResolveThreadBody(BaseModel):
@@ -71,7 +156,7 @@ class ResolveThreadBody(BaseModel):
 class PostMessageBody(BaseModel):
     content: str
     author_id: str = "u-001"
-    author_name: str = "Dr. Aisha Kowalski"
+    author_name: str = "User"
 
 
 @dataclass
@@ -89,6 +174,9 @@ class WebApiState:
     usage_events: List[Dict[str, Any]] = field(default_factory=list)
     webhook_events: List[Dict[str, Any]] = field(default_factory=list)
     rate_limit_windows: Dict[str, Dict[str, float]] = field(default_factory=dict)
+    users: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    sessions: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    tenants: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
 def _build_service() -> WebApiState:
@@ -113,6 +201,7 @@ def _build_service() -> WebApiState:
         community=pipeline.community,
     )
     state = WebApiState(service=service)
+    _seed_auth(state)
     _seed_data(state)
     return state
 
@@ -211,31 +300,66 @@ def _parse_api_keys() -> Dict[str, Dict[str, str]]:
     return parsed
 
 
-def _authorize(request: Request, *, tenant_id: Optional[str], require_write: bool = False) -> Dict[str, str]:
-    principal = {
-        "tenant_id": request.headers.get("x-tenant-id", "t-001"),
-        "role": request.headers.get("x-role", "reader"),
+def _session_principal(state: WebApiState, request: Request) -> Optional[Dict[str, str]]:
+    auth = request.headers.get("authorization", "")
+    if not auth.lower().startswith("bearer "):
+        return None
+    token = auth.split(" ", 1)[1].strip()
+    session = state.sessions.get(token)
+    if not session:
+        return None
+    if float(session.get("expires_at", 0)) <= time.time():
+        state.sessions.pop(token, None)
+        return None
+    user = state.users.get(session["user_id"])
+    if not user:
+        return None
+    return {
+        "tenant_id": str(user["tenant_id"]),
+        "role": str(user["role"]),
+        "user_id": str(user["user_id"]),
+        "auth_type": "user",
     }
-    if not _auth_enabled():
-        if tenant_id and principal["tenant_id"] != tenant_id:
-            raise HTTPException(status_code=403, detail="Tenant mismatch")
-        return principal
 
-    api_key = request.headers.get("x-api-key")
-    keys = _parse_api_keys()
-    if not api_key or api_key not in keys:
-        raise HTTPException(status_code=401, detail="Missing or invalid API key")
-    principal = {"tenant_id": keys[api_key]["tenant"], "role": keys[api_key]["role"]}
+
+def _authorize(request: Request, *, tenant_id: Optional[str], require_write: bool = False) -> Dict[str, str]:
+    runtime: WebApiState = request.app.state.runtime
+    principal = _session_principal(runtime, request)
+    if principal is None:
+        if _auth_enabled():
+            api_key = request.headers.get("x-api-key")
+            keys = _parse_api_keys()
+            if not api_key or api_key not in keys:
+                raise HTTPException(status_code=401, detail="Missing or invalid credentials")
+            principal = {
+                "tenant_id": keys[api_key]["tenant"],
+                "role": keys[api_key]["role"],
+                "user_id": "api-key",
+                "auth_type": "api_key",
+            }
+        else:
+            principal = {
+                "tenant_id": request.headers.get("x-tenant-id", "t-001"),
+                "role": request.headers.get("x-role", "admin"),
+                "user_id": request.headers.get("x-user-id", "u-001"),
+                "auth_type": "dev_header",
+            }
     if tenant_id and principal["tenant_id"] != tenant_id:
         raise HTTPException(status_code=403, detail="Tenant mismatch")
-    if require_write and principal["role"] not in {"writer", "admin"}:
+    if require_write and principal["role"] not in {"writer", "admin", "expert", "member"}:
         raise HTTPException(status_code=403, detail="Insufficient role")
     return principal
 
 
 def _apply_rate_limit(state: WebApiState, request: Request, *, bucket: str) -> None:
     limit = int(os.getenv("EXPERTEASE_RATE_LIMIT_PER_MIN", "120"))
-    key = request.headers.get("x-api-key") or request.client.host if request.client else "unknown"
+    auth_header = request.headers.get("authorization", "")
+    bearer = auth_header.split(" ", 1)[1].strip() if auth_header.lower().startswith("bearer ") else None
+    key = (
+        request.headers.get("x-api-key")
+        or bearer
+        or (request.client.host if request.client else "unknown")
+    )
     window_key = f"{bucket}:{key}"
     now = time.time()
     state.rate_limit_windows.setdefault(window_key, {"start": now, "count": 0})
@@ -298,6 +422,99 @@ def create_app() -> FastAPI:
     )
     app.state.runtime = _build_service()
 
+    def _public_user(user: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "user_id": user["user_id"],
+            "name": user["name"],
+            "email": user["email"],
+            "role": user["role"],
+            "tenant_id": user["tenant_id"],
+            "reputation_score": user.get("reputation_score", 50),
+            "trust_tier": user.get("trust_tier", "provisional"),
+        }
+
+    @app.post("/api/auth/signup")
+    def signup(body: SignupBody) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        email = body.email.strip().lower()
+        if any(u["email"].lower() == email for u in runtime.users.values()):
+            raise HTTPException(status_code=409, detail="Email already exists")
+        if len(body.password) < 8:
+            raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+        if body.tenant_id not in runtime.tenants:
+            runtime.tenants[body.tenant_id] = {
+                "tenant_id": body.tenant_id,
+                "name": body.tenant_id,
+                "domain": "",
+                "plan": "starter",
+            }
+        user_id = f"u-{uuid4().hex[:8]}"
+        role = body.role if body.role in {"member", "expert", "admin"} else "member"
+        user = {
+            "user_id": user_id,
+            "name": body.name.strip(),
+            "email": email,
+            "role": role,
+            "tenant_id": body.tenant_id,
+            "reputation_score": 50,
+            "trust_tier": "provisional",
+            "password_hash": _hash_password(body.password),
+            "created_at": _now_iso(),
+        }
+        runtime.users[user_id] = user
+        token = _create_session(runtime, user)
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "user": _public_user(user),
+            "tenant": runtime.tenants[user["tenant_id"]],
+        }
+
+    @app.post("/api/auth/login")
+    def login(body: LoginBody) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        email = body.email.strip().lower()
+        user = next((u for u in runtime.users.values() if u["email"].lower() == email), None)
+        if not user or not _verify_password(body.password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="Invalid credentials")
+        if body.tenant_id and user["tenant_id"] != body.tenant_id:
+            raise HTTPException(status_code=403, detail="Tenant mismatch")
+        token = _create_session(runtime, user)
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "user": _public_user(user),
+            "tenant": runtime.tenants.get(user["tenant_id"], {"tenant_id": user["tenant_id"]}),
+        }
+
+    @app.post("/api/auth/logout")
+    def logout(request: Request) -> Dict[str, str]:
+        runtime: WebApiState = app.state.runtime
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth.split(" ", 1)[1].strip()
+            runtime.sessions.pop(token, None)
+        return {"status": "ok"}
+
+    @app.get("/api/auth/me")
+    def me(request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        user = runtime.users.get(principal["user_id"])
+        if not user:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        return {
+            "user": _public_user(user),
+            "tenant": runtime.tenants.get(user["tenant_id"], {"tenant_id": user["tenant_id"]}),
+        }
+
+    @app.get("/api/auth/tenants")
+    def tenants() -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        return list(runtime.tenants.values())
+
     @app.get("/api/health")
     def health() -> Dict[str, str]:
         return {"status": "ok"}
@@ -314,13 +531,14 @@ def create_app() -> FastAPI:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=body.tenant_id, require_write=True)
         _apply_rate_limit(runtime, request, bucket="kb.write")
+        principal_user = runtime.users.get(principal.get("user_id", ""))
         kb_id = f"kb-{uuid4().hex[:8]}"
         payload = {
             "kb_id": kb_id,
             "name": body.name,
             "description": body.description,
-            "owner_id": "u-001",
-            "owner_name": "Dr. Aisha Kowalski",
+            "owner_id": principal.get("user_id", "u-001"),
+            "owner_name": (principal_user["name"] if principal_user else "User"),
             "domain": body.domain,
             "status": "draft",
             "trust_score": 50,
@@ -346,26 +564,36 @@ def create_app() -> FastAPI:
         return payload
 
     @app.get("/api/knowledgebases/{kb_id}")
-    def get_kb(kb_id: str) -> Dict[str, Any]:
+    def get_kb(kb_id: str, request: Request) -> Dict[str, Any]:
         runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
         kb = runtime.kb_records.get(kb_id)
         if not kb:
             raise HTTPException(status_code=404, detail="Knowledgebase not found")
+        if kb.get("tenant_id") != principal["tenant_id"]:
+            raise HTTPException(status_code=403, detail="Tenant mismatch")
         return kb
 
     @app.get("/api/knowledgebases/{kb_id}/documents")
-    def get_kb_docs(kb_id: str) -> List[Dict[str, Any]]:
+    def get_kb_docs(kb_id: str, request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
+        _ = _authorize(request, tenant_id=runtime.kb_records.get(kb_id, {}).get("tenant_id"), require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
         return runtime.documents.get(kb_id, [])
 
     @app.get("/api/knowledgebases/{kb_id}/ingestion")
-    def get_kb_ingestion(kb_id: str) -> List[Dict[str, Any]]:
+    def get_kb_ingestion(kb_id: str, request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
+        _ = _authorize(request, tenant_id=runtime.kb_records.get(kb_id, {}).get("tenant_id"), require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
         return runtime.ingestion_events.get(kb_id, [])
 
     @app.get("/api/knowledgebases/{kb_id}/authors")
-    def get_kb_authors(kb_id: str) -> List[Dict[str, Any]]:
-        _ = kb_id
+    def get_kb_authors(kb_id: str, request: Request) -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        _ = _authorize(request, tenant_id=runtime.kb_records.get(kb_id, {}).get("tenant_id"), require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
         return [
             {
                 "author_id": "a-001",
@@ -379,7 +607,10 @@ def create_app() -> FastAPI:
         ]
 
     @app.get("/api/knowledgebases/{kb_id}/trust-signals")
-    def get_kb_trust_signals(kb_id: str) -> List[Dict[str, Any]]:
+    def get_kb_trust_signals(kb_id: str, request: Request) -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        _ = _authorize(request, tenant_id=runtime.kb_records.get(kb_id, {}).get("tenant_id"), require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
         return [
             {
                 "signal_id": f"ts-{kb_id}",
@@ -471,7 +702,7 @@ def create_app() -> FastAPI:
 
         query_request = QueryRequest(
             text=text,
-            user_id=body.user_id or "u-001",
+            user_id=body.user_id or principal.get("user_id") or "u-001",
             session_id=body.session_id,
             tenant_id=principal["tenant_id"],
         )
@@ -485,7 +716,11 @@ def create_app() -> FastAPI:
                 "log_id": f"al-{uuid4().hex[:8]}",
                 "action": "query.answer",
                 "actor_id": query_request.user_id or "u-001",
-                "actor_name": "Frontend User",
+                "actor_name": (
+                    runtime.users.get(query_request.user_id or "", {}).get("name")
+                    or runtime.users.get(principal.get("user_id", ""), {}).get("name")
+                    or "User"
+                ),
                 "target_type": "query",
                 "target_id": query_id,
                 "details": f"Asked: {body.query[:80]}",
@@ -497,7 +732,7 @@ def create_app() -> FastAPI:
             runtime,
             event_type="query.ask",
             tenant_id=principal["tenant_id"],
-            actor_id=query_request.user_id or "u-001",
+            actor_id=query_request.user_id or principal.get("user_id") or "u-001",
             metadata={"query_id": query_id, "chars": len(text)},
         )
         confidence = float(answer.get("confidence", 0.0))
@@ -641,15 +876,15 @@ def create_app() -> FastAPI:
             )
         return {"status": "ok"}
 
-    @app.get("/api/threads")
-    def list_threads() -> List[Dict[str, Any]]:
-        runtime: WebApiState = app.state.runtime
+    def _list_threads_for(principal: Dict[str, str], runtime: WebApiState) -> List[Dict[str, Any]]:
         store = getattr(runtime.service.community, "store", None)
         values = list(getattr(store, "_threads", {}).values()) if store else []
         result = []
         for thread in values:
             meta = runtime.thread_meta.get(thread.thread_id, {})
             messages = runtime.thread_messages.get(thread.thread_id, [])
+            if meta.get("tenant_id", "t-001") != principal["tenant_id"]:
+                continue
             result.append(
                 {
                     "thread_id": thread.thread_id,
@@ -659,7 +894,7 @@ def create_app() -> FastAPI:
                     "kb_ids": meta.get("kb_ids", ["kb-001"]),
                     "tags": thread.tags,
                     "created_by": meta.get("created_by", "u-001"),
-                    "created_by_name": meta.get("created_by_name", "Dr. Aisha Kowalski"),
+                    "created_by_name": meta.get("created_by_name", "User"),
                     "created_at": meta.get("created_at", _now_iso()),
                     "updated_at": _now_iso(),
                     "message_count": len(messages),
@@ -675,11 +910,21 @@ def create_app() -> FastAPI:
             )
         return result
 
+    @app.get("/api/threads")
+    def list_threads(request: Request) -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="threads.read")
+        return _list_threads_for(principal, runtime)
+
     @app.post("/api/threads")
     def create_thread(body: CreateThreadBody, request: Request) -> Dict[str, Any]:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=True)
         _apply_rate_limit(runtime, request, bucket="threads.write")
+        principal_user = runtime.users.get(principal.get("user_id", ""))
+        created_by = principal_user["user_id"] if principal_user else body.created_by
+        created_by_name = principal_user["name"] if principal_user else body.created_by_name
         thread_id = f"th-{uuid4().hex[:8]}"
         runtime.service.create_thread(
             ThreadRequest(
@@ -692,30 +937,36 @@ def create_app() -> FastAPI:
         runtime.thread_messages[thread_id] = []
         runtime.thread_meta[thread_id] = {
             "kb_ids": body.kb_ids,
-            "created_by": body.created_by,
-            "created_by_name": body.created_by_name,
+            "created_by": created_by,
+            "created_by_name": created_by_name,
+            "tenant_id": principal["tenant_id"],
             "created_at": _now_iso(),
         }
         _emit_usage(
             runtime,
             event_type="thread.create",
             tenant_id=principal["tenant_id"],
-            actor_id=body.created_by,
+            actor_id=created_by,
             metadata={"thread_id": thread_id},
         )
-        items = list_threads()
+        items = _list_threads_for(principal, runtime)
         return next(item for item in items if item["thread_id"] == thread_id)
 
     @app.get("/api/threads/{thread_id}")
-    def get_thread(thread_id: str) -> Dict[str, Any]:
-        for item in list_threads():
+    def get_thread(thread_id: str, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="threads.read")
+        for item in _list_threads_for(principal, runtime):
             if item["thread_id"] == thread_id:
                 return item
         raise HTTPException(status_code=404, detail="Thread not found")
 
     @app.get("/api/threads/{thread_id}/messages")
-    def get_messages(thread_id: str) -> List[Dict[str, Any]]:
+    def get_messages(thread_id: str, request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
+        _ = _authorize(request, tenant_id=runtime.thread_meta.get(thread_id, {}).get("tenant_id", "t-001"), require_write=False)
+        _apply_rate_limit(runtime, request, bucket="threads.read")
         return runtime.thread_messages.get(thread_id, [])
 
     @app.post("/api/threads/{thread_id}/resolve")
@@ -723,6 +974,7 @@ def create_app() -> FastAPI:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=True)
         _apply_rate_limit(runtime, request, bucket="threads.write")
+        principal_user = runtime.users.get(principal.get("user_id", ""))
         runtime.service.resolve_thread(ThreadResolveRequest(thread_id=thread_id))
         thread = getattr(runtime.service.community, "store", None).get_thread(thread_id)
         if thread:
@@ -731,8 +983,8 @@ def create_app() -> FastAPI:
             {
                 "message_id": f"m-{uuid4().hex[:8]}",
                 "thread_id": thread_id,
-                "author_id": "u-001",
-                "author_name": "Moderator",
+                "author_id": principal_user["user_id"] if principal_user else "u-001",
+                "author_name": principal_user["name"] if principal_user else "Moderator",
                 "author_trust": "verified",
                 "content": f"Resolution: {body.note}",
                 "message_type": "resolution",
@@ -744,7 +996,7 @@ def create_app() -> FastAPI:
             runtime,
             event_type="thread.resolve",
             tenant_id=principal["tenant_id"],
-            actor_id="api-user",
+            actor_id=principal.get("user_id", "api-user"),
             metadata={"thread_id": thread_id},
         )
         _emit_webhook_event(
@@ -753,18 +1005,19 @@ def create_app() -> FastAPI:
             tenant_id=principal["tenant_id"],
             payload={"thread_id": thread_id, "note": body.note},
         )
-        return get_thread(thread_id)
+        return get_thread(thread_id, request)
 
     @app.post("/api/threads/{thread_id}/messages")
     def post_message(thread_id: str, body: PostMessageBody, request: Request) -> Dict[str, Any]:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=True)
         _apply_rate_limit(runtime, request, bucket="threads.write")
+        principal_user = runtime.users.get(principal.get("user_id", ""))
         message = {
             "message_id": f"m-{uuid4().hex[:8]}",
             "thread_id": thread_id,
-            "author_id": body.author_id,
-            "author_name": body.author_name,
+            "author_id": principal_user["user_id"] if principal_user else body.author_id,
+            "author_name": principal_user["name"] if principal_user else body.author_name,
             "author_trust": "trusted",
             "content": body.content,
             "message_type": "comment",
@@ -776,37 +1029,57 @@ def create_app() -> FastAPI:
             runtime,
             event_type="thread.message",
             tenant_id=principal["tenant_id"],
-            actor_id=body.author_id,
+            actor_id=(principal_user["user_id"] if principal_user else body.author_id),
             metadata={"thread_id": thread_id},
         )
         return message
 
     @app.get("/api/trust/authors")
-    def trust_authors() -> List[Dict[str, Any]]:
-        return [
-            {
-                "author_id": "a-001",
-                "name": "Dr. Sarah Johnson",
-                "trust_score": 92,
-                "trust_tier": "verified",
-                "domain": "Oncology",
-                "doc_count": 16,
-                "validated_claims": 42,
-                "contested_claims": 3,
-                "score_history": [
-                    {"date": "W1", "score": 88},
-                    {"date": "W2", "score": 90},
-                    {"date": "W3", "score": 92},
-                ],
-                "trend": 4,
-            }
-        ]
+    def trust_authors(request: Request) -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="trust.read")
+        result: List[Dict[str, Any]] = []
+        for user in runtime.users.values():
+            if user.get("tenant_id") != principal["tenant_id"]:
+                continue
+            if user.get("role") not in {"expert", "admin"}:
+                continue
+            result.append(
+                {
+                    "author_id": user["user_id"],
+                    "name": user["name"],
+                    "trust_score": int(user.get("reputation_score", 50)),
+                    "trust_tier": user.get("trust_tier", "provisional"),
+                    "domain": "General",
+                    "doc_count": len(
+                        [
+                            kb
+                            for kb in runtime.kb_records.values()
+                            if kb.get("owner_id") == user["user_id"]
+                            and kb.get("tenant_id") == principal["tenant_id"]
+                        ]
+                    ),
+                    "validated_claims": runtime.service.reputation(user["user_id"]).get("accepted", 0),
+                    "contested_claims": runtime.service.reputation(user["user_id"]).get("rejected", 0),
+                    "score_history": [
+                        {"date": "W1", "score": max(1, int(user.get("reputation_score", 50)) - 2)},
+                        {"date": "W2", "score": int(user.get("reputation_score", 50))},
+                    ],
+                    "trend": 2,
+                }
+            )
+        return result
 
     @app.get("/api/trust/kbs")
-    def trust_kbs() -> List[Dict[str, Any]]:
+    def trust_kbs(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="trust.read")
         result = []
         for kb in runtime.kb_records.values():
+            if kb.get("tenant_id") != principal["tenant_id"]:
+                continue
             result.append(
                 {
                     "kb_id": kb["kb_id"],
@@ -826,34 +1099,47 @@ def create_app() -> FastAPI:
         return result
 
     @app.get("/api/trust/users")
-    def trust_users() -> List[Dict[str, Any]]:
+    def trust_users(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
-        rep = runtime.service.reputation("u-001")
-        return [
-            {
-                "user_id": "u-001",
-                "name": "Dr. Aisha Kowalski",
-                "role": "admin",
-                "trust_tier": "verified",
-                "score": 88,
-                "trend": 2,
-                "accepted": rep.get("accepted", 0),
-                "rejected": rep.get("rejected", 0),
-                "total_validations": rep.get("accepted", 0) + rep.get("rejected", 0),
-                "expertise_domains": ["Oncology", "AI Safety"],
-                "last_active": _now_iso(),
-            }
-        ]
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="trust.read")
+        users: List[Dict[str, Any]] = []
+        for user in runtime.users.values():
+            if user.get("tenant_id") != principal["tenant_id"]:
+                continue
+            rep = runtime.service.reputation(user["user_id"])
+            users.append(
+                {
+                    "user_id": user["user_id"],
+                    "name": user["name"],
+                    "role": user.get("role", "member"),
+                    "trust_tier": user.get("trust_tier", "provisional"),
+                    "score": int(user.get("reputation_score", 50)),
+                    "trend": 0,
+                    "accepted": rep.get("accepted", 0),
+                    "rejected": rep.get("rejected", 0),
+                    "total_validations": rep.get("accepted", 0) + rep.get("rejected", 0),
+                    "expertise_domains": ["General"],
+                    "last_active": user.get("created_at", _now_iso()),
+                }
+            )
+        return users
 
     @app.get("/api/trust/drift-alerts")
-    def drift_alerts() -> List[Dict[str, Any]]:
+    def drift_alerts(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="trust.read")
         if not runtime.drift_alerts:
+            tenant_kb = next(
+                (kb for kb in runtime.kb_records.values() if kb.get("tenant_id") == principal["tenant_id"]),
+                None,
+            )
             runtime.drift_alerts = [
                 {
                     "alert_id": "da-001",
-                    "kb_id": "kb-001",
-                    "kb_name": "Clinical Oncology Research 2024",
+                    "kb_id": (tenant_kb or {}).get("kb_id", "kb-unknown"),
+                    "kb_name": (tenant_kb or {}).get("name", "Knowledge Base"),
                     "claim_summary": "Conflicting efficacy interpretation for PD-L1 thresholds.",
                     "drift_type": "contradiction",
                     "severity": "medium",
@@ -861,9 +1147,10 @@ def create_app() -> FastAPI:
                     "status": "active",
                     "confidence_delta": -0.1,
                     "related_thread_ids": [],
+                    "tenant_id": principal["tenant_id"],
                 }
             ]
-        return runtime.drift_alerts
+        return [item for item in runtime.drift_alerts if item.get("tenant_id") == principal["tenant_id"]]
 
     @app.post("/api/trust/drift-alerts/{alert_id}/ack")
     def ack_alert(alert_id: str, request: Request) -> Dict[str, str]:
@@ -883,15 +1170,25 @@ def create_app() -> FastAPI:
             runtime,
             event_type="drift.ack",
             tenant_id=principal["tenant_id"],
-            actor_id="api-user",
+            actor_id=principal.get("user_id", "api-user"),
             metadata={"alert_id": alert_id},
         )
         return {"status": "ok"}
 
     @app.get("/api/trust/disputes")
-    def disputes() -> List[Dict[str, Any]]:
+    def disputes(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="trust.read")
         if not runtime.disputes:
+            tenant_user = next(
+                (u for u in runtime.users.values() if u.get("tenant_id") == principal["tenant_id"] and u.get("role") == "expert"),
+                None,
+            )
+            admin_user = next(
+                (u for u in runtime.users.values() if u.get("tenant_id") == principal["tenant_id"] and u.get("role") == "admin"),
+                None,
+            )
             runtime.disputes = [
                 {
                     "dispute_id": "dp-001",
@@ -899,35 +1196,57 @@ def create_app() -> FastAPI:
                     "title": "Clinical claim framing dispute",
                     "status": "open",
                     "severity": "medium",
-                    "raised_by": "u-002",
-                    "raised_by_name": "Marcus Chen",
-                    "assigned_to": "u-001",
+                    "raised_by": (tenant_user or {}).get("user_id", "u-unknown"),
+                    "raised_by_name": (tenant_user or {}).get("name", "Expert"),
+                    "assigned_to": (admin_user or {}).get("user_id", "u-unknown"),
                     "created_at": _now_iso(),
                     "updated_at": _now_iso(),
                     "description": "Claim needs stronger scope framing.",
                     "tags": ["oncology"],
+                    "tenant_id": principal["tenant_id"],
                 }
             ]
-        return runtime.disputes
+        return [item for item in runtime.disputes if item.get("tenant_id") == principal["tenant_id"]]
 
     @app.get("/api/trust/audit-log")
-    def audit_log() -> List[Dict[str, Any]]:
+    def audit_log(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
+        _ = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="trust.read")
         return runtime.audit_log
 
     @app.get("/api/trust/dashboard/kpis")
-    def dashboard_kpis() -> List[Dict[str, Any]]:
+    def dashboard_kpis(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="trust.read")
         return [
-            {"label": "Active KBs", "value": len(runtime.kb_records), "trend": "up", "icon": "database"},
-            {"label": "Contested Threads", "value": len(runtime.disputes), "trend": "stable", "icon": "alert-triangle"},
-            {"label": "Drift Alerts", "value": len(runtime.drift_alerts), "trend": "up", "icon": "activity"},
+            {
+                "label": "Active KBs",
+                "value": len([kb for kb in runtime.kb_records.values() if kb.get("tenant_id") == principal["tenant_id"]]),
+                "trend": "up",
+                "icon": "database",
+            },
+            {
+                "label": "Contested Threads",
+                "value": len([d for d in runtime.disputes if d.get("tenant_id") == principal["tenant_id"]]),
+                "trend": "stable",
+                "icon": "alert-triangle",
+            },
+            {
+                "label": "Drift Alerts",
+                "value": len([d for d in runtime.drift_alerts if d.get("tenant_id") == principal["tenant_id"]]),
+                "trend": "up",
+                "icon": "activity",
+            },
             {"label": "Answers Today", "value": len(runtime.query_cache_keys), "trend": "up", "icon": "zap"},
         ]
 
     @app.get("/api/trust/dashboard/activity")
-    def dashboard_activity() -> List[Dict[str, Any]]:
+    def dashboard_activity(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
+        _ = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="trust.read")
         return [
             {
                 "activity_id": f"ac-{idx}",
