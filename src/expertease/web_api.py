@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import time
@@ -30,10 +31,18 @@ from expertease.impl import (
     IndexedKnowledgeBase,
     build_indexed_pipeline,
 )
+from expertease.trust_store import SqliteTrustStore
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _env_true(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _hash_password(password: str, *, salt: Optional[str] = None) -> str:
@@ -177,6 +186,7 @@ class WebApiState:
     users: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     sessions: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     tenants: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    trust_store: Optional[SqliteTrustStore] = None
 
 
 def _build_service() -> WebApiState:
@@ -201,8 +211,12 @@ def _build_service() -> WebApiState:
         community=pipeline.community,
     )
     state = WebApiState(service=service)
-    _seed_auth(state)
-    _seed_data(state)
+    trust_db_path = os.getenv("EXPERTEASE_TRUST_DB_PATH", ".tmp/expertease_trust.db")
+    state.trust_store = SqliteTrustStore(trust_db_path)
+    if _env_true("EXPERTEASE_SEED_AUTH_DEMO", default=True):
+        _seed_auth(state)
+    if _env_true("EXPERTEASE_SEED_DEMO_DATA", default=True):
+        _seed_data(state)
     return state
 
 
@@ -411,6 +425,189 @@ def _emit_webhook_event(
     )
 
 
+def _record_trust_event(
+    state: WebApiState,
+    *,
+    tenant_id: str,
+    event_type: str,
+    entity_type: str,
+    entity_id: str,
+    payload: Optional[Dict[str, Any]] = None,
+) -> None:
+    if not state.trust_store:
+        return
+    state.trust_store.record_event(
+        {
+            "event_id": f"te-{uuid4().hex[:12]}",
+            "tenant_id": tenant_id,
+            "event_type": event_type,
+            "entity_type": entity_type,
+            "entity_id": entity_id,
+            "payload": payload or {},
+            "created_at": _now_iso(),
+        }
+    )
+
+
+def _project_trust_views(state: WebApiState, tenant_id: str) -> None:
+    store = state.trust_store
+    if not store:
+        return
+    now = _now_iso()
+
+    drift_rows = store.list_rows("drift_alerts", tenant_id)
+    dispute_rows = store.list_rows("disputes", tenant_id)
+    drift_count = len(drift_rows)
+    dispute_count = len(dispute_rows)
+
+    author_rows: List[Dict[str, Any]] = []
+    for user in state.users.values():
+        if user.get("tenant_id") != tenant_id:
+            continue
+        if user.get("role") not in {"expert", "admin"}:
+            continue
+        rep = state.service.reputation(user["user_id"])
+        score = int(user.get("reputation_score", 50))
+        author_rows.append(
+            {
+                "tenant_id": tenant_id,
+                "author_id": user["user_id"],
+                "name": user["name"],
+                "trust_score": score,
+                "trust_tier": user.get("trust_tier", "provisional"),
+                "domain": "General",
+                "doc_count": len(
+                    [
+                        kb
+                        for kb in state.kb_records.values()
+                        if kb.get("owner_id") == user["user_id"] and kb.get("tenant_id") == tenant_id
+                    ]
+                ),
+                "validated_claims": int(rep.get("accepted", 0)),
+                "contested_claims": int(rep.get("rejected", 0)),
+                "trend": 0,
+                "score_history": json.dumps(
+                    [
+                        {"date": "W1", "score": max(1, score - 2)},
+                        {"date": "W2", "score": score},
+                    ]
+                ),
+                "created_at": user.get("created_at", now),
+                "updated_at": now,
+            }
+        )
+    store.replace_rows("trust_authors", tenant_id, author_rows)
+
+    kb_rows: List[Dict[str, Any]] = []
+    for kb in state.kb_records.values():
+        if kb.get("tenant_id") != tenant_id:
+            continue
+        score = int(kb.get("trust_score", 50))
+        kb_rows.append(
+            {
+                "tenant_id": tenant_id,
+                "kb_id": kb["kb_id"],
+                "kb_name": kb["name"],
+                "trust_score": score,
+                "trust_tier": kb.get("trust_tier", "provisional"),
+                "doc_count": int(kb.get("doc_count", 0)),
+                "contested_count": dispute_count,
+                "drift_alerts": drift_count,
+                "trend": 0,
+                "score_history": json.dumps(
+                    [
+                        {"date": "W1", "score": max(1, score - 3)},
+                        {"date": "W2", "score": score},
+                    ]
+                ),
+                "created_at": kb.get("created_at", now),
+                "updated_at": now,
+            }
+        )
+    store.replace_rows("trust_kbs", tenant_id, kb_rows)
+
+    user_rows: List[Dict[str, Any]] = []
+    for user in state.users.values():
+        if user.get("tenant_id") != tenant_id:
+            continue
+        rep = state.service.reputation(user["user_id"])
+        accepted = int(rep.get("accepted", 0))
+        rejected = int(rep.get("rejected", 0))
+        user_rows.append(
+            {
+                "tenant_id": tenant_id,
+                "user_id": user["user_id"],
+                "name": user["name"],
+                "role": user.get("role", "member"),
+                "trust_tier": user.get("trust_tier", "provisional"),
+                "score": int(user.get("reputation_score", 50)),
+                "trend": 0,
+                "accepted": accepted,
+                "rejected": rejected,
+                "total_validations": accepted + rejected,
+                "expertise_domains": json.dumps(["General"]),
+                "last_active": user.get("created_at", now),
+                "created_at": user.get("created_at", now),
+                "updated_at": now,
+            }
+        )
+    store.replace_rows("trust_users", tenant_id, user_rows)
+
+    kpi_rows = [
+        {
+            "tenant_id": tenant_id,
+            "label": "Active KBs",
+            "value": len(kb_rows),
+            "trend": "up",
+            "icon": "database",
+            "created_at": now,
+            "updated_at": now,
+        },
+        {
+            "tenant_id": tenant_id,
+            "label": "Contested Threads",
+            "value": dispute_count,
+            "trend": "stable",
+            "icon": "alert-triangle",
+            "created_at": now,
+            "updated_at": now,
+        },
+        {
+            "tenant_id": tenant_id,
+            "label": "Drift Alerts",
+            "value": drift_count,
+            "trend": "up",
+            "icon": "activity",
+            "created_at": now,
+            "updated_at": now,
+        },
+        {
+            "tenant_id": tenant_id,
+            "label": "Answers Today",
+            "value": len(state.query_cache_keys),
+            "trend": "up",
+            "icon": "zap",
+            "created_at": now,
+            "updated_at": now,
+        },
+    ]
+    store.replace_rows("dashboard_kpis", tenant_id, kpi_rows)
+
+    activity_rows: List[Dict[str, Any]] = []
+    for item in state.audit_log[-100:]:
+        activity_rows.append(
+            {
+                "tenant_id": tenant_id,
+                "activity_id": item.get("log_id", f"ac-{uuid4().hex[:8]}"),
+                "type": "query",
+                "description": item.get("details", "Query answered."),
+                "actor_name": item.get("actor_name", "System"),
+                "created_at": item.get("created_at", now),
+                "updated_at": now,
+            }
+        )
+    store.replace_rows("dashboard_activity", tenant_id, activity_rows)
+
 def create_app() -> FastAPI:
     app = FastAPI(title="Expertease Web API", version="0.1.0")
     app.add_middleware(
@@ -560,6 +757,14 @@ def create_app() -> FastAPI:
             tenant_id=principal["tenant_id"],
             actor_id="api-user",
             metadata={"kb_id": kb_id},
+        )
+        _record_trust_event(
+            runtime,
+            tenant_id=principal["tenant_id"],
+            event_type="kb.created",
+            entity_type="kb",
+            entity_id=kb_id,
+            payload={"name": body.name},
         )
         return payload
 
@@ -868,6 +1073,14 @@ def create_app() -> FastAPI:
                 actor_id="api-user",
                 metadata={"query_id": body.query_id, "score": body.score},
             )
+            _record_trust_event(
+                runtime,
+                tenant_id=principal["tenant_id"],
+                event_type="validation.submitted",
+                entity_type="query",
+                entity_id=body.query_id,
+                payload={"score": body.score},
+            )
             _emit_webhook_event(
                 runtime,
                 event_type="validation.updated",
@@ -949,6 +1162,14 @@ def create_app() -> FastAPI:
             actor_id=created_by,
             metadata={"thread_id": thread_id},
         )
+        _record_trust_event(
+            runtime,
+            tenant_id=principal["tenant_id"],
+            event_type="thread.created",
+            entity_type="thread",
+            entity_id=thread_id,
+            payload={"title": body.title},
+        )
         items = _list_threads_for(principal, runtime)
         return next(item for item in items if item["thread_id"] == thread_id)
 
@@ -999,6 +1220,14 @@ def create_app() -> FastAPI:
             actor_id=principal.get("user_id", "api-user"),
             metadata={"thread_id": thread_id},
         )
+        _record_trust_event(
+            runtime,
+            tenant_id=principal["tenant_id"],
+            event_type="thread.resolved",
+            entity_type="thread",
+            entity_id=thread_id,
+            payload={"note": body.note},
+        )
         _emit_webhook_event(
             runtime,
             event_type="thread.resolved",
@@ -1032,6 +1261,14 @@ def create_app() -> FastAPI:
             actor_id=(principal_user["user_id"] if principal_user else body.author_id),
             metadata={"thread_id": thread_id},
         )
+        _record_trust_event(
+            runtime,
+            tenant_id=principal["tenant_id"],
+            event_type="thread.contested",
+            entity_type="thread",
+            entity_id=thread_id,
+            payload={"message_id": message["message_id"]},
+        )
         return message
 
     @app.get("/api/trust/authors")
@@ -1039,133 +1276,105 @@ def create_app() -> FastAPI:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="trust.read")
-        result: List[Dict[str, Any]] = []
-        for user in runtime.users.values():
-            if user.get("tenant_id") != principal["tenant_id"]:
-                continue
-            if user.get("role") not in {"expert", "admin"}:
-                continue
-            result.append(
-                {
-                    "author_id": user["user_id"],
-                    "name": user["name"],
-                    "trust_score": int(user.get("reputation_score", 50)),
-                    "trust_tier": user.get("trust_tier", "provisional"),
-                    "domain": "General",
-                    "doc_count": len(
-                        [
-                            kb
-                            for kb in runtime.kb_records.values()
-                            if kb.get("owner_id") == user["user_id"]
-                            and kb.get("tenant_id") == principal["tenant_id"]
-                        ]
-                    ),
-                    "validated_claims": runtime.service.reputation(user["user_id"]).get("accepted", 0),
-                    "contested_claims": runtime.service.reputation(user["user_id"]).get("rejected", 0),
-                    "score_history": [
-                        {"date": "W1", "score": max(1, int(user.get("reputation_score", 50)) - 2)},
-                        {"date": "W2", "score": int(user.get("reputation_score", 50))},
-                    ],
-                    "trend": 2,
-                }
-            )
-        return result
+        _project_trust_views(runtime, principal["tenant_id"])
+        store = runtime.trust_store
+        if not store:
+            return []
+        return store.list_rows("trust_authors", principal["tenant_id"], order_by="trust_score DESC")
 
     @app.get("/api/trust/kbs")
     def trust_kbs(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="trust.read")
-        result = []
-        for kb in runtime.kb_records.values():
-            if kb.get("tenant_id") != principal["tenant_id"]:
-                continue
-            result.append(
-                {
-                    "kb_id": kb["kb_id"],
-                    "kb_name": kb["name"],
-                    "trust_score": kb["trust_score"],
-                    "trust_tier": kb["trust_tier"],
-                    "doc_count": kb["doc_count"],
-                    "contested_count": len(runtime.disputes),
-                    "drift_alerts": len(runtime.drift_alerts),
-                    "score_history": [
-                        {"date": "W1", "score": max(10, kb["trust_score"] - 3)},
-                        {"date": "W2", "score": kb["trust_score"]},
-                    ],
-                    "trend": 2,
-                }
-            )
-        return result
+        _project_trust_views(runtime, principal["tenant_id"])
+        store = runtime.trust_store
+        if not store:
+            return []
+        return store.list_rows("trust_kbs", principal["tenant_id"], order_by="trust_score DESC")
 
     @app.get("/api/trust/users")
     def trust_users(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="trust.read")
-        users: List[Dict[str, Any]] = []
-        for user in runtime.users.values():
-            if user.get("tenant_id") != principal["tenant_id"]:
-                continue
-            rep = runtime.service.reputation(user["user_id"])
-            users.append(
-                {
-                    "user_id": user["user_id"],
-                    "name": user["name"],
-                    "role": user.get("role", "member"),
-                    "trust_tier": user.get("trust_tier", "provisional"),
-                    "score": int(user.get("reputation_score", 50)),
-                    "trend": 0,
-                    "accepted": rep.get("accepted", 0),
-                    "rejected": rep.get("rejected", 0),
-                    "total_validations": rep.get("accepted", 0) + rep.get("rejected", 0),
-                    "expertise_domains": ["General"],
-                    "last_active": user.get("created_at", _now_iso()),
-                }
-            )
-        return users
+        _project_trust_views(runtime, principal["tenant_id"])
+        store = runtime.trust_store
+        if not store:
+            return []
+        return store.list_rows("trust_users", principal["tenant_id"], order_by="score DESC")
 
     @app.get("/api/trust/drift-alerts")
     def drift_alerts(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="trust.read")
-        if not runtime.drift_alerts:
+        store = runtime.trust_store
+        if not store:
+            return []
+        rows = store.list_rows("drift_alerts", principal["tenant_id"], order_by="detected_at DESC")
+        if not rows and not _env_true("EXPERTEASE_STRICT_TRUST_READS", default=False):
             tenant_kb = next(
                 (kb for kb in runtime.kb_records.values() if kb.get("tenant_id") == principal["tenant_id"]),
                 None,
             )
-            runtime.drift_alerts = [
-                {
-                    "alert_id": "da-001",
-                    "kb_id": (tenant_kb or {}).get("kb_id", "kb-unknown"),
-                    "kb_name": (tenant_kb or {}).get("name", "Knowledge Base"),
-                    "claim_summary": "Conflicting efficacy interpretation for PD-L1 thresholds.",
-                    "drift_type": "contradiction",
-                    "severity": "medium",
-                    "detected_at": _now_iso(),
-                    "status": "active",
-                    "confidence_delta": -0.1,
-                    "related_thread_ids": [],
-                    "tenant_id": principal["tenant_id"],
-                }
-            ]
-        return [item for item in runtime.drift_alerts if item.get("tenant_id") == principal["tenant_id"]]
+            row = {
+                "tenant_id": principal["tenant_id"],
+                "alert_id": f"da-{uuid4().hex[:8]}",
+                "kb_id": (tenant_kb or {}).get("kb_id", "kb-unknown"),
+                "kb_name": (tenant_kb or {}).get("name", "Knowledge Base"),
+                "claim_summary": "Drift detected from contested community signal.",
+                "drift_type": "contradiction",
+                "severity": "medium",
+                "detected_at": _now_iso(),
+                "status": "active",
+                "confidence_delta": -0.1,
+                "related_thread_ids": json.dumps([]),
+                "created_at": _now_iso(),
+                "updated_at": _now_iso(),
+            }
+            store.upsert_row("drift_alerts", row)
+            _record_trust_event(
+                runtime,
+                tenant_id=principal["tenant_id"],
+                event_type="drift.detected",
+                entity_type="drift_alert",
+                entity_id=row["alert_id"],
+                payload={"kb_id": row["kb_id"]},
+            )
+            rows = store.list_rows("drift_alerts", principal["tenant_id"], order_by="detected_at DESC")
+        return rows
 
     @app.post("/api/trust/drift-alerts/{alert_id}/ack")
     def ack_alert(alert_id: str, request: Request) -> Dict[str, str]:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=True)
         _apply_rate_limit(runtime, request, bucket="trust.write")
-        for item in runtime.drift_alerts:
-            if item["alert_id"] == alert_id:
+        store = runtime.trust_store
+        if store:
+            rows = store.list_rows("drift_alerts", principal["tenant_id"])
+            for item in rows:
+                if item["alert_id"] != alert_id:
+                    continue
                 item["status"] = "acknowledged"
+                item["updated_at"] = _now_iso()
+                item["related_thread_ids"] = json.dumps(item.get("related_thread_ids", []))
+                store.upsert_row("drift_alerts", item)
                 _emit_webhook_event(
                     runtime,
                     event_type="drift.acknowledged",
                     tenant_id=principal["tenant_id"],
                     payload={"alert_id": alert_id},
                 )
+                _record_trust_event(
+                    runtime,
+                    tenant_id=principal["tenant_id"],
+                    event_type="drift.acknowledged",
+                    entity_type="drift_alert",
+                    entity_id=alert_id,
+                    payload={},
+                )
+                break
         _emit_usage(
             runtime,
             event_type="drift.ack",
@@ -1180,7 +1389,11 @@ def create_app() -> FastAPI:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="trust.read")
-        if not runtime.disputes:
+        store = runtime.trust_store
+        if not store:
+            return []
+        rows = store.list_rows("disputes", principal["tenant_id"], order_by="updated_at DESC")
+        if not rows and not _env_true("EXPERTEASE_STRICT_TRUST_READS", default=False):
             tenant_user = next(
                 (u for u in runtime.users.values() if u.get("tenant_id") == principal["tenant_id"] and u.get("role") == "expert"),
                 None,
@@ -1189,24 +1402,32 @@ def create_app() -> FastAPI:
                 (u for u in runtime.users.values() if u.get("tenant_id") == principal["tenant_id"] and u.get("role") == "admin"),
                 None,
             )
-            runtime.disputes = [
-                {
-                    "dispute_id": "dp-001",
-                    "thread_id": "th-001",
-                    "title": "Clinical claim framing dispute",
-                    "status": "open",
-                    "severity": "medium",
-                    "raised_by": (tenant_user or {}).get("user_id", "u-unknown"),
-                    "raised_by_name": (tenant_user or {}).get("name", "Expert"),
-                    "assigned_to": (admin_user or {}).get("user_id", "u-unknown"),
-                    "created_at": _now_iso(),
-                    "updated_at": _now_iso(),
-                    "description": "Claim needs stronger scope framing.",
-                    "tags": ["oncology"],
-                    "tenant_id": principal["tenant_id"],
-                }
-            ]
-        return [item for item in runtime.disputes if item.get("tenant_id") == principal["tenant_id"]]
+            row = {
+                "tenant_id": principal["tenant_id"],
+                "dispute_id": f"dp-{uuid4().hex[:8]}",
+                "thread_id": "th-unknown",
+                "title": "Community dispute requires moderator review",
+                "status": "open",
+                "severity": "medium",
+                "raised_by": (tenant_user or {}).get("user_id", "u-unknown"),
+                "raised_by_name": (tenant_user or {}).get("name", "Expert"),
+                "assigned_to": (admin_user or {}).get("user_id", "u-unknown"),
+                "description": "Automatically raised from contested trust signal.",
+                "tags": json.dumps(["trust"]),
+                "created_at": _now_iso(),
+                "updated_at": _now_iso(),
+            }
+            store.upsert_row("disputes", row)
+            _record_trust_event(
+                runtime,
+                tenant_id=principal["tenant_id"],
+                event_type="dispute.raised",
+                entity_type="dispute",
+                entity_id=row["dispute_id"],
+                payload={"thread_id": row["thread_id"]},
+            )
+            rows = store.list_rows("disputes", principal["tenant_id"], order_by="updated_at DESC")
+        return rows
 
     @app.get("/api/trust/audit-log")
     def audit_log(request: Request) -> List[Dict[str, Any]]:
@@ -1220,42 +1441,32 @@ def create_app() -> FastAPI:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="trust.read")
-        return [
-            {
-                "label": "Active KBs",
-                "value": len([kb for kb in runtime.kb_records.values() if kb.get("tenant_id") == principal["tenant_id"]]),
-                "trend": "up",
-                "icon": "database",
-            },
-            {
-                "label": "Contested Threads",
-                "value": len([d for d in runtime.disputes if d.get("tenant_id") == principal["tenant_id"]]),
-                "trend": "stable",
-                "icon": "alert-triangle",
-            },
-            {
-                "label": "Drift Alerts",
-                "value": len([d for d in runtime.drift_alerts if d.get("tenant_id") == principal["tenant_id"]]),
-                "trend": "up",
-                "icon": "activity",
-            },
-            {"label": "Answers Today", "value": len(runtime.query_cache_keys), "trend": "up", "icon": "zap"},
-        ]
+        _project_trust_views(runtime, principal["tenant_id"])
+        store = runtime.trust_store
+        if not store:
+            return []
+        rows = store.list_rows("dashboard_kpis", principal["tenant_id"], order_by="label ASC")
+        return [{"label": r["label"], "value": r["value"], "trend": r["trend"], "icon": r["icon"]} for r in rows]
 
     @app.get("/api/trust/dashboard/activity")
     def dashboard_activity(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
-        _ = _authorize(request, tenant_id=None, require_write=False)
+        principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="trust.read")
+        _project_trust_views(runtime, principal["tenant_id"])
+        store = runtime.trust_store
+        if not store:
+            return []
+        rows = store.list_rows("dashboard_activity", principal["tenant_id"], order_by="created_at DESC")
         return [
             {
-                "activity_id": f"ac-{idx}",
-                "type": "query",
-                "description": item.get("details", "Query answered."),
-                "actor_name": item.get("actor_name", "System"),
-                "created_at": item.get("created_at", _now_iso()),
+                "activity_id": row["activity_id"],
+                "type": row["type"],
+                "description": row["description"],
+                "actor_name": row["actor_name"],
+                "created_at": row["created_at"],
             }
-            for idx, item in enumerate(runtime.audit_log[-10:], start=1)
+            for row in rows[:10]
         ]
 
     @app.get("/api/metering/usage")

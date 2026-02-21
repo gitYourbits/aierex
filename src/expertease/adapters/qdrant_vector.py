@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from typing import Iterable, List, Optional
 
 from expertease.core.indices import VectorIndex
@@ -33,9 +34,10 @@ class QdrantVectorIndex(VectorIndex):
                 self._vector_size = len(atom.embedding)
             points.append(
                 qdrant_models.PointStruct(
-                    id=atom.atom_id,
+                    id=self._point_id(atom.atom_id),
                     vector=atom.embedding,
                     payload={
+                        "atom_id": atom.atom_id,
                         "text": atom.text,
                         "source": atom.source,
                         "kind": atom.kind,
@@ -52,17 +54,25 @@ class QdrantVectorIndex(VectorIndex):
         if not embedding:
             raise ValueError("Query.metadata['embedding'] is required for Qdrant search.")
         self._ensure_collection(len(embedding))
-        results = self._client.search(
-            collection_name=self._collection,
-            query_vector=embedding,
-            limit=limit,
-        )
+        if hasattr(self._client, "search"):
+            results = self._client.search(
+                collection_name=self._collection,
+                query_vector=embedding,
+                limit=limit,
+            )
+        else:
+            queried = self._client.query_points(
+                collection_name=self._collection,
+                query=embedding,
+                limit=limit,
+            )
+            results = list(getattr(queried, "points", []))
         evidence = []
         for item in results:
             payload = item.payload or {}
             evidence.append(
                 Evidence(
-                    evidence_id=str(item.id),
+                    evidence_id=str(payload.get("atom_id", item.id)),
                     content=str(payload.get("text", "")),
                     source=str(payload.get("source", "qdrant")),
                     score=float(item.score),
@@ -90,3 +100,7 @@ class QdrantVectorIndex(VectorIndex):
                     distance=qdrant_models.Distance.COSINE,
                 ),
             )
+
+    @staticmethod
+    def _point_id(atom_id: str) -> str:
+        return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"expertease:{atom_id}"))

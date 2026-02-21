@@ -30,13 +30,14 @@ class Neo4jGraphIndex(GraphIndex):
                 )
 
     def neighbors(self, atom_ids: Sequence[str], *, hops: int = 1) -> List[str]:
+        bounded_hops = max(1, int(hops))
+        query = (
+            "MATCH (a:Atom)-[r:REL*1.."
+            + str(bounded_hops)
+            + "]->(b:Atom) WHERE a.id IN $ids RETURN DISTINCT b.id AS id"
+        )
         with self._driver.session() as session:
-            result = session.run(
-                "MATCH (a:Atom)-[r:REL*1..$hops]->(b:Atom) "
-                "WHERE a.id IN $ids RETURN DISTINCT b.id AS id",
-                ids=list(atom_ids),
-                hops=hops,
-            )
+            result = session.run(query, ids=list(atom_ids))
             return [row["id"] for row in result]
 
     def edges_for(

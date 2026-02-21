@@ -31,3 +31,7 @@ This project uses environment variables to configure adapters and embeddings.
 - `EXPERTEASE_REQUIRE_AUTH`: If `true`, API key auth is required for protected endpoints.
 - `EXPERTEASE_API_KEYS`: Comma-separated API keys in `key:tenant:role` format (role: `reader|writer|admin`).
 - `EXPERTEASE_RATE_LIMIT_PER_MIN`: Per-bucket request limit in one-minute windows.
+- `EXPERTEASE_SEED_AUTH_DEMO`: If `false`, no demo users/tenants are pre-seeded at startup.
+- `EXPERTEASE_SEED_DEMO_DATA`: If `false`, no demo KB/doc/thread data is pre-seeded at startup.
+- `EXPERTEASE_STRICT_TRUST_READS`: If `true`, trust/dispute/drift endpoints do not synthesize fallback rows.
+- `EXPERTEASE_TRUST_DB_PATH`: SQLite file path for persisted trust/admin read models and event log.
