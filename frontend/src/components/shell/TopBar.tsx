@@ -75,8 +75,8 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
             {tenants.map((t) => (
               <DropdownMenuItem
                 key={t.tenant_id}
-                onClick={() => {
-                  authService.switchTenant(t.tenant_id);
+                onClick={async () => {
+                  await authService.switchTenant(t.tenant_id);
                   setActiveTenantId(t.tenant_id);
                 }}
                 className={cn("text-sm", t.tenant_id === currentTenant.tenant_id && "font-medium text-primary")}

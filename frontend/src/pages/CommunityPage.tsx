@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { threadService } from "@/services/threadService";
-import type { Thread } from "@/types";
+import { knowledgebaseService } from "@/services/knowledgebaseService";
+import type { Thread, Knowledgebase, KBDocument } from "@/types";
 import { ThreadStatusPill } from "@/components/shared/ThreadStatusPill";
-import { TrustBadge } from "@/components/shared/TrustBadge";
 import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +36,13 @@ function ThreadCard({ thread, onClick }: { thread: Thread; onClick: () => void }
           </span>
         ))}
       </div>
+      {(thread.kb_ids.length > 0 || thread.metadata.references?.chat_id) && (
+        <p className="text-xs text-muted-foreground">
+          Linked: {thread.kb_ids.length > 0 ? `KBs (${thread.kb_ids.join(", ")})` : "No KB"}
+          {thread.metadata.references?.chat_id ? ` · Chat ${thread.metadata.references.chat_id}` : ""}
+          {(thread.metadata.references?.referenced_doc_ids ?? []).length > 0 ? ` · Docs ${(thread.metadata.references?.referenced_doc_ids ?? []).join(", ")}` : ""}
+        </p>
+      )}
       <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap">
         <span className="flex items-center gap-1"><MessageSquare className="h-3.5 w-3.5" />{thread.message_count} messages</span>
         <span className="flex items-center gap-1"><CheckCircle className="h-3.5 w-3.5 text-confidence-high" />{thread.validation_count} validated</span>
@@ -60,6 +67,12 @@ export default function CommunityPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [showCreate, setShowCreate] = useState(false);
   const [newTitle, setNewTitle] = useState("");
+  const [kbs, setKbs] = useState<Knowledgebase[]>([]);
+  const [docs, setDocs] = useState<KBDocument[]>([]);
+  const [selectedKbId, setSelectedKbId] = useState("");
+  const [selectedDocId, setSelectedDocId] = useState("");
+  const [kbAuthorId, setKbAuthorId] = useState("");
+  const [referenceNote, setReferenceNote] = useState("");
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -68,7 +81,23 @@ export default function CommunityPage() {
       .then((data) => setThreads(data))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load threads."))
       .finally(() => setLoading(false));
+    knowledgebaseService
+      .list()
+      .then((items) => setKbs(items))
+      .catch(() => setKbs([]));
   }, []);
+
+  useEffect(() => {
+    if (!selectedKbId) {
+      setDocs([]);
+      setSelectedDocId("");
+      return;
+    }
+    knowledgebaseService
+      .getDocuments(selectedKbId)
+      .then((items) => setDocs(items))
+      .catch(() => setDocs([]));
+  }, [selectedKbId]);
 
   const filtered = threads.filter((t) => {
     const matchesSearch = t.title.toLowerCase().includes(search.toLowerCase()) || t.tags.some((tag) => tag.toLowerCase().includes(search.toLowerCase()));
@@ -79,10 +108,27 @@ export default function CommunityPage() {
   const handleCreate = async () => {
     if (!newTitle.trim()) return;
     try {
-      const thread = await threadService.createThread({ title: newTitle });
+      const payload: Partial<Thread> = {
+        title: newTitle,
+        kb_ids: selectedKbId ? [selectedKbId] : [],
+        tags: ["community"],
+        metadata: {
+          priority: "medium",
+          references: {
+            kb_author_id: kbAuthorId.trim() || undefined,
+            referenced_doc_ids: selectedDocId ? [selectedDocId] : [],
+            reference_note: referenceNote.trim() || undefined,
+          },
+        },
+      };
+      const thread = await threadService.createThread(payload);
       setThreads((prev) => [thread, ...prev]);
       setShowCreate(false);
       setNewTitle("");
+      setSelectedKbId("");
+      setSelectedDocId("");
+      setKbAuthorId("");
+      setReferenceNote("");
       navigate(`/community/${thread.thread_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create thread.");
@@ -104,6 +150,43 @@ export default function CommunityPage() {
         <div className="rounded-xl border bg-card p-5 space-y-3 animate-fade-in">
           <h3 className="font-semibold">Create New Thread</h3>
           <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Thread title — describe the claim or dispute..." />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <select
+              className="w-full border rounded px-3 py-2 bg-background text-sm"
+              value={selectedKbId}
+              onChange={(e) => setSelectedKbId(e.target.value)}
+            >
+              <option value="">Optional: Reference knowledgebase</option>
+              {kbs.map((kb) => (
+                <option key={kb.kb_id} value={kb.kb_id}>
+                  {kb.name}
+                </option>
+              ))}
+            </select>
+            <select
+              className="w-full border rounded px-3 py-2 bg-background text-sm"
+              value={selectedDocId}
+              onChange={(e) => setSelectedDocId(e.target.value)}
+              disabled={!selectedKbId}
+            >
+              <option value="">Optional: Reference specific document</option>
+              {docs.map((doc) => (
+                <option key={doc.doc_id} value={doc.doc_id}>
+                  {doc.title}
+                </option>
+              ))}
+            </select>
+            <Input
+              value={kbAuthorId}
+              onChange={(e) => setKbAuthorId(e.target.value)}
+              placeholder="Optional: KB author id reference"
+            />
+            <Input
+              value={referenceNote}
+              onChange={(e) => setReferenceNote(e.target.value)}
+              placeholder="Optional: caveat / claim reference note"
+            />
+          </div>
           <div className="flex gap-2">
             <Button onClick={handleCreate} disabled={!newTitle.trim()}>Create Thread</Button>
             <Button variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>

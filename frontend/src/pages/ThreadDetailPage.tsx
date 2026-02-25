@@ -96,6 +96,20 @@ export default function ThreadDetailPage() {
             ))}
           </div>
         )}
+        {thread.metadata.references && (
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">References</p>
+            <div className="text-xs text-muted-foreground bg-muted/40 px-3 py-2 rounded-lg">
+              {thread.metadata.references.chat_id && <div>Chat: {thread.metadata.references.chat_id}</div>}
+              {thread.metadata.references.chat_message_id && <div>Message: {thread.metadata.references.chat_message_id}</div>}
+              {thread.metadata.references.kb_author_id && <div>Author: {thread.metadata.references.kb_author_id}</div>}
+              {(thread.metadata.references.referenced_doc_ids ?? []).length > 0 && (
+                <div>Docs: {thread.metadata.references.referenced_doc_ids?.join(", ")}</div>
+              )}
+              {thread.metadata.references.reference_note && <div>Note: {thread.metadata.references.reference_note}</div>}
+            </div>
+          </div>
+        )}
         {thread.status !== "resolved" && (
           <div className="flex gap-2 flex-wrap">
             <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setShowResolve((v) => !v)}>

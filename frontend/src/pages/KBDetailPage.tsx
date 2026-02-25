@@ -61,7 +61,7 @@ export default function KBDetailPage() {
     try {
       const doc = await knowledgebaseService.uploadDocument(kb_id, file);
       setDocs((prev) => [doc, ...prev]);
-      toast({ title: "Upload started", description: `${doc.title} is being indexed.` });
+      toast({ title: "Upload complete", description: `${doc.title} is indexed and ready.` });
     } catch (err) {
       toast({
         title: "Upload failed",

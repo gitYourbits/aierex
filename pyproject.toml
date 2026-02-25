@@ -8,6 +8,7 @@ dependencies = [
     "fastapi",
     "uvicorn",
     "python-multipart",
+    "pypdf",
 ]
 
 [build-system]

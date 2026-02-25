@@ -74,9 +74,14 @@ Expected smoke result includes:
 ## Manual validations in UI
 
 - Signup, login, logout work correctly.
+- Signup auto-creates workspace (tenant id is not user-editable).
+- Tenant switching works only across memberships of the logged-in user.
 - Create KB works and appears in lists.
-- File upload indexes and is visible in KB docs.
-- Query returns answer, confidence, citations/evidence metadata.
+- File upload completes as `indexed`, and KB status moves from `draft` to `active`.
+- Query returns answer, confidence, citations/evidence metadata, and respects KB scope.
+- Chat list/room flow persists across refresh (`/query`, `/query/chats/{chat_id}`).
+- Chat room supports create/continue/delete and history remains navigable.
+- Community thread created from chat answer carries KB/chat references.
 - Feedback call succeeds.
 - Thread create/message/resolve flow works.
 - Trust screens load with tenant-scoped data.

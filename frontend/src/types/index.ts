@@ -25,6 +25,13 @@ export interface AuthUser {
   tenant_id: string;
   reputation_score: number;
   trust_tier: TrustTier;
+  memberships?: UserMembership[];
+}
+
+export interface UserMembership {
+  tenant_id: string;
+  role: UserRole;
+  joined_at: string;
 }
 
 // ---- Tenant ----
@@ -87,6 +94,7 @@ export interface QueryOptions {
   opposing_views: boolean;
   step_by_step: boolean;
   scope_kb_ids?: string[];
+  scope_doc_ids?: string[];
   scope_author_ids?: string[];
   time_range?: string;
   tenant_id?: string;
@@ -134,6 +142,29 @@ export interface QueryResponse {
     tone: string;
     tokens_used: number;
   };
+}
+
+export interface ChatRoom {
+  chat_id: string;
+  tenant_id: string;
+  user_id: string;
+  kb_id?: string;
+  doc_scope?: "all" | "specific";
+  doc_ids?: string[];
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+}
+
+export interface ChatMessage {
+  message_id: string;
+  chat_id: string;
+  role: "user" | "assistant";
+  content: string;
+  query_response?: QueryResponse;
+  related_thread_ids?: string[];
+  created_at: string;
 }
 
 // ---- Knowledgebase ----
@@ -234,6 +265,13 @@ export interface Thread {
     confidence_impact?: number;
     trust_impact?: number;
     priority: "low" | "medium" | "high" | "critical";
+    references?: {
+      kb_author_id?: string;
+      chat_id?: string;
+      chat_message_id?: string;
+      referenced_doc_ids?: string[];
+      reference_note?: string;
+    };
   };
 }
 

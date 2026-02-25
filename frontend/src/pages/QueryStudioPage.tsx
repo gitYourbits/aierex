@@ -26,17 +26,19 @@ function QueryComposer({
   onSubmit,
   loading,
   kbs,
+  initialKbIds,
 }: {
   onSubmit: (q: string, opts: QueryOptions) => void;
   loading: boolean;
   kbs: { kb_id: string; name: string }[];
+  initialKbIds: string[];
 }) {
   const [query, setQuery] = useState("");
   const [showOptions, setShowOptions] = useState(false);
   const [tone, setTone] = useState<QueryOptions["tone"]>("expert");
   const [opposingViews, setOpposingViews] = useState(false);
   const [stepByStep, setStepByStep] = useState(false);
-  const [selectedKBs, setSelectedKBs] = useState<string[]>([]);
+  const [selectedKBs, setSelectedKBs] = useState<string[]>(initialKbIds);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -255,6 +257,8 @@ export default function QueryStudioPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const initialQuery = searchParams.get("q") ?? "";
+  const initialKb = searchParams.get("kb");
+  const initialKbIds = initialKb ? [initialKb] : [];
 
   const handleSubmit = async (query: string, opts: QueryOptions) => {
     setLoading(true);
@@ -285,7 +289,7 @@ export default function QueryStudioPage() {
         <h1 className="text-2xl font-bold text-foreground">Query Studio</h1>
         <p className="text-sm text-muted-foreground mt-1">Ask questions across your knowledge bases with evidence-first, cited answers.</p>
       </div>
-      <QueryComposer onSubmit={handleSubmit} loading={loading} kbs={kbOptions} />
+      <QueryComposer onSubmit={handleSubmit} loading={loading} kbs={kbOptions} initialKbIds={initialKbIds} />
       {error && <p className="text-sm text-confidence-low">{error}</p>}
       {loading && (
         <div className="rounded-xl border bg-card p-8 flex flex-col items-center gap-4">

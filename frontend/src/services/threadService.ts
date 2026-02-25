@@ -27,6 +27,11 @@ export const threadService = {
       kb_ids: data.kb_ids ?? [],
       atom_ids: data.atom_ids ?? [],
       tags: data.tags ?? [],
+      kb_author_id: data.metadata?.references?.kb_author_id,
+      chat_id: data.metadata?.references?.chat_id,
+      chat_message_id: data.metadata?.references?.chat_message_id,
+      referenced_doc_ids: data.metadata?.references?.referenced_doc_ids ?? [],
+      reference_note: data.metadata?.references?.reference_note,
     });
   },
   resolveThread: async (thread_id: string, note: string): Promise<Thread> => {

@@ -39,7 +39,7 @@ export const knowledgebaseService = {
       description: data.description,
       domain: data.domain,
       tags: data.tags ?? [],
-      tenant_id: data.tenant_id ?? "t-001",
+      tenant_id: data.tenant_id,
     });
   },
   uploadDocument: async (kb_id: string, file: File): Promise<KBDocument> => {

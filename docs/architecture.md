@@ -76,3 +76,11 @@ User Query -> Query Understanding -> SQP
 -> Plan-Driven Retrieval -> Analysis Orchestrator
 -> Brain/Policy -> Response + Feedback
 -> Memory + KB refinement
+
+## Trust And Reputation Mechanics (Plain Language)
+
+- **Tenant-scoped trust:** trust/reputation is calculated inside a workspace boundary, never globally across tenants.
+- **Reputation source:** user reputation comes from validation outcomes (accepted/rejected contributions), not random scoring.
+- **Trust projections:** dashboard rows are read models derived from persisted events and domain state for fast UI reads.
+- **Drift alerts:** raised when contradictory or contested signals are persisted; no synthetic auto-created alerts/disputes in strict mode.
+- **Community loop:** threads + validations feed back into trust signals, which then influence confidence and escalation behavior.

@@ -870,6 +870,7 @@ class DeterministicQueryParser(QueryParser):
         scope.update(self._resolve_time_scope(raw_text))
         scope.update(self._resolve_kb_scope(raw_text))
         scope.update(self._resolve_author_scope(raw_text))
+        scope.update(self._resolve_doc_scope(raw_text))
         detector_hints = self._subconscious_hints(query)
         intent = self._intent_from_hint(detector_hints.get("intent_hint"), fallback=intent)
         depth = self._depth_from_hint(detector_hints.get("depth_hint"), fallback=depth)
@@ -969,6 +970,13 @@ class DeterministicQueryParser(QueryParser):
         author_match = re.findall(r"\[author:\s*([^\]]+)\]", text)
         if author_match:
             return {"authors": [item.strip() for item in author_match]}
+        return {}
+
+    @staticmethod
+    def _resolve_doc_scope(text: str) -> Dict[str, object]:
+        doc_match = re.findall(r"\[doc:\s*([^\]]+)\]", text)
+        if doc_match:
+            return {"docs": [item.strip() for item in doc_match]}
         return {}
 
 
@@ -1083,6 +1091,22 @@ class PlanDrivenRetrieval(RetrievalEngine):
                 item
                 for item in evidence
                 if self._tenant_match(item.evidence_id, tenant_id)
+            ]
+        kb_scope = plan.scope.get("kbs")
+        if isinstance(kb_scope, list) and kb_scope:
+            scoped_ids = {str(item).strip() for item in kb_scope if str(item).strip()}
+            evidence = [
+                item
+                for item in evidence
+                if self._kb_match(item, scoped_ids)
+            ]
+        doc_scope = plan.scope.get("docs")
+        if isinstance(doc_scope, list) and doc_scope:
+            scoped_doc_ids = {str(item).strip() for item in doc_scope if str(item).strip()}
+            evidence = [
+                item
+                for item in evidence
+                if self._doc_match(item, scoped_doc_ids)
             ]
         if plan.scope.get("authors"):
             target_authors = {author.lower() for author in plan.scope.get("authors", [])}
@@ -1285,6 +1309,22 @@ class PlanDrivenRetrieval(RetrievalEngine):
             return True
         meta = record.get("metadata", {})
         return meta.get("tenant_id") == tenant_id
+
+    @staticmethod
+    def _kb_match(item: Evidence, scoped_ids: set[str]) -> bool:
+        source = (item.source or "").lower()
+        for kb_id in scoped_ids:
+            if f"kb:{kb_id.lower()}" in source:
+                return True
+        return False
+
+    @staticmethod
+    def _doc_match(item: Evidence, scoped_doc_ids: set[str]) -> bool:
+        source = (item.source or "").lower()
+        for doc_id in scoped_doc_ids:
+            if f"doc:{doc_id.lower()}" in source:
+                return True
+        return False
 
 
 @dataclass

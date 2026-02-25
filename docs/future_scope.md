@@ -8,6 +8,36 @@ This document tracks backend endpoints that are intentionally not implemented ye
 - UI controls that lacked backend persistence were removed or converted to explicit read-only messaging.
 - This avoids synthetic behavior in production mode.
 
+## Priority 0: Global Top-Bar Intent Router
+
+### Why
+
+- The dashboard top bar currently routes all input to query flow, but product intent is dual-mode:
+  - knowledge search (navigation/discovery)
+  - question answering (AI response path)
+- This needs an explicit intent classifier before dispatch.
+
+### Target behavior
+
+- Input classifier decides:
+  - `search_intent` -> search KB/catalog entities (not chat history)
+  - `question_intent` -> route to query-answer subsystem (later unified with chat/thread/KB/doc refs)
+- Return-mode indicator should be visible so users know how input was interpreted.
+
+### Endpoints to add
+
+- `GET /api/search/knowledge?q=&limit=&tenant_id=`
+  - Returns KB + doc + author matches (ranked, tenant-scoped).
+- `POST /api/router/intent`
+  - Body: `{ "text": string }`
+  - Returns: `{ "intent": "search" | "question", "confidence": number, "reason": string }`
+
+### Acceptance criteria
+
+- Top bar no longer assumes all input is a question.
+- Search mode returns KB/domain results, question mode routes to answer flow.
+- Contract covered by frontend integration test and backend acceptance test.
+
 ## Priority 1: Admin Dispute Mutation APIs
 
 ### Why

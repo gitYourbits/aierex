@@ -31,6 +31,7 @@ from expertease.impl import (
     IndexedKnowledgeBase,
     build_indexed_pipeline,
 )
+from expertease.document_extract import extract_upload_text
 from expertease.trust_store import SqliteTrustStore
 
 
@@ -59,12 +60,18 @@ def _verify_password(password: str, password_hash: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-def _create_session(state: "WebApiState", user: Dict[str, Any]) -> str:
+def _create_session(
+    state: "WebApiState",
+    *,
+    user_id: str,
+    tenant_id: str,
+    role: str,
+) -> str:
     token = secrets.token_urlsafe(32)
     state.sessions[token] = {
-        "user_id": user["user_id"],
-        "tenant_id": user["tenant_id"],
-        "role": user["role"],
+        "user_id": user_id,
+        "tenant_id": tenant_id,
+        "role": role,
         "expires_at": time.time() + 60 * 60 * 24,
     }
     return token
@@ -111,6 +118,13 @@ def _seed_auth(state: "WebApiState") -> None:
             "password_hash": _hash_password("demo12345"),
             "created_at": _now_iso(),
         }
+        state.memberships[item["user_id"]] = [
+            {
+                "tenant_id": item["tenant_id"],
+                "role": item["role"],
+                "joined_at": _now_iso(),
+            }
+        ]
 
 
 class AskBody(BaseModel):
@@ -118,7 +132,8 @@ class AskBody(BaseModel):
     options: Dict[str, Any] = Field(default_factory=dict)
     user_id: Optional[str] = None
     session_id: Optional[str] = None
-    tenant_id: str = "t-001"
+    tenant_id: Optional[str] = None
+    chat_id: Optional[str] = None
 
 
 class FeedbackBody(BaseModel):
@@ -131,7 +146,6 @@ class SignupBody(BaseModel):
     name: str
     email: str
     password: str
-    tenant_id: str = "t-001"
     role: str = "member"
 
 
@@ -141,12 +155,21 @@ class LoginBody(BaseModel):
     tenant_id: Optional[str] = None
 
 
+class SwitchTenantBody(BaseModel):
+    tenant_id: str
+
+
+class CreateWorkspaceBody(BaseModel):
+    name: str
+    role: str = "member"
+
+
 class CreateKbBody(BaseModel):
     name: str
     description: str = ""
     domain: str = "General"
     tags: List[str] = Field(default_factory=list)
-    tenant_id: str = "t-001"
+    tenant_id: Optional[str] = None
 
 
 class CreateThreadBody(BaseModel):
@@ -156,6 +179,11 @@ class CreateThreadBody(BaseModel):
     tags: List[str] = Field(default_factory=list)
     created_by: str = "u-001"
     created_by_name: str = "User"
+    kb_author_id: Optional[str] = None
+    chat_id: Optional[str] = None
+    chat_message_id: Optional[str] = None
+    referenced_doc_ids: List[str] = Field(default_factory=list)
+    reference_note: Optional[str] = None
 
 
 class ResolveThreadBody(BaseModel):
@@ -166,6 +194,17 @@ class PostMessageBody(BaseModel):
     content: str
     author_id: str = "u-001"
     author_name: str = "User"
+
+
+class ChatCreateBody(BaseModel):
+    kb_id: Optional[str] = None
+    title: Optional[str] = None
+    doc_scope: str = "all"
+    doc_ids: List[str] = Field(default_factory=list)
+
+
+class ChatUpdateBody(BaseModel):
+    title: str
 
 
 @dataclass
@@ -184,9 +223,13 @@ class WebApiState:
     webhook_events: List[Dict[str, Any]] = field(default_factory=list)
     rate_limit_windows: Dict[str, Dict[str, float]] = field(default_factory=dict)
     users: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    memberships: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     sessions: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     tenants: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     trust_store: Optional[SqliteTrustStore] = None
+    chat_rooms: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    chat_messages: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    state_file: str = ".tmp/expertease_state.json"
 
 
 def _build_service() -> WebApiState:
@@ -211,12 +254,17 @@ def _build_service() -> WebApiState:
         community=pipeline.community,
     )
     state = WebApiState(service=service)
+    state.state_file = os.getenv("EXPERTEASE_STATE_FILE", ".tmp/expertease_state.json")
     trust_db_path = os.getenv("EXPERTEASE_TRUST_DB_PATH", ".tmp/expertease_trust.db")
     state.trust_store = SqliteTrustStore(trust_db_path)
+    loaded = _load_runtime_state(state)
+    if loaded:
+        return state
     if _env_true("EXPERTEASE_SEED_AUTH_DEMO", default=True):
         _seed_auth(state)
     if _env_true("EXPERTEASE_SEED_DEMO_DATA", default=True):
         _seed_data(state)
+    _persist_runtime_state(state)
     return state
 
 
@@ -279,6 +327,7 @@ def _seed_data(state: WebApiState) -> None:
                     "ingested_at": _now_iso(),
                     "page_count": 1,
                     "chunk_count": 1,
+                    "extracted_text": doc_text,
                 }
             )
             state.ingestion_events[kb_id].append(
@@ -314,6 +363,36 @@ def _parse_api_keys() -> Dict[str, Dict[str, str]]:
     return parsed
 
 
+def _user_memberships(state: WebApiState, user_id: str) -> List[Dict[str, Any]]:
+    memberships = list(state.memberships.get(user_id, []))
+    if memberships:
+        return memberships
+    user = state.users.get(user_id)
+    if not user:
+        return []
+    tenant_id = str(user.get("tenant_id", "")).strip()
+    role = str(user.get("role", "member")).strip() or "member"
+    if not tenant_id:
+        return []
+    fallback = [{"tenant_id": tenant_id, "role": role, "joined_at": user.get("created_at", _now_iso())}]
+    state.memberships[user_id] = fallback
+    return fallback
+
+
+def _membership_for(
+    state: WebApiState,
+    *,
+    user_id: str,
+    tenant_id: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    memberships = _user_memberships(state, user_id)
+    if not memberships:
+        return None
+    if tenant_id:
+        return next((m for m in memberships if m.get("tenant_id") == tenant_id), None)
+    return memberships[0]
+
+
 def _session_principal(state: WebApiState, request: Request) -> Optional[Dict[str, str]]:
     auth = request.headers.get("authorization", "")
     if not auth.lower().startswith("bearer "):
@@ -328,9 +407,16 @@ def _session_principal(state: WebApiState, request: Request) -> Optional[Dict[st
     user = state.users.get(session["user_id"])
     if not user:
         return None
+    membership = _membership_for(
+        state,
+        user_id=str(user["user_id"]),
+        tenant_id=str(session.get("tenant_id", "")) or None,
+    )
+    if not membership:
+        return None
     return {
-        "tenant_id": str(user["tenant_id"]),
-        "role": str(user["role"]),
+        "tenant_id": str(session["tenant_id"]),
+        "role": str(session["role"]),
         "user_id": str(user["user_id"]),
         "auth_type": "user",
     }
@@ -358,6 +444,13 @@ def _authorize(request: Request, *, tenant_id: Optional[str], require_write: boo
                 "user_id": request.headers.get("x-user-id", "u-001"),
                 "auth_type": "dev_header",
             }
+    if principal["auth_type"] == "user":
+        memberships = _user_memberships(runtime, principal["user_id"])
+        if not any(m.get("tenant_id") == principal["tenant_id"] for m in memberships):
+            raise HTTPException(status_code=403, detail="Tenant membership not found")
+    header_tenant = request.headers.get("x-tenant-id")
+    if header_tenant and principal["tenant_id"] != header_tenant:
+        raise HTTPException(status_code=403, detail="Tenant mismatch")
     if tenant_id and principal["tenant_id"] != tenant_id:
         raise HTTPException(status_code=403, detail="Tenant mismatch")
     if require_write and principal["role"] not in {"writer", "admin", "expert", "member"}:
@@ -449,6 +542,160 @@ def _record_trust_event(
     )
 
 
+def _tokenize(text: str) -> List[str]:
+    return [part for part in "".join(ch.lower() if ch.isalnum() else " " for ch in text).split() if part]
+
+
+def _auto_scope_kbs(state: WebApiState, *, tenant_id: str, query_text: str, limit: int = 3) -> List[str]:
+    query_tokens = set(_tokenize(query_text))
+    if not query_tokens:
+        return []
+    ranked: List[tuple[int, str]] = []
+    for kb in state.kb_records.values():
+        if kb.get("tenant_id") != tenant_id:
+            continue
+        haystack = " ".join(
+            [
+                str(kb.get("name", "")),
+                str(kb.get("description", "")),
+                str(kb.get("domain", "")),
+                " ".join(kb.get("tags", [])),
+            ]
+        )
+        kb_tokens = set(_tokenize(haystack))
+        overlap = len(query_tokens.intersection(kb_tokens))
+        if overlap > 0:
+            ranked.append((overlap, kb["kb_id"]))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    return [kb_id for _, kb_id in ranked[:limit]]
+
+
+def _auto_scope_docs(
+    state: WebApiState,
+    *,
+    kb_ids: List[str],
+    query_text: str,
+    limit: int = 3,
+) -> List[str]:
+    query_tokens = set(_tokenize(query_text))
+    if not query_tokens:
+        return []
+    ranked: List[tuple[int, str]] = []
+    for kb_id in kb_ids:
+        for doc in state.documents.get(kb_id, []):
+            haystack = " ".join(
+                [
+                    str(doc.get("title", "")),
+                    str(doc.get("file_type", "")),
+                    " ".join(doc.get("tags", [])),
+                ]
+            )
+            doc_tokens = set(_tokenize(haystack))
+            overlap = len(query_tokens.intersection(doc_tokens))
+            if overlap > 0:
+                ranked.append((overlap, str(doc.get("doc_id", ""))))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    return [doc_id for _, doc_id in ranked[:limit] if doc_id]
+
+
+def _sanitize_answer_text(text: str) -> str:
+    cleaned = "".join(ch for ch in text if ch == "\n" or ch == "\t" or ch.isprintable())
+    return cleaned.replace("\x00", "").strip()
+
+
+def _persist_runtime_state(state: WebApiState) -> None:
+    store = getattr(state.service.community, "store", None)
+    raw_threads = list(getattr(store, "_threads", {}).values()) if store else []
+    threads = [
+        {
+            "thread_id": item.thread_id,
+            "atom_ids": list(item.atom_ids),
+            "title": item.title,
+            "tags": list(item.tags),
+            "status": item.status.value,
+            "metadata": dict(item.metadata),
+        }
+        for item in raw_threads
+    ]
+    payload = {
+        "users": state.users,
+        "memberships": state.memberships,
+        "tenants": state.tenants,
+        "kb_records": state.kb_records,
+        "documents": state.documents,
+        "ingestion_events": state.ingestion_events,
+        "thread_messages": state.thread_messages,
+        "thread_meta": state.thread_meta,
+        "audit_log": state.audit_log,
+        "usage_events": state.usage_events,
+        "webhook_events": state.webhook_events,
+        "chat_rooms": state.chat_rooms,
+        "chat_messages": state.chat_messages,
+        "threads": threads,
+    }
+    os.makedirs(os.path.dirname(state.state_file) or ".", exist_ok=True)
+    with open(state.state_file, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle)
+
+
+def _load_runtime_state(state: WebApiState) -> bool:
+    if not os.path.exists(state.state_file):
+        return False
+    try:
+        with open(state.state_file, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except Exception:
+        return False
+    state.users = dict(payload.get("users", {}))
+    state.memberships = dict(payload.get("memberships", {}))
+    state.tenants = dict(payload.get("tenants", {}))
+    state.kb_records = dict(payload.get("kb_records", {}))
+    state.documents = dict(payload.get("documents", {}))
+    state.ingestion_events = dict(payload.get("ingestion_events", {}))
+    state.thread_messages = dict(payload.get("thread_messages", {}))
+    state.thread_meta = dict(payload.get("thread_meta", {}))
+    state.audit_log = list(payload.get("audit_log", []))
+    state.usage_events = list(payload.get("usage_events", []))
+    state.webhook_events = list(payload.get("webhook_events", []))
+    state.chat_rooms = dict(payload.get("chat_rooms", {}))
+    state.chat_messages = dict(payload.get("chat_messages", {}))
+    for thread in payload.get("threads", []):
+        thread_id = str(thread.get("thread_id", "")).strip()
+        if not thread_id:
+            continue
+        state.service.create_thread(
+            ThreadRequest(
+                thread_id=thread_id,
+                atom_ids=list(thread.get("atom_ids", [])),
+                title=str(thread.get("title", "Thread")),
+                tags=list(thread.get("tags", [])),
+            )
+        )
+        if str(thread.get("status", "")).lower() in {"resolved", "closed"}:
+            try:
+                state.service.resolve_thread(ThreadResolveRequest(thread_id=thread_id))
+            except Exception:
+                pass
+        store = getattr(state.service.community, "store", None)
+        restored = store.get_thread(thread_id) if store and hasattr(store, "get_thread") else None
+        if restored:
+            restored.metadata.update(dict(thread.get("metadata", {})))
+    for kb_id, docs in state.documents.items():
+        for doc in docs:
+            extracted_text = str(doc.get("extracted_text", "")).strip()
+            doc_id = str(doc.get("doc_id", ""))
+            if not extracted_text or not doc_id:
+                continue
+            state.service.ingest(
+                IngestRequest(
+                    documents=[extracted_text],
+                    source=f"kb:{kb_id};doc:{doc_id}",
+                    tenant_id=str(state.kb_records.get(kb_id, {}).get("tenant_id", "t-001")),
+                )
+            )
+    return True
+
+
 def _project_trust_views(state: WebApiState, tenant_id: str) -> None:
     store = state.trust_store
     if not store:
@@ -462,9 +709,11 @@ def _project_trust_views(state: WebApiState, tenant_id: str) -> None:
 
     author_rows: List[Dict[str, Any]] = []
     for user in state.users.values():
-        if user.get("tenant_id") != tenant_id:
+        memberships = _user_memberships(state, user["user_id"])
+        membership = next((item for item in memberships if item.get("tenant_id") == tenant_id), None)
+        if not membership:
             continue
-        if user.get("role") not in {"expert", "admin"}:
+        if membership.get("role") not in {"expert", "admin"}:
             continue
         rep = state.service.reputation(user["user_id"])
         score = int(user.get("reputation_score", 50))
@@ -528,7 +777,9 @@ def _project_trust_views(state: WebApiState, tenant_id: str) -> None:
 
     user_rows: List[Dict[str, Any]] = []
     for user in state.users.values():
-        if user.get("tenant_id") != tenant_id:
+        memberships = _user_memberships(state, user["user_id"])
+        membership = next((item for item in memberships if item.get("tenant_id") == tenant_id), None)
+        if not membership:
             continue
         rep = state.service.reputation(user["user_id"])
         accepted = int(rep.get("accepted", 0))
@@ -538,7 +789,7 @@ def _project_trust_views(state: WebApiState, tenant_id: str) -> None:
                 "tenant_id": tenant_id,
                 "user_id": user["user_id"],
                 "name": user["name"],
-                "role": user.get("role", "member"),
+                "role": membership.get("role", user.get("role", "member")),
                 "trust_tier": user.get("trust_tier", "provisional"),
                 "score": int(user.get("reputation_score", 50)),
                 "trend": 0,
@@ -624,11 +875,21 @@ def create_app() -> FastAPI:
             "user_id": user["user_id"],
             "name": user["name"],
             "email": user["email"],
-            "role": user["role"],
-            "tenant_id": user["tenant_id"],
+            "role": user.get("role", "member"),
+            "tenant_id": user.get("tenant_id", ""),
             "reputation_score": user.get("reputation_score", 50),
             "trust_tier": user.get("trust_tier", "provisional"),
         }
+
+    def _public_memberships(runtime: WebApiState, user_id: str) -> List[Dict[str, Any]]:
+        return [
+            {
+                "tenant_id": item.get("tenant_id", ""),
+                "role": item.get("role", "member"),
+                "joined_at": item.get("joined_at", _now_iso()),
+            }
+            for item in _user_memberships(runtime, user_id)
+        ]
 
     @app.post("/api/auth/signup")
     def signup(body: SignupBody) -> Dict[str, Any]:
@@ -638,33 +899,42 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=409, detail="Email already exists")
         if len(body.password) < 8:
             raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
-        if body.tenant_id not in runtime.tenants:
-            runtime.tenants[body.tenant_id] = {
-                "tenant_id": body.tenant_id,
-                "name": body.tenant_id,
-                "domain": "",
-                "plan": "starter",
-            }
+        role = body.role if body.role in {"member", "expert"} else "member"
+        tenant_id = f"t-{uuid4().hex[:8]}"
+        runtime.tenants[tenant_id] = {
+            "tenant_id": tenant_id,
+            "name": f"{body.name.strip()}'s workspace",
+            "domain": "",
+            "plan": "starter",
+        }
         user_id = f"u-{uuid4().hex[:8]}"
-        role = body.role if body.role in {"member", "expert", "admin"} else "member"
         user = {
             "user_id": user_id,
             "name": body.name.strip(),
             "email": email,
             "role": role,
-            "tenant_id": body.tenant_id,
+            "tenant_id": tenant_id,
             "reputation_score": 50,
             "trust_tier": "provisional",
             "password_hash": _hash_password(body.password),
             "created_at": _now_iso(),
         }
         runtime.users[user_id] = user
-        token = _create_session(runtime, user)
+        runtime.memberships[user_id] = [
+            {
+                "tenant_id": tenant_id,
+                "role": role,
+                "joined_at": _now_iso(),
+            }
+        ]
+        _persist_runtime_state(runtime)
+        token = _create_session(runtime, user_id=user_id, tenant_id=tenant_id, role=role)
         return {
             "access_token": token,
             "token_type": "bearer",
             "user": _public_user(user),
-            "tenant": runtime.tenants[user["tenant_id"]],
+            "tenant": runtime.tenants[tenant_id],
+            "memberships": _public_memberships(runtime, user_id),
         }
 
     @app.post("/api/auth/login")
@@ -674,14 +944,31 @@ def create_app() -> FastAPI:
         user = next((u for u in runtime.users.values() if u["email"].lower() == email), None)
         if not user or not _verify_password(body.password, user["password_hash"]):
             raise HTTPException(status_code=401, detail="Invalid credentials")
-        if body.tenant_id and user["tenant_id"] != body.tenant_id:
-            raise HTTPException(status_code=403, detail="Tenant mismatch")
-        token = _create_session(runtime, user)
+        membership = _membership_for(
+            runtime,
+            user_id=user["user_id"],
+            tenant_id=body.tenant_id,
+        )
+        if not membership:
+            raise HTTPException(status_code=403, detail="Tenant membership not found")
+        active_tenant = membership["tenant_id"]
+        active_role = membership["role"]
+        token = _create_session(
+            runtime,
+            user_id=user["user_id"],
+            tenant_id=active_tenant,
+            role=active_role,
+        )
         return {
             "access_token": token,
             "token_type": "bearer",
-            "user": _public_user(user),
-            "tenant": runtime.tenants.get(user["tenant_id"], {"tenant_id": user["tenant_id"]}),
+            "user": {
+                **_public_user(user),
+                "tenant_id": active_tenant,
+                "role": active_role,
+            },
+            "tenant": runtime.tenants.get(active_tenant, {"tenant_id": active_tenant}),
+            "memberships": _public_memberships(runtime, user["user_id"]),
         }
 
     @app.post("/api/auth/logout")
@@ -702,15 +989,88 @@ def create_app() -> FastAPI:
         user = runtime.users.get(principal["user_id"])
         if not user:
             raise HTTPException(status_code=401, detail="Not authenticated")
+        active_tenant = principal["tenant_id"]
+        active_role = principal["role"]
         return {
-            "user": _public_user(user),
-            "tenant": runtime.tenants.get(user["tenant_id"], {"tenant_id": user["tenant_id"]}),
+            "user": {
+                **_public_user(user),
+                "tenant_id": active_tenant,
+                "role": active_role,
+            },
+            "tenant": runtime.tenants.get(active_tenant, {"tenant_id": active_tenant}),
+            "memberships": _public_memberships(runtime, user["user_id"]),
         }
 
     @app.get("/api/auth/tenants")
-    def tenants() -> List[Dict[str, Any]]:
+    def tenants(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
-        return list(runtime.tenants.values())
+        principal = _session_principal(runtime, request)
+        if not principal:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        membership_tenants = [item.get("tenant_id", "") for item in _user_memberships(runtime, principal["user_id"])]
+        return [item for item in runtime.tenants.values() if item.get("tenant_id") in membership_tenants]
+
+    @app.post("/api/auth/switch-tenant")
+    def switch_tenant(body: SwitchTenantBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        auth = request.headers.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        token = auth.split(" ", 1)[1].strip()
+        session = runtime.sessions.get(token)
+        if not session:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        membership = _membership_for(
+            runtime,
+            user_id=session["user_id"],
+            tenant_id=body.tenant_id,
+        )
+        if not membership:
+            raise HTTPException(status_code=403, detail="Tenant membership not found")
+        session["tenant_id"] = membership["tenant_id"]
+        session["role"] = membership["role"]
+        session["expires_at"] = time.time() + 60 * 60 * 24
+        user = runtime.users.get(session["user_id"])
+        return {
+            "tenant": runtime.tenants.get(session["tenant_id"], {"tenant_id": session["tenant_id"]}),
+            "user": {
+                **(_public_user(user) if user else {"user_id": session["user_id"], "name": "User", "email": ""}),
+                "tenant_id": session["tenant_id"],
+                "role": session["role"],
+            },
+            "memberships": _public_memberships(runtime, session["user_id"]),
+        }
+
+    @app.post("/api/auth/workspaces")
+    def create_workspace(body: CreateWorkspaceBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        role = body.role if body.role in {"member", "expert"} else "member"
+        tenant_id = f"t-{uuid4().hex[:8]}"
+        runtime.tenants[tenant_id] = {
+            "tenant_id": tenant_id,
+            "name": body.name.strip() or "New workspace",
+            "domain": "",
+            "plan": "starter",
+        }
+        runtime.memberships.setdefault(principal["user_id"], []).append(
+            {
+                "tenant_id": tenant_id,
+                "role": role,
+                "joined_at": _now_iso(),
+            }
+        )
+        _persist_runtime_state(runtime)
+        return {
+            "tenant": runtime.tenants[tenant_id],
+            "membership": {
+                "tenant_id": tenant_id,
+                "role": role,
+                "joined_at": _now_iso(),
+            },
+        }
 
     @app.get("/api/health")
     def health() -> Dict[str, str]:
@@ -766,6 +1126,7 @@ def create_app() -> FastAPI:
             entity_id=kb_id,
             payload={"name": body.name},
         )
+        _persist_runtime_state(runtime)
         return payload
 
     @app.get("/api/knowledgebases/{kb_id}")
@@ -785,7 +1146,12 @@ def create_app() -> FastAPI:
         runtime: WebApiState = app.state.runtime
         _ = _authorize(request, tenant_id=runtime.kb_records.get(kb_id, {}).get("tenant_id"), require_write=False)
         _apply_rate_limit(runtime, request, bucket="kb.read")
-        return runtime.documents.get(kb_id, [])
+        result = []
+        for item in runtime.documents.get(kb_id, []):
+            clone = dict(item)
+            clone.pop("extracted_text", None)
+            result.append(clone)
+        return result
 
     @app.get("/api/knowledgebases/{kb_id}/ingestion")
     def get_kb_ingestion(kb_id: str, request: Request) -> List[Dict[str, Any]]:
@@ -839,9 +1205,9 @@ def create_app() -> FastAPI:
         )
         _apply_rate_limit(runtime, request, bucket="kb.write")
         raw = await file.read()
-        text = raw.decode("utf-8", errors="ignore") if raw else ""
+        text = extract_upload_text(file.filename, raw)
         if not text.strip():
-            text = f"Uploaded binary file {file.filename}"
+            text = f"Uploaded file {file.filename} (text extraction unavailable)."
         doc_id = f"d-{uuid4().hex[:8]}"
         runtime.service.ingest(
             IngestRequest(
@@ -850,15 +1216,26 @@ def create_app() -> FastAPI:
                 tenant_id=runtime.kb_records[kb_id]["tenant_id"],
             )
         )
+        runtime.ingestion_events[kb_id].append(
+            {
+                "event_id": f"e-{uuid4().hex[:8]}",
+                "kb_id": kb_id,
+                "doc_id": doc_id,
+                "event_type": "indexing",
+                "message": f"Indexing {file.filename}",
+                "created_at": _now_iso(),
+            }
+        )
         payload = {
             "doc_id": doc_id,
             "kb_id": kb_id,
             "title": (file.filename or "uploaded").rsplit(".", 1)[0],
             "file_type": (file.filename or "txt").split(".")[-1],
             "file_size_kb": max(1, len(raw) // 1024),
-            "status": "indexing",
+            "status": "indexed",
             "tags": [],
             "ingested_at": _now_iso(),
+            "extracted_text": text,
         }
         runtime.documents[kb_id].append(payload)
         runtime.ingestion_events[kb_id].append(
@@ -872,7 +1249,9 @@ def create_app() -> FastAPI:
             }
         )
         runtime.kb_records[kb_id]["doc_count"] = len(runtime.documents[kb_id])
+        runtime.kb_records[kb_id]["status"] = "active"
         runtime.kb_records[kb_id]["updated_at"] = _now_iso()
+        runtime.kb_records[kb_id]["last_activity"] = _now_iso()
         _emit_usage(
             runtime,
             event_type="ingest.document",
@@ -880,13 +1259,128 @@ def create_app() -> FastAPI:
             actor_id="api-user",
             metadata={"kb_id": kb_id, "doc_id": doc_id},
         )
+        _persist_runtime_state(runtime)
         return payload
+
+    def _chat_visible_to(principal: Dict[str, str], chat: Dict[str, Any]) -> bool:
+        return chat.get("tenant_id") == principal["tenant_id"] and chat.get("user_id") == principal.get("user_id")
+
+    @app.get("/api/chats")
+    def list_chats(request: Request, kb_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="query.read")
+        rooms = []
+        for chat in runtime.chat_rooms.values():
+            if not _chat_visible_to(principal, chat):
+                continue
+            if kb_id and chat.get("kb_id") != kb_id:
+                continue
+            message_count = len(runtime.chat_messages.get(chat["chat_id"], []))
+            rooms.append(
+                {
+                    **chat,
+                    "message_count": message_count,
+                }
+            )
+        rooms.sort(key=lambda item: item.get("updated_at", ""), reverse=True)
+        return rooms
+
+    @app.post("/api/chats")
+    def create_chat(body: ChatCreateBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="query.write")
+        chat_id = f"chat-{uuid4().hex[:10]}"
+        kb_id = body.kb_id
+        if not kb_id:
+            raise HTTPException(status_code=400, detail="Chat must be created for a specific knowledgebase")
+        if kb_id and kb_id not in runtime.kb_records:
+            raise HTTPException(status_code=404, detail="Knowledgebase not found")
+        if kb_id and runtime.kb_records[kb_id].get("tenant_id") != principal["tenant_id"]:
+            raise HTTPException(status_code=403, detail="Tenant mismatch")
+        doc_scope = "specific" if body.doc_scope == "specific" else "all"
+        doc_ids = [item.strip() for item in (body.doc_ids or []) if item and item.strip()]
+        if doc_scope == "specific":
+            if not kb_id:
+                raise HTTPException(status_code=400, detail="Specific doc scope requires a knowledgebase")
+            kb_docs = {str(item.get("doc_id")) for item in runtime.documents.get(kb_id, [])}
+            if not doc_ids:
+                raise HTTPException(status_code=400, detail="Select at least one document for specific scope")
+            if any(doc_id not in kb_docs for doc_id in doc_ids):
+                raise HTTPException(status_code=400, detail="One or more selected documents do not belong to the target KB")
+        chat = {
+            "chat_id": chat_id,
+            "tenant_id": principal["tenant_id"],
+            "user_id": principal.get("user_id", ""),
+            "kb_id": kb_id,
+            "doc_scope": doc_scope,
+            "doc_ids": doc_ids,
+            "title": body.title or ("New chat" if not kb_id else f"Chat for {runtime.kb_records[kb_id]['name']}"),
+            "created_at": _now_iso(),
+            "updated_at": _now_iso(),
+        }
+        runtime.chat_rooms[chat_id] = chat
+        runtime.chat_messages[chat_id] = []
+        _persist_runtime_state(runtime)
+        return {**chat, "message_count": 0}
+
+    @app.get("/api/chats/{chat_id}")
+    def get_chat(chat_id: str, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="query.read")
+        chat = runtime.chat_rooms.get(chat_id)
+        if not chat or not _chat_visible_to(principal, chat):
+            raise HTTPException(status_code=404, detail="Chat not found")
+        return {**chat, "message_count": len(runtime.chat_messages.get(chat_id, []))}
+
+    @app.patch("/api/chats/{chat_id}")
+    def update_chat(chat_id: str, body: ChatUpdateBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="query.write")
+        chat = runtime.chat_rooms.get(chat_id)
+        if not chat or not _chat_visible_to(principal, chat):
+            raise HTTPException(status_code=404, detail="Chat not found")
+        chat["title"] = body.title.strip() or chat["title"]
+        chat["updated_at"] = _now_iso()
+        _persist_runtime_state(runtime)
+        return {**chat, "message_count": len(runtime.chat_messages.get(chat_id, []))}
+
+    @app.delete("/api/chats/{chat_id}")
+    def delete_chat(chat_id: str, request: Request) -> Dict[str, str]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="query.write")
+        chat = runtime.chat_rooms.get(chat_id)
+        if not chat or not _chat_visible_to(principal, chat):
+            raise HTTPException(status_code=404, detail="Chat not found")
+        runtime.chat_rooms.pop(chat_id, None)
+        runtime.chat_messages.pop(chat_id, None)
+        _persist_runtime_state(runtime)
+        return {"status": "ok"}
+
+    @app.get("/api/chats/{chat_id}/messages")
+    def get_chat_messages(chat_id: str, request: Request) -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="query.read")
+        chat = runtime.chat_rooms.get(chat_id)
+        if not chat or not _chat_visible_to(principal, chat):
+            raise HTTPException(status_code=404, detail="Chat not found")
+        return runtime.chat_messages.get(chat_id, [])
 
     @app.post("/api/query/ask")
     def ask(body: AskBody, request: Request) -> Dict[str, Any]:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=body.tenant_id, require_write=False)
         _apply_rate_limit(runtime, request, bucket="query.ask")
+        chat = None
+        if body.chat_id:
+            chat = runtime.chat_rooms.get(body.chat_id)
+            if not chat or not _chat_visible_to(principal, chat):
+                raise HTTPException(status_code=404, detail="Chat not found")
         text = body.query
         options = body.options or {}
         if options.get("opposing_views"):
@@ -898,12 +1392,30 @@ def create_app() -> FastAPI:
             text += " beginner"
         elif tone == "expert":
             text += " expert level"
-        for kb_id in options.get("scope_kb_ids", []) or []:
-            text += f" [kb: {kb_id}]"
         for author in options.get("scope_author_ids", []) or []:
             text += f" [author: {author}]"
         if options.get("time_range"):
             text += f" {options.get('time_range')}"
+        scoped_kbs = list(options.get("scope_kb_ids", []) or [])
+        scoped_docs = list(options.get("scope_doc_ids", []) or [])
+        if chat and chat.get("doc_scope") == "specific":
+            scoped_docs = [str(item) for item in chat.get("doc_ids", []) if str(item).strip()]
+        if not scoped_kbs:
+            scoped_kbs = _auto_scope_kbs(
+                runtime,
+                tenant_id=principal["tenant_id"],
+                query_text=body.query,
+            )
+        if chat and chat.get("kb_id"):
+            scoped_kbs = [str(chat["kb_id"])]
+        if not scoped_docs and chat and chat.get("doc_scope") == "all" and scoped_kbs:
+            scoped_docs = _auto_scope_docs(runtime, kb_ids=scoped_kbs, query_text=body.query)
+        for kb_id in scoped_kbs:
+            if f"[kb: {kb_id}]" not in text:
+                text += f" [kb: {kb_id}]"
+        for doc_id in scoped_docs:
+            if f"[doc: {doc_id}]" not in text:
+                text += f" [doc: {doc_id}]"
 
         query_request = QueryRequest(
             text=text,
@@ -1016,11 +1528,11 @@ def create_app() -> FastAPI:
                     }
                 )
 
-        kb_ids = options.get("scope_kb_ids", []) or []
-        return {
+        kb_ids = scoped_kbs
+        response_payload = {
             "query_id": query_id,
             "action": answer.get("action", "answer"),
-            "answer": answer.get("answer", ""),
+            "answer": _sanitize_answer_text(answer.get("answer", "")),
             "confidence": confidence,
             "confidence_level": level,
             "citations": citations,
@@ -1045,12 +1557,40 @@ def create_app() -> FastAPI:
             "metadata": {
                 "model": "expertease-core",
                 "kb_ids": kb_ids,
+                "doc_ids": scoped_docs,
                 "query_time_ms": 120,
                 "generated_at": _now_iso(),
                 "tone": tone or "default",
                 "tokens_used": max(120, len(text.split()) * 4),
             },
         }
+        if chat:
+            messages = runtime.chat_messages.setdefault(chat["chat_id"], [])
+            messages.append(
+                {
+                    "message_id": f"m-{uuid4().hex[:8]}",
+                    "chat_id": chat["chat_id"],
+                    "role": "user",
+                    "content": body.query,
+                    "created_at": _now_iso(),
+                }
+            )
+            messages.append(
+                {
+                    "message_id": f"m-{uuid4().hex[:8]}",
+                    "chat_id": chat["chat_id"],
+                    "role": "assistant",
+                    "content": response_payload["answer"],
+                    "query_response": response_payload,
+                    "related_thread_ids": response_payload.get("related_thread_ids", []),
+                    "created_at": _now_iso(),
+                }
+            )
+            if chat.get("title", "New chat") == "New chat":
+                chat["title"] = body.query[:60]
+            chat["updated_at"] = _now_iso()
+            _persist_runtime_state(runtime)
+        return response_payload
 
     @app.post("/api/query/feedback")
     def feedback(body: FeedbackBody, request: Request) -> Dict[str, str]:
@@ -1118,6 +1658,7 @@ def create_app() -> FastAPI:
                     "resolution_note": thread.metadata.get("resolution_note"),
                     "metadata": {
                         "priority": thread.metadata.get("priority", "medium"),
+                        "references": meta.get("references", {}),
                     },
                 }
             )
@@ -1135,6 +1676,21 @@ def create_app() -> FastAPI:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=True)
         _apply_rate_limit(runtime, request, bucket="threads.write")
+        if body.kb_ids:
+            for kb_id in body.kb_ids:
+                kb = runtime.kb_records.get(kb_id)
+                if not kb:
+                    raise HTTPException(status_code=404, detail=f"Knowledgebase not found: {kb_id}")
+                if kb.get("tenant_id") != principal["tenant_id"]:
+                    raise HTTPException(status_code=403, detail="Tenant mismatch")
+        if body.referenced_doc_ids:
+            doc_pool = {
+                str(doc.get("doc_id"))
+                for kb_id in body.kb_ids
+                for doc in runtime.documents.get(kb_id, [])
+            }
+            if any(doc_id not in doc_pool for doc_id in body.referenced_doc_ids):
+                raise HTTPException(status_code=400, detail="Referenced documents must belong to selected KBs")
         principal_user = runtime.users.get(principal.get("user_id", ""))
         created_by = principal_user["user_id"] if principal_user else body.created_by
         created_by_name = principal_user["name"] if principal_user else body.created_by_name
@@ -1154,6 +1710,13 @@ def create_app() -> FastAPI:
             "created_by_name": created_by_name,
             "tenant_id": principal["tenant_id"],
             "created_at": _now_iso(),
+            "references": {
+                "kb_author_id": body.kb_author_id,
+                "chat_id": body.chat_id,
+                "chat_message_id": body.chat_message_id,
+                "referenced_doc_ids": body.referenced_doc_ids,
+                "reference_note": body.reference_note,
+            },
         }
         _emit_usage(
             runtime,
@@ -1170,6 +1733,7 @@ def create_app() -> FastAPI:
             entity_id=thread_id,
             payload={"title": body.title},
         )
+        _persist_runtime_state(runtime)
         items = _list_threads_for(principal, runtime)
         return next(item for item in items if item["thread_id"] == thread_id)
 
@@ -1234,6 +1798,7 @@ def create_app() -> FastAPI:
             tenant_id=principal["tenant_id"],
             payload={"thread_id": thread_id, "note": body.note},
         )
+        _persist_runtime_state(runtime)
         return get_thread(thread_id, request)
 
     @app.post("/api/threads/{thread_id}/messages")
@@ -1269,6 +1834,7 @@ def create_app() -> FastAPI:
             entity_id=thread_id,
             payload={"message_id": message["message_id"]},
         )
+        _persist_runtime_state(runtime)
         return message
 
     @app.get("/api/trust/authors")
@@ -1312,38 +1878,7 @@ def create_app() -> FastAPI:
         store = runtime.trust_store
         if not store:
             return []
-        rows = store.list_rows("drift_alerts", principal["tenant_id"], order_by="detected_at DESC")
-        if not rows and not _env_true("EXPERTEASE_STRICT_TRUST_READS", default=False):
-            tenant_kb = next(
-                (kb for kb in runtime.kb_records.values() if kb.get("tenant_id") == principal["tenant_id"]),
-                None,
-            )
-            row = {
-                "tenant_id": principal["tenant_id"],
-                "alert_id": f"da-{uuid4().hex[:8]}",
-                "kb_id": (tenant_kb or {}).get("kb_id", "kb-unknown"),
-                "kb_name": (tenant_kb or {}).get("name", "Knowledge Base"),
-                "claim_summary": "Drift detected from contested community signal.",
-                "drift_type": "contradiction",
-                "severity": "medium",
-                "detected_at": _now_iso(),
-                "status": "active",
-                "confidence_delta": -0.1,
-                "related_thread_ids": json.dumps([]),
-                "created_at": _now_iso(),
-                "updated_at": _now_iso(),
-            }
-            store.upsert_row("drift_alerts", row)
-            _record_trust_event(
-                runtime,
-                tenant_id=principal["tenant_id"],
-                event_type="drift.detected",
-                entity_type="drift_alert",
-                entity_id=row["alert_id"],
-                payload={"kb_id": row["kb_id"]},
-            )
-            rows = store.list_rows("drift_alerts", principal["tenant_id"], order_by="detected_at DESC")
-        return rows
+        return store.list_rows("drift_alerts", principal["tenant_id"], order_by="detected_at DESC")
 
     @app.post("/api/trust/drift-alerts/{alert_id}/ack")
     def ack_alert(alert_id: str, request: Request) -> Dict[str, str]:
@@ -1392,42 +1927,7 @@ def create_app() -> FastAPI:
         store = runtime.trust_store
         if not store:
             return []
-        rows = store.list_rows("disputes", principal["tenant_id"], order_by="updated_at DESC")
-        if not rows and not _env_true("EXPERTEASE_STRICT_TRUST_READS", default=False):
-            tenant_user = next(
-                (u for u in runtime.users.values() if u.get("tenant_id") == principal["tenant_id"] and u.get("role") == "expert"),
-                None,
-            )
-            admin_user = next(
-                (u for u in runtime.users.values() if u.get("tenant_id") == principal["tenant_id"] and u.get("role") == "admin"),
-                None,
-            )
-            row = {
-                "tenant_id": principal["tenant_id"],
-                "dispute_id": f"dp-{uuid4().hex[:8]}",
-                "thread_id": "th-unknown",
-                "title": "Community dispute requires moderator review",
-                "status": "open",
-                "severity": "medium",
-                "raised_by": (tenant_user or {}).get("user_id", "u-unknown"),
-                "raised_by_name": (tenant_user or {}).get("name", "Expert"),
-                "assigned_to": (admin_user or {}).get("user_id", "u-unknown"),
-                "description": "Automatically raised from contested trust signal.",
-                "tags": json.dumps(["trust"]),
-                "created_at": _now_iso(),
-                "updated_at": _now_iso(),
-            }
-            store.upsert_row("disputes", row)
-            _record_trust_event(
-                runtime,
-                tenant_id=principal["tenant_id"],
-                event_type="dispute.raised",
-                entity_type="dispute",
-                entity_id=row["dispute_id"],
-                payload={"thread_id": row["thread_id"]},
-            )
-            rows = store.list_rows("disputes", principal["tenant_id"], order_by="updated_at DESC")
-        return rows
+        return store.list_rows("disputes", principal["tenant_id"], order_by="updated_at DESC")
 
     @app.get("/api/trust/audit-log")
     def audit_log(request: Request) -> List[Dict[str, Any]]:

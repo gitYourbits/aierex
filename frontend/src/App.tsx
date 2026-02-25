@@ -10,6 +10,8 @@ import KnowledgebasesPage from "./pages/KnowledgebasesPage";
 import KBDetailPage from "./pages/KBDetailPage";
 import NewKBPage from "./pages/NewKBPage";
 import QueryStudioPage from "./pages/QueryStudioPage";
+import ChatListPage from "./pages/ChatListPage";
+import ChatRoomPage from "./pages/ChatRoomPage";
 import CommunityPage from "./pages/CommunityPage";
 import ThreadDetailPage from "./pages/ThreadDetailPage";
 import TrustPage from "./pages/TrustPage";
@@ -72,7 +74,9 @@ const App = () => {
               <Route path="/knowledgebases" element={<KnowledgebasesPage />} />
               <Route path="/knowledgebases/new" element={<NewKBPage />} />
               <Route path="/knowledgebases/:kb_id" element={<KBDetailPage />} />
-              <Route path="/query" element={<QueryStudioPage />} />
+              <Route path="/query" element={<ChatListPage />} />
+              <Route path="/query/studio" element={<QueryStudioPage />} />
+              <Route path="/query/chats/:chat_id" element={<ChatRoomPage />} />
               <Route path="/community" element={<CommunityPage />} />
               <Route path="/community/:thread_id" element={<ThreadDetailPage />} />
               <Route path="/trust" element={<TrustPage />} />

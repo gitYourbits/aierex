@@ -1,4 +1,4 @@
-import type { AuthUser, Tenant } from "@/types";
+import type { AuthUser, Tenant, UserMembership } from "@/types";
 import { apiClient } from "./apiClient";
 
 const DEFAULT_USER: AuthUser = {
@@ -27,6 +27,7 @@ type AuthPayload = {
   access_token: string;
   user: AuthUser;
   tenant?: Tenant;
+  memberships?: UserMembership[];
 };
 
 function ensureBackend(): void {
@@ -40,8 +41,8 @@ async function bootstrapBackendSession(): Promise<void> {
   if (!token) {
     throw new Error("No auth token");
   }
-  const payload = await apiClient.get<{ user: AuthUser; tenant?: Tenant }>("/auth/me");
-  currentUser = payload.user;
+  const payload = await apiClient.get<{ user: AuthUser; tenant?: Tenant; memberships?: UserMembership[] }>("/auth/me");
+  currentUser = { ...payload.user, memberships: payload.memberships ?? [] };
   currentTenant = payload.tenant ?? {
     tenant_id: payload.user.tenant_id,
     name: payload.user.tenant_id,
@@ -53,15 +54,29 @@ async function bootstrapBackendSession(): Promise<void> {
   } catch {
     tenantList = [currentTenant];
   }
+  if (!tenantList.find((item) => item.tenant_id === currentTenant.tenant_id) && tenantList.length > 0) {
+    currentTenant = tenantList[0];
+  }
+  const activeMembership = (currentUser.memberships ?? []).find((item) => item.tenant_id === currentTenant.tenant_id);
+  if (activeMembership) {
+    currentUser = { ...currentUser, role: activeMembership.role, tenant_id: currentTenant.tenant_id };
+  }
   localStorage.setItem(TENANT_KEY, currentTenant.tenant_id);
 }
 
 function applyAuthPayload(payload: AuthPayload): AuthUser {
   localStorage.setItem(AUTH_TOKEN_KEY, payload.access_token);
-  currentUser = payload.user;
+  currentUser = { ...payload.user, memberships: payload.memberships ?? [] };
   currentTenant = payload.tenant ?? currentTenant;
+  const userTenantIds = new Set((payload.memberships ?? []).map((item) => item.tenant_id));
+  const knownTenants = [currentTenant, ...tenantList].filter((item, idx, arr) => arr.findIndex((t) => t.tenant_id === item.tenant_id) === idx);
+  tenantList = knownTenants.filter((item) => userTenantIds.size === 0 || userTenantIds.has(item.tenant_id));
   if (!tenantList.find((t) => t.tenant_id === currentTenant.tenant_id)) {
     tenantList = [currentTenant, ...tenantList];
+  }
+  const activeMembership = (currentUser.memberships ?? []).find((item) => item.tenant_id === currentTenant.tenant_id);
+  if (activeMembership) {
+    currentUser = { ...currentUser, role: activeMembership.role, tenant_id: currentTenant.tenant_id };
   }
   localStorage.setItem(TENANT_KEY, currentTenant.tenant_id);
   return currentUser;
@@ -82,13 +97,13 @@ export const authService = {
     });
     return applyAuthPayload(payload);
   },
-  signup: async (name: string, email: string, password: string, tenantId: string): Promise<AuthUser> => {
+  signup: async (name: string, email: string, password: string, role: AuthUser["role"]): Promise<AuthUser> => {
     ensureBackend();
     const payload = await apiClient.post<AuthPayload>("/auth/signup", {
       name,
       email,
       password,
-      tenant_id: tenantId,
+      role,
     });
     return applyAuthPayload(payload);
   },
@@ -113,15 +128,26 @@ export const authService = {
     void userId;
     return currentUser;
   },
-  switchTenant: (tenantId: string): Tenant => {
+  switchTenant: async (tenantId: string): Promise<Tenant> => {
     const tenantPool = tenantList;
     const tenant = tenantPool.find((t) => t.tenant_id === tenantId) ?? tenantPool[0];
     if (!tenant) {
       throw new Error(`Tenant not found: ${tenantId}`);
     }
-    currentTenant = tenant;
+    if (!(currentUser.memberships ?? []).some((item) => item.tenant_id === tenant.tenant_id)) {
+      throw new Error(`No membership found for tenant ${tenant.tenant_id}`);
+    }
+    const payload = await apiClient.post<{ tenant: Tenant; user: AuthUser; memberships: UserMembership[] }>("/auth/switch-tenant", {
+      tenant_id: tenant.tenant_id,
+    });
+    currentUser = { ...payload.user, memberships: payload.memberships ?? currentUser.memberships ?? [] };
+    currentTenant = payload.tenant;
+    const activeMembership = (currentUser.memberships ?? []).find((item) => item.tenant_id === tenant.tenant_id);
+    if (activeMembership) {
+      currentUser = { ...currentUser, role: activeMembership.role, tenant_id: tenant.tenant_id };
+    }
     localStorage.setItem(TENANT_KEY, currentTenant.tenant_id);
-    return tenant;
+    return currentTenant;
   },
   hasRole: (role: AuthUser["role"]): boolean => {
     const hierarchy = { member: 0, expert: 1, admin: 2 };

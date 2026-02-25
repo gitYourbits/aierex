@@ -78,7 +78,7 @@ export default function SettingsPage() {
             {authService.getTenants().map((t) => (
               <div key={t.tenant_id} className={cn("flex items-center gap-4 p-4 rounded-lg border transition-colors cursor-pointer",
                 t.tenant_id === activeTenantId ? "border-primary bg-primary/5" : "border-border hover:bg-muted/50"
-              )} onClick={() => { authService.switchTenant(t.tenant_id); setActiveTenantId(t.tenant_id); }}>
+              )} onClick={async () => { await authService.switchTenant(t.tenant_id); setActiveTenantId(t.tenant_id); }}>
                 <div className="w-10 h-10 rounded-lg bg-gradient-primary flex items-center justify-center">
                   <span className="text-sm font-bold text-white">{t.name[0]}</span>
                 </div>

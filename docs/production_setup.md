@@ -22,6 +22,7 @@ Required strict settings:
 - `EXPERTEASE_STRICT_TRUST_READS=true`
 - `EXPERTEASE_REQUIRE_AUTH=true`
 - `EXPERTEASE_TRUST_DB_PATH=.tmp/expertease_trust.db`
+- `EXPERTEASE_STATE_FILE=.tmp/expertease_state.json` (persists local users/KB/chat/thread state across backend restarts)
 
 Note: this setup maps Docker Postgres to host port `5433` to avoid conflict with any local Postgres already running on `5432`.
 
@@ -49,8 +50,11 @@ npm run dev
 UI notes in strict mode:
 - `/` is the public platform landing page.
 - If no account exists yet, go to `/signup` first.
-- Signup requires password length >= 8.
+- Signup requires password length >= 8 and creates a secure workspace automatically.
+- Signup account type supports `member` or `expert`.
+- Users can create additional workspaces and switch tenant context from settings/topbar.
 - After login/signup, app lands on `/dashboard`.
+- Persistent query chats are under `/query` and chat rooms under `/query/chats/{chat_id}`.
 
 ## 7) Run beta smoke
 
@@ -60,8 +64,9 @@ PYTHONPATH=src python scripts/beta_smoke.py
 
 This verifies:
 - auth signup/login/me/logout
+- workspace membership + tenant switch
 - KB create + upload
-- query + feedback
+- query + feedback + chat persistence
 - thread create/message/resolve
 - trust/admin APIs
 - metering + webhook events

@@ -7,7 +7,7 @@ export default function SignupPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [tenantId, setTenantId] = useState("t-001");
+  const [accountType, setAccountType] = useState<"member" | "expert">("member");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -16,7 +16,7 @@ export default function SignupPage() {
     setLoading(true);
     setError(null);
     try {
-      await authService.signup(name, email, password, tenantId);
+      await authService.signup(name, email, password, accountType);
       navigate("/dashboard", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
@@ -61,13 +61,16 @@ export default function SignupPage() {
           <p className="mt-1 text-xs text-muted-foreground">Use at least 8 characters.</p>
         </div>
         <div>
-          <label className="block text-sm mb-1">Tenant ID</label>
-          <input
-            required
+          <label className="block text-sm mb-1">Account Type</label>
+          <select
             className="w-full border rounded px-3 py-2 bg-background"
-            value={tenantId}
-            onChange={(e) => setTenantId(e.target.value)}
-          />
+            value={accountType}
+            onChange={(e) => setAccountType(e.target.value as "member" | "expert")}
+          >
+            <option value="member">Member</option>
+            <option value="expert">KB Author (Expert)</option>
+          </select>
+          <p className="mt-1 text-xs text-muted-foreground">A secure workspace is created automatically for your account.</p>
         </div>
         {error && <p className="text-sm text-red-500">{error}</p>}
         <button

@@ -22,16 +22,21 @@ class AuthSystemTests(unittest.TestCase):
                 "name": "Test User",
                 "email": "test.user@example.com",
                 "password": "secure1234",
-                "tenant_id": "t-001",
+                "role": "expert",
             },
         )
         self.assertEqual(signup.status_code, 200)
-        token = signup.json()["access_token"]
-        headers = {"Authorization": f"Bearer {token}", "x-tenant-id": "t-001"}
+        signup_payload = signup.json()
+        token = signup_payload["access_token"]
+        tenant_id = signup_payload["tenant"]["tenant_id"]
+        headers = {"Authorization": f"Bearer {token}", "x-tenant-id": tenant_id}
+        self.assertEqual(signup_payload["user"]["role"], "expert")
+        self.assertEqual(signup_payload["memberships"][0]["tenant_id"], tenant_id)
 
         me = client.get("/api/auth/me", headers=headers)
         self.assertEqual(me.status_code, 200)
         self.assertEqual(me.json()["user"]["email"], "test.user@example.com")
+        self.assertGreaterEqual(len(me.json().get("memberships", [])), 1)
 
         logout = client.post("/api/auth/logout", headers=headers)
         self.assertEqual(logout.status_code, 200)
@@ -61,9 +66,37 @@ class AuthSystemTests(unittest.TestCase):
         ask = client.post(
             "/api/query/ask",
             headers=bearer,
-            json={"query": "testing", "tenant_id": "t-001", "options": {}},
+            json={"query": "testing", "options": {}},
         )
         self.assertEqual(ask.status_code, 200)
+
+    def test_switch_tenant_membership_flow(self) -> None:
+        client = TestClient(create_app())
+        signup = client.post(
+            "/api/auth/signup",
+            json={"name": "Switch User", "email": "switch.user@example.com", "password": "secure1234"},
+        )
+        self.assertEqual(signup.status_code, 200)
+        payload = signup.json()
+        token = payload["access_token"]
+        initial_tenant = payload["tenant"]["tenant_id"]
+        headers = {"Authorization": f"Bearer {token}", "x-tenant-id": initial_tenant}
+
+        workspace = client.post(
+            "/api/auth/workspaces",
+            headers=headers,
+            json={"name": "Second Workspace", "role": "member"},
+        )
+        self.assertEqual(workspace.status_code, 200)
+        second_tenant = workspace.json()["tenant"]["tenant_id"]
+
+        switched = client.post(
+            "/api/auth/switch-tenant",
+            headers=headers,
+            json={"tenant_id": second_tenant},
+        )
+        self.assertEqual(switched.status_code, 200)
+        self.assertEqual(switched.json()["tenant"]["tenant_id"], second_tenant)
 
 
 if __name__ == "__main__":

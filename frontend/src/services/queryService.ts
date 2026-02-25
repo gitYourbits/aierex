@@ -9,7 +9,7 @@ export const queryService = {
     return apiClient.post<QueryResponse>("/query/ask", {
       query,
       options: options ?? {},
-      tenant_id: options?.tenant_id ?? "t-001",
+      tenant_id: options?.tenant_id,
     });
   },
   submitFeedback: async (query_id: string, score: number, correction?: string): Promise<void> => {
