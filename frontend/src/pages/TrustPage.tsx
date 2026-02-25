@@ -40,11 +40,17 @@ export default function TrustPage() {
   const [kbs, setKbs] = useState<KBTrust[]>([]);
   const [users, setUsers] = useState<ReputationSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([trustService.getAuthorTrust(), trustService.getKBTrust(), trustService.getReputation()]).then(([a, k, u]) => {
-      setAuthors(a); setKbs(k); setUsers(u); setLoading(false);
-    });
+    Promise.all([trustService.getAuthorTrust(), trustService.getKBTrust(), trustService.getReputation()])
+      .then(([a, k, u]) => {
+        setAuthors(a);
+        setKbs(k);
+        setUsers(u);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load trust data."))
+      .finally(() => setLoading(false));
   }, []);
 
   return (
@@ -54,7 +60,9 @@ export default function TrustPage() {
         <p className="text-sm text-muted-foreground mt-1">Trust scores, trends, and reputation signals across authors, KBs, and users.</p>
       </div>
 
-      {loading ? <SkeletonList count={4} /> : (
+      {loading ? <SkeletonList count={4} /> : error ? (
+        <p className="text-sm text-confidence-low">{error}</p>
+      ) : (
         <Tabs defaultValue="authors">
           <TabsList>
             <TabsTrigger value="authors">Author Trust</TabsTrigger>

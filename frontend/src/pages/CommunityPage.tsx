@@ -55,6 +55,7 @@ function ThreadCard({ thread, onClick }: { thread: Thread; onClick: () => void }
 export default function CommunityPage() {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [showCreate, setShowCreate] = useState(false);
@@ -62,7 +63,11 @@ export default function CommunityPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    threadService.list().then((data) => { setThreads(data); setLoading(false); });
+    threadService
+      .list()
+      .then((data) => setThreads(data))
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load threads."))
+      .finally(() => setLoading(false));
   }, []);
 
   const filtered = threads.filter((t) => {
@@ -73,11 +78,15 @@ export default function CommunityPage() {
 
   const handleCreate = async () => {
     if (!newTitle.trim()) return;
-    const thread = await threadService.createThread({ title: newTitle });
-    setThreads((prev) => [thread, ...prev]);
-    setShowCreate(false);
-    setNewTitle("");
-    navigate(`/community/${thread.thread_id}`);
+    try {
+      const thread = await threadService.createThread({ title: newTitle });
+      setThreads((prev) => [thread, ...prev]);
+      setShowCreate(false);
+      setNewTitle("");
+      navigate(`/community/${thread.thread_id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create thread.");
+    }
   };
 
   return (
@@ -89,6 +98,7 @@ export default function CommunityPage() {
         </div>
         <Button onClick={() => setShowCreate(true)} className="gap-2"><Plus className="h-4 w-4" />New Thread</Button>
       </div>
+      {error && <p className="text-sm text-confidence-low">{error}</p>}
 
       {showCreate && (
         <div className="rounded-xl border bg-card p-5 space-y-3 animate-fade-in">

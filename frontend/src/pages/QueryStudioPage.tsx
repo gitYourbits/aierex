@@ -5,15 +5,14 @@ import type { QueryResponse, QueryOptions } from "@/types";
 import { EvidenceCard } from "@/components/shared/EvidenceCard";
 import { ContradictionClusterCard } from "@/components/shared/ContradictionClusterCard";
 import { ConfidenceMeter } from "@/components/shared/ConfidenceMeter";
-import { TrustBadge } from "@/components/shared/TrustBadge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
   Search, Zap, ChevronDown, ChevronUp, ThumbsUp, ThumbsDown, AlertTriangle,
-  Users, MessageSquare, CheckCircle, Clock, BookOpen, Layers, ArrowRight, RotateCcw,
+  Users, MessageSquare, CheckCircle, Clock, BookOpen, Layers, ArrowRight,
 } from "lucide-react";
-import { MOCK_KBS } from "@/services/knowledgebaseService";
+import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { useToast } from "@/hooks/use-toast";
 
 const ACTION_CONFIG = {
@@ -23,7 +22,15 @@ const ACTION_CONFIG = {
   escalate: { label: "Escalated", color: "bg-confidence-low-bg text-confidence-low border-confidence-low/30" },
 };
 
-function QueryComposer({ onSubmit, loading }: { onSubmit: (q: string, opts: QueryOptions) => void; loading: boolean }) {
+function QueryComposer({
+  onSubmit,
+  loading,
+  kbs,
+}: {
+  onSubmit: (q: string, opts: QueryOptions) => void;
+  loading: boolean;
+  kbs: { kb_id: string; name: string }[];
+}) {
   const [query, setQuery] = useState("");
   const [showOptions, setShowOptions] = useState(false);
   const [tone, setTone] = useState<QueryOptions["tone"]>("expert");
@@ -92,7 +99,7 @@ function QueryComposer({ onSubmit, loading }: { onSubmit: (q: string, opts: Quer
             <div className="sm:col-span-2">
               <p className="text-xs font-medium mb-2 text-muted-foreground">Scope to KBs (leave empty for all)</p>
               <div className="flex flex-wrap gap-2">
-                {MOCK_KBS.map((kb) => (
+                {kbs.map((kb) => (
                   <button key={kb.kb_id} type="button"
                     onClick={() => setSelectedKBs((prev) => prev.includes(kb.kb_id) ? prev.filter((id) => id !== kb.kb_id) : [...prev, kb.kb_id])}
                     className={cn("text-xs px-2.5 py-1 rounded-full border transition-colors",
@@ -108,7 +115,7 @@ function QueryComposer({ onSubmit, loading }: { onSubmit: (q: string, opts: Quer
       </div>
 
       <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground">Searching across {selectedKBs.length || MOCK_KBS.length} knowledge base{selectedKBs.length !== 1 ? "s" : ""}</p>
+        <p className="text-xs text-muted-foreground">Searching across {selectedKBs.length || kbs.length} knowledge base{(selectedKBs.length || kbs.length) !== 1 ? "s" : ""}</p>
         <Button type="submit" disabled={!query.trim() || loading} className="gap-2 min-w-[120px]">
           {loading ? <><div className="h-4 w-4 rounded-full border-2 border-primary-foreground/30 border-t-primary-foreground animate-spin" />Thinking...</> : <><Zap className="h-4 w-4" />Ask</>}
         </Button>
@@ -243,19 +250,32 @@ function AnswerPanel({ response, onNavigateThread }: { response: QueryResponse; 
 export default function QueryStudioPage() {
   const [response, setResponse] = useState<QueryResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [kbOptions, setKbOptions] = useState<{ kb_id: string; name: string }[]>([]);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const initialQuery = searchParams.get("q") ?? "";
 
   const handleSubmit = async (query: string, opts: QueryOptions) => {
     setLoading(true);
+    setError(null);
     setResponse(null);
-    const res = await queryService.ask(query, opts);
-    setResponse(res);
-    setLoading(false);
+    try {
+      const res = await queryService.ask(query, opts);
+      setResponse(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Query failed.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
+    knowledgebaseService
+      .list()
+      .then((kbs) => setKbOptions(kbs.map((kb) => ({ kb_id: kb.kb_id, name: kb.name }))))
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load KB scope options."));
+
     if (initialQuery) handleSubmit(initialQuery, { tone: "expert", opposing_views: false, step_by_step: false });
   }, []);
 
@@ -265,7 +285,8 @@ export default function QueryStudioPage() {
         <h1 className="text-2xl font-bold text-foreground">Query Studio</h1>
         <p className="text-sm text-muted-foreground mt-1">Ask questions across your knowledge bases with evidence-first, cited answers.</p>
       </div>
-      <QueryComposer onSubmit={handleSubmit} loading={loading} />
+      <QueryComposer onSubmit={handleSubmit} loading={loading} kbs={kbOptions} />
+      {error && <p className="text-sm text-confidence-low">{error}</p>}
       {loading && (
         <div className="rounded-xl border bg-card p-8 flex flex-col items-center gap-4">
           <div className="relative">

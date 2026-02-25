@@ -8,8 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services/authService";
 import { useNavigate } from "react-router-dom";
-import { Lock, AlertTriangle, Activity, FileText, CheckCircle, Clock, Shield } from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
+import { Lock, AlertTriangle, Activity, CheckCircle, Clock } from "lucide-react";
 
 const disputeStatusConfig = {
   open: "bg-confidence-low-bg text-confidence-low",
@@ -29,15 +28,28 @@ export default function AdminPage() {
   const [alerts, setAlerts] = useState<DriftAlert[]>([]);
   const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [auditUnavailable, setAuditUnavailable] = useState(false);
   const navigate = useNavigate();
-  const { toast } = useToast();
 
   const isAdmin = authService.hasRole("admin");
 
   useEffect(() => {
-    Promise.all([trustService.getDisputes(), trustService.getDriftAlerts(), trustService.getAuditLog()]).then(([d, a, l]) => {
-      setDisputes(d); setAlerts(a); setAuditLog(l); setLoading(false);
-    });
+    Promise.allSettled([trustService.getDisputes(), trustService.getDriftAlerts(), trustService.getAuditLog()])
+      .then(([d, a, l]) => {
+        if (d.status === "fulfilled") setDisputes(d.value);
+        if (a.status === "fulfilled") setAlerts(a.value);
+        if (l.status === "fulfilled") {
+          setAuditLog(l.value);
+        } else {
+          setAuditUnavailable(true);
+        }
+        if (d.status === "rejected" || a.status === "rejected") {
+          const firstError = d.status === "rejected" ? d.reason : a.status === "rejected" ? a.reason : null;
+          setError(firstError instanceof Error ? firstError.message : "Failed to load admin data.");
+        }
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   if (!isAdmin) {
@@ -59,6 +71,7 @@ export default function AdminPage() {
         <h1 className="text-2xl font-bold text-foreground">Admin Console</h1>
         <p className="text-sm text-muted-foreground mt-1">Disputes, drift alerts, moderation queue, and audit log.</p>
       </div>
+      {error && <p className="text-sm text-confidence-low">{error}</p>}
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -107,13 +120,7 @@ export default function AdminPage() {
                 {d.resolution && <div className="bg-confidence-high-bg text-confidence-high p-2.5 rounded-lg text-sm">✓ {d.resolution}</div>}
                 {d.status !== "resolved" && (
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={() => { toast({ title: "Dispute resolved" }); setDisputes(prev => prev.map(x => x.dispute_id === d.dispute_id ? { ...x, status: "resolved" } : x)); }}>
-                      Resolve
-                    </Button>
                     <Button size="sm" variant="outline" onClick={() => navigate(`/community/${d.thread_id}`)}>View Thread</Button>
-                    <Button size="sm" variant="outline" onClick={() => { toast({ title: "Dispute dismissed" }); setDisputes(prev => prev.map(x => x.dispute_id === d.dispute_id ? { ...x, status: "dismissed" } : x)); }}>
-                      Dismiss
-                    </Button>
                   </div>
                 )}
               </div>
@@ -141,6 +148,9 @@ export default function AdminPage() {
           </TabsContent>
 
           <TabsContent value="audit" className="mt-4">
+            {auditUnavailable ? (
+              <p className="text-sm text-muted-foreground">Audit log endpoint is not enabled in this backend build yet.</p>
+            ) : (
             <div className="rounded-xl border bg-card divide-y divide-border overflow-hidden">
               <div className="grid grid-cols-12 gap-2 px-4 py-3 text-xs font-medium text-muted-foreground bg-muted/50">
                 <span className="col-span-2">Time</span>
@@ -159,6 +169,7 @@ export default function AdminPage() {
                 </div>
               ))}
             </div>
+            )}
           </TabsContent>
         </Tabs>
       )}

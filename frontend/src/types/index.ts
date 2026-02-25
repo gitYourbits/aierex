@@ -1,6 +1,6 @@
 // ============================================================
 // EXPERTEASE — CORE TYPES & DATA CONTRACTS
-// Mock-now, backend-ready naming convention
+// Backend API contract naming
 // ============================================================
 
 export type UserRole = "expert" | "member" | "admin";

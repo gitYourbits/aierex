@@ -79,11 +79,6 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
               {!collapsed && (
                 <span className="text-sm truncate">{item.label}</span>
               )}
-              {!collapsed && item.label === "Admin" && (
-                <span className="ml-auto text-xs bg-confidence-low/20 text-confidence-low px-1.5 py-0.5 rounded-full font-medium">
-                  4
-                </span>
-              )}
             </NavLink>
           );
         })}

@@ -71,15 +71,17 @@ function KBCard({ kb, onClick }: { kb: Knowledgebase; onClick: () => void }) {
 export default function KnowledgebasesPage() {
   const [kbs, setKbs] = useState<Knowledgebase[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const navigate = useNavigate();
 
   useEffect(() => {
-    knowledgebaseService.list().then((data) => {
-      setKbs(data);
-      setLoading(false);
-    });
+    knowledgebaseService
+      .list()
+      .then((data) => setKbs(data))
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load knowledgebases."))
+      .finally(() => setLoading(false));
   }, []);
 
   const filtered = kbs.filter((kb) => {
@@ -103,6 +105,7 @@ export default function KnowledgebasesPage() {
           New Knowledgebase
         </Button>
       </div>
+      {error && <p className="text-sm text-confidence-low">{error}</p>}
 
       {/* Filters */}
       <div className="flex flex-wrap gap-3">

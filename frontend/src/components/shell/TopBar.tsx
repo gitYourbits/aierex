@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Search, Bell, ChevronDown, Sun, Moon, Menu } from "lucide-react";
+import { Search, ChevronDown, Sun, Moon, Menu } from "lucide-react";
 import { authService } from "@/services/authService";
 import { TrustBadge } from "@/components/shared/TrustBadge";
 import { Button } from "@/components/ui/button";
@@ -9,8 +9,6 @@ import {
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 
-const NOTIFICATION_COUNT = 4;
-
 interface TopBarProps {
   onMobileMenuToggle?: () => void;
   darkMode: boolean;
@@ -19,9 +17,10 @@ interface TopBarProps {
 
 export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeTenantId, setActiveTenantId] = useState(authService.getCurrentTenant().tenant_id);
   const user = authService.getCurrentUser();
   const tenants = authService.getTenants();
-  const currentTenant = authService.getCurrentTenant();
+  const currentTenant = tenants.find((t) => t.tenant_id === activeTenantId) ?? authService.getCurrentTenant();
   const navigate = useNavigate();
 
   const handleSearch = (e: React.FormEvent) => {
@@ -76,7 +75,10 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
             {tenants.map((t) => (
               <DropdownMenuItem
                 key={t.tenant_id}
-                onClick={() => authService.switchTenant(t.tenant_id)}
+                onClick={() => {
+                  authService.switchTenant(t.tenant_id);
+                  setActiveTenantId(t.tenant_id);
+                }}
                 className={cn("text-sm", t.tenant_id === currentTenant.tenant_id && "font-medium text-primary")}
               >
                 {t.name}
@@ -89,16 +91,6 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
         {/* Dark mode toggle */}
         <Button variant="ghost" size="icon" onClick={onToggleDark} className="h-8 w-8">
           {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </Button>
-
-        {/* Notifications */}
-        <Button variant="ghost" size="icon" className="h-8 w-8 relative">
-          <Bell className="h-4 w-4" />
-          {NOTIFICATION_COUNT > 0 && (
-            <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-confidence-low text-white text-[10px] font-bold flex items-center justify-center">
-              {NOTIFICATION_COUNT}
-            </span>
-          )}
         </Button>
 
         {/* User menu */}
@@ -123,16 +115,6 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
                 <TrustBadge tier={user.trust_tier} score={user.reputation_score} size="sm" showScore />
               </div>
             </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            {!authService.isAuthenticated() ? null : authService.getAllUsers().map((u) => (
-              <DropdownMenuItem key={u.user_id} onClick={() => authService.switchUser(u.user_id)} className="text-sm">
-                <div className="w-5 h-5 rounded-full bg-gradient-primary flex items-center justify-center mr-2">
-                  <span className="text-[10px] font-bold text-white">{u.name[0]}</span>
-                </div>
-                {u.name}
-                {u.user_id === user.user_id && <span className="ml-auto text-xs text-primary">Active</span>}
-              </DropdownMenuItem>
-            ))}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => navigate("/settings")} className="text-sm">Settings</DropdownMenuItem>
             <DropdownMenuItem onClick={handleLogout} className="text-sm text-red-500">Logout</DropdownMenuItem>

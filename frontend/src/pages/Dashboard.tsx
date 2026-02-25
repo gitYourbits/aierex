@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { trustService } from "@/services/trustService";
-import type { DashboardKPI, ActivityItem, DriftAlert } from "@/types";
+import { threadService } from "@/services/threadService";
+import type { DashboardKPI, ActivityItem, DriftAlert, ReputationSummary, Dispute, Thread } from "@/types";
 import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
 import { DriftAlertBanner } from "@/components/shared/DriftAlertBanner";
 import { TrustBadge } from "@/components/shared/TrustBadge";
 import { Button } from "@/components/ui/button";
 import { authService } from "@/services/authService";
-import { MOCK_REPUTATION, MOCK_DRIFT_ALERTS } from "@/services/trustService";
 import {
   Database, Zap, AlertTriangle, Activity, ShieldCheck, CheckCircle,
-  Upload, MessageSquare, ArrowRight, TrendingUp, TrendingDown, Minus,
+  Upload, MessageSquare, TrendingUp, TrendingDown, Minus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -83,22 +83,43 @@ function ActivityFeed({ items }: { items: ActivityItem[] }) {
 export default function Dashboard() {
   const [kpis, setKpis] = useState<DashboardKPI[]>([]);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
-  const [alerts, setAlerts] = useState<DriftAlert[]>(MOCK_DRIFT_ALERTS);
+  const [alerts, setAlerts] = useState<DriftAlert[]>([]);
+  const [reputation, setReputation] = useState<ReputationSummary[]>([]);
+  const [disputes, setDisputes] = useState<Dispute[]>([]);
+  const [threads, setThreads] = useState<Thread[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
   const user = authService.getCurrentUser();
 
   useEffect(() => {
-    Promise.all([trustService.getDashboardKPIs(), trustService.getActivity()]).then(([kpis, activity]) => {
-      setKpis(kpis);
-      setActivity(activity);
-      setLoading(false);
-    });
+    Promise.all([
+      trustService.getDashboardKPIs(),
+      trustService.getActivity(),
+      trustService.getDriftAlerts(),
+      trustService.getReputation(),
+      trustService.getDisputes(),
+      threadService.list(),
+    ])
+      .then(([kpis, activity, alerts, reputation, disputes, threads]) => {
+        setKpis(kpis);
+        setActivity(activity);
+        setAlerts(alerts);
+        setReputation(reputation);
+        setDisputes(disputes);
+        setThreads(threads);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load dashboard data."))
+      .finally(() => setLoading(false));
   }, []);
 
-  const handleAcknowledgeAlert = (alert_id: string) => {
-    trustService.acknowledgeAlert(alert_id);
-    setAlerts((prev) => prev.map((a) => a.alert_id === alert_id ? { ...a, status: "acknowledged" } : a));
+  const handleAcknowledgeAlert = async (alert_id: string) => {
+    try {
+      await trustService.acknowledgeAlert(alert_id);
+      setAlerts((prev) => prev.map((a) => a.alert_id === alert_id ? { ...a, status: "acknowledged" } : a));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to acknowledge alert.");
+    }
   };
 
   return (
@@ -124,6 +145,7 @@ export default function Dashboard() {
           </Button>
         </div>
       </div>
+      {error && <p className="text-sm text-confidence-low">{error}</p>}
 
       {/* Drift Alerts */}
       <DriftAlertBanner
@@ -149,12 +171,13 @@ export default function Dashboard() {
         <div className="lg:col-span-2 rounded-xl border bg-card">
           <div className="flex items-center justify-between p-5 border-b border-border">
             <h2 className="font-semibold text-foreground">Recent Activity</h2>
-            <Button variant="ghost" size="sm" className="text-xs gap-1">
-              View all <ArrowRight className="h-3 w-3" />
-            </Button>
           </div>
           <div className="p-5">
-            {loading ? <SkeletonList count={4} /> : <ActivityFeed items={activity} />}
+            {loading ? <SkeletonList count={4} /> : activity.length === 0 ? (
+              <EmptyState icon={Activity} title="No activity yet" description="As users ingest, query, and validate, activity will show up here." />
+            ) : (
+              <ActivityFeed items={activity} />
+            )}
           </div>
         </div>
 
@@ -169,7 +192,7 @@ export default function Dashboard() {
               </Button>
             </div>
             <div className="p-4 space-y-3">
-              {MOCK_REPUTATION.slice(0, 3).map((r) => (
+              {reputation.slice(0, 3).map((r) => (
                 <div key={r.user_id} className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-full bg-gradient-primary flex items-center justify-center shrink-0">
                     <span className="text-xs font-bold text-white">{r.name[0]}</span>
@@ -181,6 +204,9 @@ export default function Dashboard() {
                   <span className="text-sm font-bold text-foreground">{r.score}</span>
                 </div>
               ))}
+              {reputation.length === 0 && (
+                <p className="text-xs text-muted-foreground">No reputation records available yet.</p>
+              )}
             </div>
           </div>
 
@@ -192,15 +218,17 @@ export default function Dashboard() {
             <div className="p-4 space-y-2">
               <div className="flex items-center justify-between py-1.5">
                 <span className="text-xs text-muted-foreground">Open disputes</span>
-                <span className="text-sm font-semibold text-confidence-low">2</span>
+                <span className="text-sm font-semibold text-confidence-low">
+                  {disputes.filter((d) => d.status === "open" || d.status === "under_review").length}
+                </span>
               </div>
               <div className="flex items-center justify-between py-1.5">
                 <span className="text-xs text-muted-foreground">Active drift alerts</span>
-                <span className="text-sm font-semibold text-drift-warning">3</span>
+                <span className="text-sm font-semibold text-drift-warning">{alerts.filter((a) => a.status === "active").length}</span>
               </div>
               <div className="flex items-center justify-between py-1.5">
-                <span className="text-xs text-muted-foreground">Pending validations</span>
-                <span className="text-sm font-semibold text-trust-contested">12</span>
+                <span className="text-xs text-muted-foreground">Contested threads</span>
+                <span className="text-sm font-semibold text-trust-contested">{threads.filter((t) => t.status === "contested").length}</span>
               </div>
               <Button
                 className="w-full mt-2"
@@ -219,19 +247,22 @@ export default function Dashboard() {
               <h2 className="font-semibold text-foreground text-sm">Recently Resolved</h2>
             </div>
             <div className="p-4 space-y-3">
-              {[
-                { title: "Metformin CKD dosing", resolvedBy: "Dr. Aisha Kowalski", ago: "18 days ago" },
-                { title: "RLHF reward hacking scope", resolvedBy: "Marcus Chen", ago: "3 days ago" },
-              ].map((r) => (
-                <div key={r.title} className="space-y-0.5 cursor-pointer hover:opacity-80 transition-opacity" onClick={() => navigate("/community")}>
-                  <p className="text-xs font-medium text-foreground line-clamp-1">{r.title}</p>
-                  <p className="text-xs text-muted-foreground">{r.resolvedBy} · {r.ago}</p>
+              {threads
+                .filter((t) => t.status === "resolved")
+                .slice(0, 3)
+                .map((t) => (
+                <div key={t.thread_id} className="space-y-0.5 cursor-pointer hover:opacity-80 transition-opacity" onClick={() => navigate(`/community/${t.thread_id}`)}>
+                  <p className="text-xs font-medium text-foreground line-clamp-1">{t.title}</p>
+                  <p className="text-xs text-muted-foreground">{t.created_by_name} · {new Date(t.updated_at).toLocaleDateString()}</p>
                   <div className="flex items-center gap-1 text-confidence-high text-xs font-medium">
                     <CheckCircle className="h-3 w-3" />
                     Resolved
                   </div>
                 </div>
               ))}
+              {threads.filter((t) => t.status === "resolved").length === 0 && (
+                <p className="text-xs text-muted-foreground">No resolved threads yet.</p>
+              )}
               <Button className="w-full mt-1" size="sm" variant="ghost" onClick={() => navigate("/community")}>
                 View all threads
               </Button>

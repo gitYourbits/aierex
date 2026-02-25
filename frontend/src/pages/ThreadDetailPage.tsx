@@ -17,6 +17,7 @@ export default function ThreadDetailPage() {
   const [thread, setThread] = useState<Thread | null>(null);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [resolveNote, setResolveNote] = useState("");
   const [showResolve, setShowResolve] = useState(false);
   const [newMessage, setNewMessage] = useState("");
@@ -24,32 +25,44 @@ export default function ThreadDetailPage() {
 
   useEffect(() => {
     if (!thread_id) return;
-    Promise.all([threadService.getById(thread_id), threadService.getMessages(thread_id)]).then(([t, msgs]) => {
-      setThread(t ?? null);
-      setMessages(msgs);
-      setLoading(false);
-    });
+    Promise.all([threadService.getById(thread_id), threadService.getMessages(thread_id)])
+      .then(([t, msgs]) => {
+        setThread(t ?? null);
+        setMessages(msgs);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load thread."))
+      .finally(() => setLoading(false));
   }, [thread_id]);
 
   const handleResolve = async () => {
     if (!thread_id || !resolveNote.trim()) return;
-    const updated = await threadService.resolveThread(thread_id, resolveNote);
-    setThread(updated);
-    setShowResolve(false);
-    toast({ title: "Thread resolved", description: "Resolution note saved." });
+    try {
+      const updated = await threadService.resolveThread(thread_id, resolveNote);
+      setThread(updated);
+      setShowResolve(false);
+      toast({ title: "Thread resolved", description: "Resolution note saved." });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to resolve thread.");
+    }
   };
 
   const handlePostMessage = async () => {
     if (!thread_id || !newMessage.trim() || posting) return;
     setPosting(true);
-    const msg = await threadService.postMessage(thread_id, newMessage);
-    setMessages((prev) => [...prev, msg]);
-    setNewMessage("");
-    setPosting(false);
-    toast({ title: "Message posted" });
+    try {
+      const msg = await threadService.postMessage(thread_id, newMessage);
+      setMessages((prev) => [...prev, msg]);
+      setNewMessage("");
+      toast({ title: "Message posted" });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to post message.");
+    } finally {
+      setPosting(false);
+    }
   };
 
   if (loading) return <div className="p-6"><SkeletonList count={4} /></div>;
+  if (error) return <div className="p-6 text-confidence-low">{error}</div>;
   if (!thread) return <div className="p-6 text-muted-foreground">Thread not found.</div>;
 
   return (
@@ -85,12 +98,6 @@ export default function ThreadDetailPage() {
         )}
         {thread.status !== "resolved" && (
           <div className="flex gap-2 flex-wrap">
-            <Button size="sm" variant="outline" className="gap-1.5 text-confidence-high border-confidence-high/30 hover:bg-confidence-high-bg" onClick={() => toast({ title: "Validation accepted" })}>
-              <CheckCircle className="h-4 w-4" />Accept
-            </Button>
-            <Button size="sm" variant="outline" className="gap-1.5 text-confidence-low border-confidence-low/30 hover:bg-confidence-low-bg" onClick={() => toast({ title: "Validation rejected" })}>
-              <XCircle className="h-4 w-4" />Reject
-            </Button>
             <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setShowResolve((v) => !v)}>
               <GitMerge className="h-4 w-4" />Resolve
             </Button>

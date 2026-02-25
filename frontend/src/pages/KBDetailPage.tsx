@@ -28,6 +28,7 @@ export default function KBDetailPage() {
   const [authors, setAuthors] = useState<LinkedAuthor[]>([]);
   const [signals, setSignals] = useState<TrustSignal[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
 
@@ -37,16 +38,18 @@ export default function KBDetailPage() {
       knowledgebaseService.getById(kb_id),
       knowledgebaseService.getDocuments(kb_id),
       knowledgebaseService.getIngestionHistory(kb_id),
-      knowledgebaseService.getLinkedAuthors(),
+      knowledgebaseService.getLinkedAuthors(kb_id),
       knowledgebaseService.getTrustSignals(kb_id),
-    ]).then(([kb, docs, events, authors, signals]) => {
-      setKb(kb ?? null);
-      setDocs(docs);
-      setEvents(events);
-      setAuthors(authors);
-      setSignals(signals);
-      setLoading(false);
-    });
+    ])
+      .then(([kb, docs, events, authors, signals]) => {
+        setKb(kb ?? null);
+        setDocs(docs);
+        setEvents(events);
+        setAuthors(authors);
+        setSignals(signals);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load knowledgebase details."))
+      .finally(() => setLoading(false));
   }, [kb_id]);
 
   const handleDrop = async (e: React.DragEvent) => {
@@ -59,12 +62,19 @@ export default function KBDetailPage() {
       const doc = await knowledgebaseService.uploadDocument(kb_id, file);
       setDocs((prev) => [doc, ...prev]);
       toast({ title: "Upload started", description: `${doc.title} is being indexed.` });
+    } catch (err) {
+      toast({
+        title: "Upload failed",
+        description: err instanceof Error ? err.message : "Could not upload document.",
+        variant: "destructive",
+      });
     } finally {
       setUploading(false);
     }
   };
 
   if (loading) return <div className="p-6"><SkeletonList count={4} /></div>;
+  if (error) return <div className="p-6 text-confidence-low">{error}</div>;
   if (!kb) return <div className="p-6 text-muted-foreground">Knowledgebase not found.</div>;
 
   return (

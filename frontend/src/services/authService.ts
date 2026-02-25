@@ -1,46 +1,25 @@
 import type { AuthUser, Tenant } from "@/types";
 import { apiClient } from "./apiClient";
 
-const MOCK_USERS: AuthUser[] = [
-  {
-    user_id: "u-001",
-    name: "Dr. Aisha Kowalski",
-    email: "aisha@expertease.ai",
-    role: "admin",
-    avatar_url: undefined,
-    tenant_id: "t-001",
-    reputation_score: 94,
-    trust_tier: "verified",
-  },
-  {
-    user_id: "u-002",
-    name: "Marcus Chen",
-    email: "marcus@expertease.ai",
-    role: "expert",
-    tenant_id: "t-001",
-    reputation_score: 82,
-    trust_tier: "trusted",
-  },
-  {
-    user_id: "u-003",
-    name: "Priya Nair",
-    email: "priya@expertease.ai",
-    role: "member",
-    tenant_id: "t-001",
-    reputation_score: 61,
-    trust_tier: "provisional",
-  },
-];
+const DEFAULT_USER: AuthUser = {
+  user_id: "user-unknown",
+  name: "User",
+  email: "",
+  role: "member",
+  tenant_id: "tenant-unknown",
+  reputation_score: 0,
+  trust_tier: "provisional",
+};
+const DEFAULT_TENANT: Tenant = {
+  tenant_id: "tenant-unknown",
+  name: "Workspace",
+  domain: "",
+  plan: "starter",
+};
 
-const MOCK_TENANTS: Tenant[] = [
-  { tenant_id: "t-001", name: "Expertease Labs", domain: "expertease.ai", plan: "enterprise" },
-  { tenant_id: "t-002", name: "BioMed Research", domain: "biomed.org", plan: "pro" },
-  { tenant_id: "t-003", name: "Quantus Finance", domain: "quantus.com", plan: "pro" },
-];
-
-let currentUser = MOCK_USERS[0];
-let currentTenant = MOCK_TENANTS[0];
-let tenantList: Tenant[] = [...MOCK_TENANTS];
+let currentUser = DEFAULT_USER;
+let currentTenant = DEFAULT_TENANT;
+let tenantList: Tenant[] = [];
 const AUTH_TOKEN_KEY = "expertease_auth_token";
 const TENANT_KEY = "expertease_tenant_id";
 
@@ -49,6 +28,12 @@ type AuthPayload = {
   user: AuthUser;
   tenant?: Tenant;
 };
+
+function ensureBackend(): void {
+  if (!apiClient.useBackend) {
+    throw new Error("Backend mode is required for authentication.");
+  }
+}
 
 async function bootstrapBackendSession(): Promise<void> {
   const token = localStorage.getItem(AUTH_TOKEN_KEY);
@@ -84,19 +69,12 @@ function applyAuthPayload(payload: AuthPayload): AuthUser {
 
 export const authService = {
   bootstrap: async (): Promise<void> => {
-    if (!apiClient.useBackend) return;
+    ensureBackend();
     await bootstrapBackendSession();
   },
   isAuthenticated: (): boolean => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)),
   login: async (email: string, password: string, tenantId?: string): Promise<AuthUser> => {
-    if (!apiClient.useBackend) {
-      const user = MOCK_USERS.find((u) => u.email.toLowerCase() === email.toLowerCase()) ?? MOCK_USERS[0];
-      currentUser = user;
-      currentTenant = MOCK_TENANTS.find((t) => t.tenant_id === user.tenant_id) ?? MOCK_TENANTS[0];
-      localStorage.setItem(AUTH_TOKEN_KEY, "mock-token");
-      localStorage.setItem(TENANT_KEY, currentTenant.tenant_id);
-      return currentUser;
-    }
+    ensureBackend();
     const payload = await apiClient.post<AuthPayload>("/auth/login", {
       email,
       password,
@@ -105,22 +83,7 @@ export const authService = {
     return applyAuthPayload(payload);
   },
   signup: async (name: string, email: string, password: string, tenantId: string): Promise<AuthUser> => {
-    if (!apiClient.useBackend) {
-      const newUser: AuthUser = {
-        user_id: `u-${Date.now()}`,
-        name,
-        email,
-        role: "member",
-        tenant_id: tenantId,
-        reputation_score: 50,
-        trust_tier: "provisional",
-      };
-      currentUser = newUser;
-      currentTenant = MOCK_TENANTS.find((t) => t.tenant_id === tenantId) ?? MOCK_TENANTS[0];
-      localStorage.setItem(AUTH_TOKEN_KEY, "mock-token");
-      localStorage.setItem(TENANT_KEY, currentTenant.tenant_id);
-      return currentUser;
-    }
+    ensureBackend();
     const payload = await apiClient.post<AuthPayload>("/auth/signup", {
       name,
       email,
@@ -139,21 +102,23 @@ export const authService = {
     }
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(TENANT_KEY);
-    currentUser = MOCK_USERS[0];
-    currentTenant = MOCK_TENANTS[0];
+    currentUser = DEFAULT_USER;
+    currentTenant = DEFAULT_TENANT;
+    tenantList = [];
   },
   getCurrentUser: (): AuthUser => currentUser,
-  getTenants: (): Tenant[] => (apiClient.useBackend ? tenantList : MOCK_TENANTS),
+  getTenants: (): Tenant[] => tenantList,
   getCurrentTenant: (): Tenant => currentTenant,
   switchUser: (userId: string): AuthUser => {
-    if (apiClient.useBackend) return currentUser;
-    const user = MOCK_USERS.find((u) => u.user_id === userId) ?? MOCK_USERS[0];
-    currentUser = user;
-    return user;
+    void userId;
+    return currentUser;
   },
   switchTenant: (tenantId: string): Tenant => {
-    const tenantPool = apiClient.useBackend ? [currentTenant, ...MOCK_TENANTS] : MOCK_TENANTS;
+    const tenantPool = tenantList;
     const tenant = tenantPool.find((t) => t.tenant_id === tenantId) ?? tenantPool[0];
+    if (!tenant) {
+      throw new Error(`Tenant not found: ${tenantId}`);
+    }
     currentTenant = tenant;
     localStorage.setItem(TENANT_KEY, currentTenant.tenant_id);
     return tenant;
@@ -162,5 +127,5 @@ export const authService = {
     const hierarchy = { member: 0, expert: 1, admin: 2 };
     return hierarchy[currentUser.role] >= hierarchy[role];
   },
-  getAllUsers: (): AuthUser[] => MOCK_USERS,
+  getAllUsers: (): AuthUser[] => [currentUser],
 };

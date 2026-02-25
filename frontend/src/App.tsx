@@ -71,10 +71,10 @@ const App = () => {
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/knowledgebases" element={<KnowledgebasesPage />} />
               <Route path="/knowledgebases/new" element={<NewKBPage />} />
-              <Route path="/knowledgebases/:id" element={<KBDetailPage />} />
+              <Route path="/knowledgebases/:kb_id" element={<KBDetailPage />} />
               <Route path="/query" element={<QueryStudioPage />} />
               <Route path="/community" element={<CommunityPage />} />
-              <Route path="/community/:id" element={<ThreadDetailPage />} />
+              <Route path="/community/:thread_id" element={<ThreadDetailPage />} />
               <Route path="/trust" element={<TrustPage />} />
               <Route path="/admin" element={<AdminPage />} />
               <Route path="/settings" element={<SettingsPage />} />

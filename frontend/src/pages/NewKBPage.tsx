@@ -30,6 +30,12 @@ export default function NewKBPage() {
       });
       toast({ title: "Knowledgebase created", description: `"${kb.name}" is ready for documents.` });
       navigate(`/knowledgebases/${kb.kb_id}`);
+    } catch (err) {
+      toast({
+        title: "Create failed",
+        description: err instanceof Error ? err.message : "Failed to create knowledgebase.",
+        variant: "destructive",
+      });
     } finally {
       setCreating(false);
     }
