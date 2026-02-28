@@ -22,7 +22,7 @@ from expertease.core.ingestion import (
 )
 from expertease.core.indices import CategoryIndex, GraphIndex, TemporalIndex, VectorIndex
 from expertease.core.kb import KnowledgeBase
-from expertease.core.memory import MemoryStore
+from expertease.core.memory import MemoryNamespace, MemoryPolicy, MemoryStore
 from expertease.core.models import (
     ActionType,
     Depth,
@@ -134,9 +134,10 @@ class HeuristicDistiller(SemanticDistiller):
             if timestamp:
                 metadata["timestamp"] = timestamp
             embedding = self.embedder.embed(sentence) if self.embedder else None
+            parent_atom_id = f"atom-{self._counter}"
             atoms.append(
                 KnowledgeAtom(
-                    atom_id=f"atom-{self._counter}",
+                    atom_id=parent_atom_id,
                     text=sentence,
                     kind=kind,
                     source=source,
@@ -144,6 +145,24 @@ class HeuristicDistiller(SemanticDistiller):
                     metadata=metadata,
                 )
             )
+            for unit_kind, unit_text in self._extract_semantic_units(sentence):
+                self._counter += 1
+                unit_metadata = {
+                    **metadata,
+                    "derived_from": parent_atom_id,
+                    "semantic_unit": True,
+                }
+                unit_embedding = self.embedder.embed(unit_text) if self.embedder else None
+                atoms.append(
+                    KnowledgeAtom(
+                        atom_id=f"atom-{self._counter}",
+                        text=unit_text,
+                        kind=unit_kind,
+                        source=source,
+                        embedding=unit_embedding,
+                        metadata=unit_metadata,
+                    )
+                )
         return DistilledDocument(source=source, atoms=atoms, metadata={"raw_length": len(document)})
 
     @staticmethod
@@ -167,6 +186,22 @@ class HeuristicDistiller(SemanticDistiller):
         if any(trigger in lowered for trigger in triggers):
             return sentence
         return None
+
+    @staticmethod
+    def _extract_semantic_units(sentence: str) -> List[Tuple[str, str]]:
+        units: List[Tuple[str, str]] = []
+        lowered = sentence.lower()
+        if " because " in lowered or " due to " in lowered:
+            units.append(("evidence", sentence))
+        if any(token in lowered for token in (" must ", " should ", " cannot ", "required")):
+            units.append(("constraint", sentence))
+        if any(token in lowered for token in ("step", "first", "then", "finally", "how to", "procedure")):
+            units.append(("procedure", sentence))
+        if any(token in lowered for token in (" is ", " are ", "means", "defined as")):
+            units.append(("claim", sentence))
+        if not units:
+            units.append(("concept", sentence))
+        return units
 
 
 @dataclass
@@ -629,6 +664,13 @@ class IndexedKnowledgeBase(KnowledgeBase):
     community_store: Optional[InMemoryCommunityStore] = None
     metadata_store: Optional[MetadataStore] = None
     plan_invalidator: Optional[PlanInvalidator] = None
+    kb_memory: Dict[str, Any] = field(
+        default_factory=lambda: {
+            "co_retrieval": {},
+            "derived_concepts": {},
+            "drift_lifecycle": [],
+        }
+    )
 
     def ingest(self, documents: Iterable[str], *, source: Optional[str] = None) -> None:
         distilled = self.ingestion.ingest(documents, source=source)
@@ -697,6 +739,25 @@ class IndexedKnowledgeBase(KnowledgeBase):
         if atom_id and isinstance(delta, (int, float)):
             current = self.trust_scores.get(atom_id, 0.0)
             self.trust_scores[atom_id] = max(-1.0, min(1.0, current + float(delta)))
+        co_retrieval = signals.get("co_retrieval")
+        if isinstance(co_retrieval, list) and len(co_retrieval) >= 2:
+            ids = sorted({str(item) for item in co_retrieval if str(item).strip()})
+            for idx in range(len(ids)):
+                for jdx in range(idx + 1, len(ids)):
+                    pair = f"{ids[idx]}::{ids[jdx]}"
+                    current = int(self.kb_memory["co_retrieval"].get(pair, 0))
+                    self.kb_memory["co_retrieval"][pair] = current + 1
+                    if self.kb_memory["co_retrieval"][pair] >= 3:
+                        self.kb_memory["derived_concepts"][pair] = {
+                            "kind": "composite_concept",
+                            "atoms": [ids[idx], ids[jdx]],
+                            "strength": self.kb_memory["co_retrieval"][pair],
+                        }
+        drift_event = signals.get("drift_event")
+        if isinstance(drift_event, dict):
+            lifecycle = list(self.kb_memory.get("drift_lifecycle", []))
+            lifecycle.append(drift_event)
+            self.kb_memory["drift_lifecycle"] = lifecycle[-200:]
 
 
 @dataclass
@@ -780,6 +841,53 @@ class SimpleMemory(MemoryStore):
     def put(self, key: str, value: Dict, *, namespace: Optional[str] = None) -> None:
         ns = namespace or "default"
         self._store.setdefault(ns, {})[key] = value
+
+
+@dataclass
+class InMemoryLayeredMemoryStore(MemoryStore):
+    _store: Dict[str, Dict[str, Dict[str, Any]]] = field(default_factory=dict)
+    _timestamps: Dict[str, Dict[str, float]] = field(default_factory=dict)
+    policies: Dict[str, MemoryPolicy] = field(
+        default_factory=lambda: {
+            MemoryNamespace.USER.value: MemoryPolicy(namespace=MemoryNamespace.USER, max_entries=2000),
+            MemoryNamespace.SESSION.value: MemoryPolicy(namespace=MemoryNamespace.SESSION, max_entries=5000, ttl_seconds=60 * 60 * 24),
+            MemoryNamespace.KB.value: MemoryPolicy(namespace=MemoryNamespace.KB, max_entries=3000),
+            MemoryNamespace.FEEDBACK.value: MemoryPolicy(namespace=MemoryNamespace.FEEDBACK, max_entries=5000),
+        }
+    )
+
+    def get(self, key: str, *, namespace: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        ns = namespace or MemoryNamespace.SESSION.value
+        policy = self.policies.get(ns)
+        value = self._store.get(ns, {}).get(key)
+        if value is None:
+            return None
+        if policy and policy.ttl_seconds:
+            inserted = self._timestamps.get(ns, {}).get(key, 0.0)
+            if (time.time() - inserted) > float(policy.ttl_seconds):
+                self._store.get(ns, {}).pop(key, None)
+                self._timestamps.get(ns, {}).pop(key, None)
+                return None
+        return value
+
+    def put(self, key: str, value: Dict[str, Any], *, namespace: Optional[str] = None) -> None:
+        ns = namespace or MemoryNamespace.SESSION.value
+        self._store.setdefault(ns, {})[key] = value
+        self._timestamps.setdefault(ns, {})[key] = time.time()
+        self._evict_if_needed(ns)
+
+    def _evict_if_needed(self, namespace: str) -> None:
+        policy = self.policies.get(namespace)
+        if not policy:
+            return
+        bucket = self._store.get(namespace, {})
+        if len(bucket) <= policy.max_entries:
+            return
+        ts_bucket = self._timestamps.get(namespace, {})
+        oldest = sorted(ts_bucket.items(), key=lambda item: item[1])[: max(1, len(bucket) - policy.max_entries)]
+        for key, _ in oldest:
+            bucket.pop(key, None)
+            ts_bucket.pop(key, None)
 
 
 @dataclass
@@ -1119,6 +1227,8 @@ class PlanDrivenRetrieval(RetrievalEngine):
         evidence = self._dedupe_evidence(evidence)
         evidence = self._novelty_filter(evidence)
         evidence_ids = [e.evidence_id for e in evidence]
+        if evidence_ids:
+            self.kb.update_kb_memory({"co_retrieval": evidence_ids})
         contradiction_edges = self.kb.graph_index.edges_for(
             evidence_ids, relation="contradicts"
         )
@@ -1149,6 +1259,17 @@ class PlanDrivenRetrieval(RetrievalEngine):
         contradiction_density = 0.0
         if evidence_ids:
             contradiction_density = len(contradictions) / max(1, len(evidence_ids))
+            if contradiction_density >= 0.4:
+                self.kb.update_kb_memory(
+                    {
+                        "drift_event": {
+                            "type": "contradiction_density",
+                            "value": contradiction_density,
+                            "atoms": evidence_ids[:8],
+                            "timestamp": time.time(),
+                        }
+                    }
+                )
         avg_trust = 0.0
         if evidence_ids:
             total_trust = sum(self.kb.trust_scores.get(atom_id, 0.0) for atom_id in evidence_ids)

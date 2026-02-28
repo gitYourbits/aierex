@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Search, ChevronDown, Sun, Moon, Menu } from "lucide-react";
 import { authService } from "@/services/authService";
+import { apiClient } from "@/services/apiClient";
 import { TrustBadge } from "@/components/shared/TrustBadge";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,10 +24,24 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
   const currentTenant = tenants.find((t) => t.tenant_id === activeTenantId) ?? authService.getCurrentTenant();
   const navigate = useNavigate();
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (searchQuery.trim()) {
-      navigate(`/query?q=${encodeURIComponent(searchQuery)}`);
+    const text = searchQuery.trim();
+    if (!text) {
+      return;
+    }
+    try {
+      const routed = await apiClient.post<{ intent: "search" | "question"; confidence: number; reason: string }>(
+        "/router/intent",
+        { text },
+      );
+      if (routed.intent === "search") {
+        navigate(`/knowledgebases?q=${encodeURIComponent(text)}`);
+      } else {
+        navigate(`/query/studio?q=${encodeURIComponent(text)}`);
+      }
+    } catch {
+      navigate(`/query/studio?q=${encodeURIComponent(text)}`);
     }
   };
 

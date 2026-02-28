@@ -8,6 +8,8 @@ import json
 import os
 import secrets
 import time
+from urllib import error as urllib_error
+from urllib import request as urllib_request
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
@@ -25,6 +27,7 @@ from expertease.api import (
 )
 from expertease.impl import (
     InMemoryCommunityStore,
+    InMemoryLayeredMemoryStore,
     InMemoryMetadataStore,
     InMemoryThreadIndex,
     InMemoryTrustGraph,
@@ -207,6 +210,10 @@ class ChatUpdateBody(BaseModel):
     title: str
 
 
+class IntentRouteBody(BaseModel):
+    text: str
+
+
 @dataclass
 class WebApiState:
     service: ExperteaseService
@@ -229,7 +236,7 @@ class WebApiState:
     trust_store: Optional[SqliteTrustStore] = None
     chat_rooms: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     chat_messages: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
-    state_file: str = ".tmp/expertease_state.json"
+    state_file: str = ""
 
 
 def _build_service() -> WebApiState:
@@ -252,9 +259,10 @@ def _build_service() -> WebApiState:
         analysis_engine=pipeline.analysis_engine,
         brain=pipeline.brain,
         community=pipeline.community,
+        memory_store=InMemoryLayeredMemoryStore(),
     )
     state = WebApiState(service=service)
-    state.state_file = os.getenv("EXPERTEASE_STATE_FILE", ".tmp/expertease_state.json")
+    state.state_file = os.getenv("EXPERTEASE_STATE_FILE", "").strip()
     trust_db_path = os.getenv("EXPERTEASE_TRUST_DB_PATH", ".tmp/expertease_trust.db")
     state.trust_store = SqliteTrustStore(trust_db_path)
     loaded = _load_runtime_state(state)
@@ -603,7 +611,66 @@ def _sanitize_answer_text(text: str) -> str:
     return cleaned.replace("\x00", "").strip()
 
 
+def _classify_intent(text: str) -> Dict[str, Any]:
+    lowered = text.strip().lower()
+    if not lowered:
+        return {"intent": "search", "confidence": 0.5, "reason": "empty_input"}
+    question_tokens = ("what", "why", "how", "when", "where", "which", "explain", "compare")
+    is_question = lowered.endswith("?") or any(lowered.startswith(token + " ") for token in question_tokens)
+    if is_question:
+        return {"intent": "question", "confidence": 0.86, "reason": "question_pattern"}
+    search_tokens = ("find", "search", "show", "list", "kb", "knowledgebase", "document")
+    if any(token in lowered for token in search_tokens):
+        return {"intent": "search", "confidence": 0.78, "reason": "search_keyword"}
+    return {"intent": "question", "confidence": 0.62, "reason": "default_question_bias"}
+
+
+def _synthesize_with_openai(
+    *,
+    query: str,
+    evidence_items: List[Dict[str, Any]],
+    fallback_answer: str,
+) -> Dict[str, Any]:
+    api_key = (os.getenv("OPENAI_API_KEY") or os.getenv("EXPERTEASE_OPENAI_API_KEY") or "").strip()
+    enabled = _env_true("EXPERTEASE_ENABLE_LLM_SYNTHESIS", default=False)
+    if not enabled or not api_key:
+        return {"answer": fallback_answer, "used": False, "model": "expertease-core"}
+    model = os.getenv("EXPERTEASE_OPENAI_MODEL", "gpt-4.1-mini").strip() or "gpt-4.1-mini"
+    evidence_lines = []
+    for item in evidence_items[:8]:
+        evidence_lines.append(f"- {item.get('claim', '')} (source={item.get('source_kb', 'unknown')})")
+    prompt = (
+        "You are a bounded synthesis layer. Answer only using evidence below. "
+        "If evidence is insufficient, explicitly say uncertainty.\n\n"
+        f"User query: {query}\n\nEvidence:\n" + "\n".join(evidence_lines)
+    )
+    payload = {"model": model, "input": prompt}
+    req = urllib_request.Request(
+        "https://api.openai.com/v1/responses",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib_request.urlopen(req, timeout=20) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+        text = ""
+        for item in raw.get("output", []):
+            for content in item.get("content", []):
+                if content.get("type") == "output_text":
+                    text += content.get("text", "")
+        clean = _sanitize_answer_text(text) or fallback_answer
+        return {"answer": clean, "used": True, "model": model}
+    except (urllib_error.URLError, TimeoutError, ValueError, KeyError):
+        return {"answer": fallback_answer, "used": False, "model": "expertease-core"}
+
+
 def _persist_runtime_state(state: WebApiState) -> None:
+    if not state.state_file:
+        return
     store = getattr(state.service.community, "store", None)
     raw_threads = list(getattr(store, "_threads", {}).values()) if store else []
     threads = [
@@ -639,6 +706,8 @@ def _persist_runtime_state(state: WebApiState) -> None:
 
 
 def _load_runtime_state(state: WebApiState) -> bool:
+    if not state.state_file:
+        return False
     if not os.path.exists(state.state_file):
         return False
     try:
@@ -1075,6 +1144,47 @@ def create_app() -> FastAPI:
     @app.get("/api/health")
     def health() -> Dict[str, str]:
         return {"status": "ok"}
+
+    @app.post("/api/router/intent")
+    def route_intent(body: IntentRouteBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        _ = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="query.read")
+        return _classify_intent(body.text)
+
+    @app.get("/api/search/knowledge")
+    def search_knowledge(q: str, request: Request, limit: int = 20) -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
+        query_tokens = set(_tokenize(q))
+        if not query_tokens:
+            return []
+        rows: List[Dict[str, Any]] = []
+        for kb in runtime.kb_records.values():
+            if kb.get("tenant_id") != principal["tenant_id"]:
+                continue
+            text = " ".join([str(kb.get("name", "")), str(kb.get("description", "")), " ".join(kb.get("tags", []))])
+            kb_tokens = set(_tokenize(text))
+            score = len(query_tokens.intersection(kb_tokens))
+            if score > 0:
+                rows.append({"entity_type": "knowledgebase", "id": kb["kb_id"], "title": kb["name"], "score": score})
+            for doc in runtime.documents.get(kb["kb_id"], []):
+                doc_text = " ".join([str(doc.get("title", "")), str(doc.get("file_type", "")), " ".join(doc.get("tags", []))])
+                doc_tokens = set(_tokenize(doc_text))
+                doc_score = len(query_tokens.intersection(doc_tokens))
+                if doc_score > 0:
+                    rows.append(
+                        {
+                            "entity_type": "document",
+                            "id": doc.get("doc_id"),
+                            "title": doc.get("title", "Document"),
+                            "kb_id": kb["kb_id"],
+                            "score": doc_score,
+                        }
+                    )
+        rows.sort(key=lambda item: int(item.get("score", 0)), reverse=True)
+        return rows[: max(1, min(limit, 100))]
 
     @app.get("/api/knowledgebases")
     def list_kbs(request: Request) -> List[Dict[str, Any]]:
@@ -1564,6 +1674,14 @@ def create_app() -> FastAPI:
                 "tokens_used": max(120, len(text.split()) * 4),
             },
         }
+        synthesis = _synthesize_with_openai(
+            query=body.query,
+            evidence_items=evidence_items,
+            fallback_answer=response_payload["answer"],
+        )
+        response_payload["answer"] = synthesis["answer"]
+        response_payload["metadata"]["model"] = synthesis["model"]
+        response_payload["metadata"]["llm_synthesis_used"] = bool(synthesis["used"])
         if chat:
             messages = runtime.chat_messages.setdefault(chat["chat_id"], [])
             messages.append(

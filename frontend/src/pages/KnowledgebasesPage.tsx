@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import type { Knowledgebase } from "@/types";
 import { TrustBadge } from "@/components/shared/TrustBadge";
@@ -75,6 +75,14 @@ export default function KnowledgebasesPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  useEffect(() => {
+    const q = searchParams.get("q");
+    if (q) {
+      setSearch(q);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     knowledgebaseService

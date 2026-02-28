@@ -10,6 +10,7 @@ from expertease.core.community_models import Thread, ThreadStatus, ValidationRec
 from expertease.core.query import QueryUnderstandingEngine
 from expertease.core.retrieval import RetrievalEngine
 from expertease.core.kb import KnowledgeBase
+from expertease.core.memory import MemoryNamespace, MemoryStore
 from expertease.core.analysis import AnalysisOrchestrator
 from expertease.core.brain import BrainPolicy
 from expertease.core.community import CommunityRouter
@@ -97,6 +98,7 @@ class ExperteaseService:
     brain: BrainPolicy
     community: CommunityRouter
     allowed_tenants: Optional[List[str]] = None
+    memory_store: Optional[MemoryStore] = None
 
     def ingest(self, request: IngestRequest) -> None:
         self._guard_tenant(request.tenant_id)
@@ -107,7 +109,12 @@ class ExperteaseService:
 
     def plan(self, request: QueryRequest) -> PlanResponse:
         self._guard_tenant(request.tenant_id)
-        query = Query(text=request.text, user_id=request.user_id, session_id=request.session_id)
+        query = Query(
+            text=request.text,
+            user_id=request.user_id,
+            session_id=request.session_id,
+            metadata={"memory_context": self._memory_context(request)},
+        )
         plan = self.query_engine.plan(query)
         if request.tenant_id:
             plan.scope.setdefault("tenant", request.tenant_id)
@@ -115,7 +122,12 @@ class ExperteaseService:
 
     def retrieve(self, request: QueryRequest) -> RetrievalResponse:
         self._guard_tenant(request.tenant_id)
-        query = Query(text=request.text, user_id=request.user_id, session_id=request.session_id)
+        query = Query(
+            text=request.text,
+            user_id=request.user_id,
+            session_id=request.session_id,
+            metadata={"memory_context": self._memory_context(request)},
+        )
         plan = self.query_engine.plan(query)
         if request.tenant_id:
             plan.scope.setdefault("tenant", request.tenant_id)
@@ -124,7 +136,12 @@ class ExperteaseService:
 
     def answer(self, request: QueryRequest) -> AnswerResponse:
         self._guard_tenant(request.tenant_id)
-        query = Query(text=request.text, user_id=request.user_id, session_id=request.session_id)
+        query = Query(
+            text=request.text,
+            user_id=request.user_id,
+            session_id=request.session_id,
+            metadata={"memory_context": self._memory_context(request)},
+        )
         plan = self.query_engine.plan(query)
         if request.tenant_id:
             plan.scope.setdefault("tenant", request.tenant_id)
@@ -132,6 +149,7 @@ class ExperteaseService:
         response = self.analysis_engine.evaluate(plan, result)
         response = self.brain.adapt(query, response)
         response = self.community.route(response)
+        self._store_interaction(request, plan, response)
         return AnswerResponse(response=serialize_response(response))
 
     def plan_serialized(self, request: QueryRequest) -> dict:
@@ -143,6 +161,17 @@ class ExperteaseService:
         return serialize_plan(plan)
 
     def feedback(self, feedback: PlanFeedback) -> None:
+        if self.memory_store:
+            self.memory_store.put(
+                feedback.cache_key,
+                {
+                    "satisfaction": feedback.satisfaction,
+                    "corrections": list(feedback.corrections),
+                    "follow_up": feedback.follow_up,
+                    "metadata": dict(feedback.metadata),
+                },
+                namespace=MemoryNamespace.FEEDBACK.value,
+            )
         if hasattr(self.query_engine, "refiner") and self.query_engine.refiner:
             plan = self.query_engine.cache.get(feedback.cache_key) if self.query_engine.cache else None
             if plan:
@@ -227,3 +256,39 @@ class ExperteaseService:
             return
         if tenant_id is None or tenant_id not in self.allowed_tenants:
             raise PermissionError("Tenant access denied")
+
+    def _memory_context(self, request: QueryRequest) -> dict:
+        if not self.memory_store:
+            return {}
+        user_key = request.user_id or "anonymous"
+        session_key = request.session_id or "default-session"
+        tenant_key = request.tenant_id or "default-tenant"
+        return {
+            "user": self.memory_store.get(user_key, namespace=MemoryNamespace.USER.value) or {},
+            "session": self.memory_store.get(session_key, namespace=MemoryNamespace.SESSION.value) or {},
+            "kb": self.memory_store.get(tenant_key, namespace=MemoryNamespace.KB.value) or {},
+        }
+
+    def _store_interaction(self, request: QueryRequest, plan: StructuredQueryPlan, response: Response) -> None:
+        if not self.memory_store:
+            return
+        now_payload = {
+            "last_query": request.text,
+            "last_intent": plan.intent.value,
+            "last_action": response.action.value,
+            "confidence": response.confidence,
+            "timestamp_hint": "latest",
+        }
+        if request.user_id:
+            self.memory_store.put(request.user_id, now_payload, namespace=MemoryNamespace.USER.value)
+        if request.session_id:
+            self.memory_store.put(request.session_id, now_payload, namespace=MemoryNamespace.SESSION.value)
+        if request.tenant_id:
+            tenant_memory = self.memory_store.get(request.tenant_id, namespace=MemoryNamespace.KB.value) or {}
+            recent = list(tenant_memory.get("recent_queries", []))
+            recent.append(request.text)
+            self.memory_store.put(
+                request.tenant_id,
+                {**tenant_memory, "recent_queries": recent[-50:]},
+                namespace=MemoryNamespace.KB.value,
+            )

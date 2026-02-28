@@ -33,16 +33,20 @@ production reliability. Every major component is designed to protect this:
    - User memory (preferences, expertise, trust).
    - Session memory (active reasoning state).
    - Feedback memory (explicit/implicit signals).
+   - Explicit layered memory namespaces with independent retention policy:
+     `user`, `session`, `kb`, `feedback`.
 
 3. **Query Understanding Engine**
    - Deterministic-first parsing into a Structured Query Plan (SQP).
    - Intent classification, decomposition, scope resolution.
    - Cached plans with feedback-aware refinement.
+   - Productized intent router API for top-bar dual mode (`search` vs `question`).
 
 4. **Retrieval Engine**
    - Plan-driven retrieval (graph -> vector -> memory).
    - Evidence bundles and confidence signals.
    - Contradiction and novelty checks.
+   - Co-retrieval tracking for composite concept formation in KB memory evolution.
 
 ## Modules (initial)
 
@@ -79,6 +83,7 @@ production reliability. Every major component is designed to protect this:
    - Adapt tone, depth, and assertiveness.
    - Detect subconscious intent.
    - Human-in-the-loop routing and attribution.
+   - Bounded LLM synthesis (optional) runs only after deterministic retrieval and never bypasses policy gates.
 
 7. **Community & Validation**
    - Threads tied to KB concepts.
@@ -92,6 +97,14 @@ User Query -> Query Understanding -> SQP
 -> Plan-Driven Retrieval -> Analysis Orchestrator
 -> Brain/Policy -> Response + Feedback
 -> Memory + KB refinement
+
+## Production Alignment Update
+
+- Semantic distillation now emits richer semantic units (`claim`, `constraint`, `procedure`, `evidence`) in addition to base atoms.
+- Memory separation is formalized with independent namespaces and retention behavior for user/session/KB/feedback.
+- Top-bar intent router is productized via backend API and frontend routing behavior.
+- KB memory evolution tracks co-retrieval pairs, derives composite concepts, and records drift lifecycle events.
+- OpenAI integration is implemented as a bounded synthesis layer for final answer wording only; deterministic retrieval remains the source of truth.
 
 ## Trust And Reputation Mechanics (Plain Language)
 

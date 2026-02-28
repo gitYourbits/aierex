@@ -23,6 +23,8 @@ Required strict settings:
 - `EXPERTEASE_REQUIRE_AUTH=true`
 - `EXPERTEASE_TRUST_DB_PATH=.tmp/expertease_trust.db`
 - `EXPERTEASE_STATE_FILE=.tmp/expertease_state.json` (persists local users/KB/chat/thread state across backend restarts)
+- `EXPERTEASE_ENABLE_LLM_SYNTHESIS=true` (optional, uses OpenAI for bounded final synthesis over retrieved evidence)
+- `EXPERTEASE_OPENAI_MODEL=gpt-4.1-mini` (or your approved production model)
 
 Note: this setup maps Docker Postgres to host port `5433` to avoid conflict with any local Postgres already running on `5432`.
 
