@@ -4,6 +4,22 @@ This document captures the initial modular architecture for Expertease. The
 system is designed as a **knowledge-executing platform** with a bounded,
 deterministic core and optional LLM synthesis.
 
+## Reliability-first principle
+
+Response accuracy and reasoning quality are the most critical system goals for
+production reliability. Every major component is designed to protect this:
+
+- Query handling is deterministic-first and plan-driven, so retrieval is scoped
+  before synthesis.
+- Retrieval returns evidence bundles with explicit provenance and contradiction
+  signals, not opaque chunk dumps.
+- Policy/analysis layers gate outcomes by confidence and risk, choosing
+  `answer`, `clarify`, `defer`, or `escalate` when evidence is weak/conflicted.
+- Community trust/validation feedback is used to improve confidence calibration
+  and reduce repeated failure modes.
+- Evaluation gates (accuracy benchmarks, regression packs, and safety tests)
+  are release blockers, not optional checks.
+
 ## Core components
 
 1. **Smart Knowledge Base (KB)**
