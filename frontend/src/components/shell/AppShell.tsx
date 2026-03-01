@@ -24,12 +24,20 @@ export function AppShell() {
   };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <div className="relative flex h-screen overflow-hidden bg-background">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-80"
+        style={{
+          background:
+            "radial-gradient(circle at 15% -10%, hsl(var(--primary) / 0.08), transparent 32%), radial-gradient(circle at 85% -15%, hsl(271 75% 60% / 0.08), transparent 28%)",
+        }}
+      />
       {/* Sidebar */}
       <Sidebar collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed((v) => !v)} />
 
       {/* Main content */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="relative z-10 flex-1 flex flex-col min-w-0 overflow-hidden">
         <TopBar darkMode={darkMode} onToggleDark={toggleDark} />
         <main
           className="flex-1 overflow-y-auto"

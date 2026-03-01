@@ -30,13 +30,13 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   return (
     <aside
       className={cn(
-        "h-screen flex flex-col bg-sidebar border-r border-sidebar-border transition-all duration-300 ease-in-out sticky top-0",
+        "h-screen flex flex-col bg-sidebar/85 backdrop-blur-md border-r border-sidebar-border transition-all duration-300 ease-in-out sticky top-0 shadow-sm",
         collapsed ? "w-[64px]" : "w-[240px]"
       )}
     >
       {/* Logo */}
       <div className={cn("flex items-center border-b border-sidebar-border", collapsed ? "px-3 py-4 justify-center" : "px-5 py-4")}>
-        <div className="w-8 h-8 rounded-lg bg-gradient-primary flex items-center justify-center shrink-0">
+        <div className="w-8 h-8 rounded-xl bg-gradient-primary flex items-center justify-center shrink-0 shadow-primary">
           <Zap className="h-4 w-4 text-white" />
         </div>
         {!collapsed && (
@@ -61,11 +61,11 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
               to={item.to}
               end={item.end}
               className={cn(
-                "flex items-center rounded-lg transition-all duration-150 group",
+                "flex items-center rounded-xl transition-all duration-150 group border border-transparent",
                 collapsed ? "px-2 py-2.5 justify-center" : "px-3 py-2.5 gap-3",
                 isActive
-                  ? "bg-sidebar-accent text-sidebar-primary font-medium"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
+                  ? "bg-sidebar-accent text-sidebar-primary font-medium border-sidebar-border/70 shadow-sm"
+                  : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-foreground hover:border-sidebar-border/40"
               )}
               title={collapsed ? item.label : undefined}
             >
@@ -87,12 +87,12 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       {/* User */}
       <div className={cn("border-t border-sidebar-border p-3", collapsed ? "flex justify-center" : "")}>
         {collapsed ? (
-          <div className="w-8 h-8 rounded-full bg-gradient-primary flex items-center justify-center">
+          <div className="w-8 h-8 rounded-full bg-gradient-primary flex items-center justify-center shadow-primary">
             <span className="text-xs font-bold text-white">{user.name[0]}</span>
           </div>
         ) : (
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-gradient-primary flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-full bg-gradient-primary flex items-center justify-center shrink-0 shadow-primary">
               <span className="text-xs font-bold text-white">{user.name[0]}</span>
             </div>
             <div className="flex-1 min-w-0">
@@ -106,7 +106,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       {/* Collapse toggle */}
       <button
         onClick={onToggle}
-        className="absolute -right-3 top-20 w-6 h-6 rounded-full border border-sidebar-border bg-sidebar flex items-center justify-center hover:bg-sidebar-accent transition-colors shadow-sm"
+        className="absolute -right-3 top-20 w-6 h-6 rounded-full border border-sidebar-border bg-sidebar flex items-center justify-center hover:bg-sidebar-accent transition-colors shadow-md"
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
       >
         {collapsed ? <ChevronRight className="h-3 w-3 text-muted-foreground" /> : <ChevronLeft className="h-3 w-3 text-muted-foreground" />}

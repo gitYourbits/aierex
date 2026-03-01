@@ -189,6 +189,16 @@
     font-feature-settings: 'cv11', 'ss01';
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    background-image:
+      radial-gradient(circle at 10% -10%, hsl(var(--primary) / 0.08), transparent 34%),
+      radial-gradient(circle at 90% -15%, hsl(271 75% 55% / 0.08), transparent 32%);
+    background-attachment: fixed;
+  }
+
+  .dark body {
+    background-image:
+      radial-gradient(circle at 12% -10%, hsl(var(--primary) / 0.14), transparent 32%),
+      radial-gradient(circle at 88% -12%, hsl(271 75% 60% / 0.12), transparent 30%);
   }
 
   /* Knowledge reading typography */
@@ -233,11 +243,12 @@
 
   /* Card hover lift */
   .card-hover {
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
   }
   .card-hover:hover {
-    transform: translateY(-1px);
-    box-shadow: var(--shadow-md);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lg);
+    border-color: hsl(var(--primary) / 0.24);
   }
 
   /* Confidence colors */
@@ -256,4 +267,20 @@
 
   .bg-trust-contested { background-color: hsl(var(--trust-contested-bg)); }
   .bg-drift-warning   { background-color: hsl(var(--drift-warning-bg)); }
+
+  .surface-panel {
+    background: linear-gradient(
+      180deg,
+      hsl(var(--card) / 0.92),
+      hsl(var(--card) / 0.84)
+    );
+    border: 1px solid hsl(var(--border) / 0.7);
+    box-shadow: var(--shadow-sm);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  .subtle-divider {
+    border-color: hsl(var(--border) / 0.6);
+  }
 }

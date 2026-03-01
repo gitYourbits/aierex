@@ -51,14 +51,14 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
   };
 
   return (
-    <header className="h-14 border-b border-border bg-background/95 backdrop-blur-sm sticky top-0 z-30 flex items-center px-4 gap-4">
+    <header className="h-16 border-b subtle-divider surface-panel sticky top-0 z-30 flex items-center px-4 md:px-5 gap-4">
       {/* Mobile menu */}
       <Button variant="ghost" size="icon" className="md:hidden" onClick={onMobileMenuToggle}>
         <Menu className="h-4 w-4" />
       </Button>
 
       {/* Search */}
-      <form onSubmit={handleSearch} className="flex-1 max-w-xl">
+      <form onSubmit={handleSearch} className="flex-1 max-w-2xl">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <input
@@ -66,7 +66,7 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
             placeholder="Search knowledge, ask a question..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-4 h-9 rounded-lg bg-muted border-0 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring transition-shadow"
+            className="w-full pl-9 pr-4 h-10 rounded-xl bg-background/70 border border-border/70 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/70 focus:border-primary/30 transition-all"
             aria-label="Global search"
           />
           <kbd className="absolute right-3 top-1/2 -translate-y-1/2 hidden sm:inline-flex h-5 items-center rounded border border-border px-1.5 font-mono text-[10px] text-muted-foreground">
@@ -79,7 +79,7 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
         {/* Tenant switcher */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="h-8 gap-1.5 hidden sm:flex text-xs">
+            <Button variant="outline" size="sm" className="h-9 gap-1.5 hidden sm:flex text-xs rounded-xl border-border/70 bg-background/70">
               <span className="max-w-[100px] truncate">{currentTenant.name}</span>
               <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
             </Button>
@@ -104,15 +104,15 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
         </DropdownMenu>
 
         {/* Dark mode toggle */}
-        <Button variant="ghost" size="icon" onClick={onToggleDark} className="h-8 w-8">
+        <Button variant="ghost" size="icon" onClick={onToggleDark} className="h-9 w-9 rounded-xl border border-transparent hover:border-border/70">
           {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </Button>
 
         {/* User menu */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="flex items-center gap-2 rounded-lg p-1.5 hover:bg-muted transition-colors">
-              <div className="w-7 h-7 rounded-full bg-gradient-primary flex items-center justify-center">
+            <button className="flex items-center gap-2 rounded-xl p-1.5 hover:bg-muted/70 transition-colors border border-transparent hover:border-border/70">
+              <div className="w-8 h-8 rounded-full bg-gradient-primary flex items-center justify-center ring-2 ring-primary/15">
                 <span className="text-xs font-bold text-white">{user.name[0]}</span>
               </div>
               <div className="hidden sm:block text-left">

@@ -15,4 +15,8 @@ $env:EXPERTEASE_NEO4J_USER = "neo4j"
 $env:EXPERTEASE_NEO4J_PASSWORD = "expertease123"
 $env:EXPERTEASE_LOCAL_EMBED_MODEL = "all-MiniLM-L6-v2"
 
+$env:EXPERTEASE_ENABLE_LLM_SYNTHESIS = "true"
+$env:EXPERTEASE_OPENAI_MODEL = "gpt-4.1-mini"
+$env:OPENAI_API_KEY = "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"
+
 python -m uvicorn expertease.web_api:app --host 127.0.0.1 --port 8000
