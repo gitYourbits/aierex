@@ -611,6 +611,175 @@ def _sanitize_answer_text(text: str) -> str:
     return cleaned.replace("\x00", "").strip()
 
 
+def _truncate_text(text: str, *, max_chars: int) -> str:
+    cleaned = _sanitize_answer_text(text)
+    if len(cleaned) <= max_chars:
+        return cleaned
+    return cleaned[: max(0, max_chars - 3)].rstrip() + "..."
+
+
+def _approx_tokens(text: str) -> int:
+    return max(1, int(len(text.split()) * 1.35))
+
+
+def _slice_recent_chat_messages(state: "WebApiState", chat_id: str, *, max_turns: int = 8) -> List[Dict[str, Any]]:
+    messages = list(state.chat_messages.get(chat_id, []))
+    if not messages:
+        return []
+    return messages[-max_turns:]
+
+
+def _cross_chat_snapshots(
+    state: "WebApiState",
+    *,
+    principal: Dict[str, str],
+    active_chat_id: Optional[str],
+    max_chats: int = 3,
+) -> List[str]:
+    rows: List[Dict[str, Any]] = []
+    for chat in state.chat_rooms.values():
+        if chat.get("tenant_id") != principal.get("tenant_id"):
+            continue
+        if chat.get("user_id") != principal.get("user_id"):
+            continue
+        if active_chat_id and chat.get("chat_id") == active_chat_id:
+            continue
+        rows.append(chat)
+    rows.sort(key=lambda item: str(item.get("updated_at", "")), reverse=True)
+    snapshots: List[str] = []
+    for chat in rows[:max_chats]:
+        chat_id = str(chat.get("chat_id", ""))
+        turns = state.chat_messages.get(chat_id, [])
+        tail = turns[-1]["content"] if turns else ""
+        snapshots.append(
+            f"{chat.get('title', 'Chat')} | kb={chat.get('kb_id', 'none')} | last={_truncate_text(str(tail), max_chars=140)}"
+        )
+    return snapshots
+
+
+def _memory_snapshot(
+    state: "WebApiState",
+    *,
+    user_id: str,
+    session_id: Optional[str],
+    tenant_id: str,
+) -> Dict[str, Dict[str, Any]]:
+    store = getattr(state.service, "memory_store", None)
+    if not store:
+        return {"user": {}, "session": {}, "kb": {}}
+    session_key = session_id or "default-session"
+    return {
+        "user": store.get(user_id, namespace="user") or {},
+        "session": store.get(session_key, namespace="session") or {},
+        "kb": store.get(tenant_id, namespace="kb") or {},
+    }
+
+
+def _build_chat_context_block(
+    state: "WebApiState",
+    *,
+    principal: Dict[str, str],
+    query: str,
+    session_id: Optional[str],
+    chat: Optional[Dict[str, Any]],
+    policy_hints: Dict[str, Any],
+) -> Dict[str, Any]:
+    budget_tokens = int(os.getenv("EXPERTEASE_LLM_CONTEXT_TOKEN_BUDGET", "1100") or "1100")
+    budget_tokens = max(400, min(budget_tokens, 2400))
+    budget_chars = budget_tokens * 4
+
+    chat_lines: List[str] = []
+    if chat:
+        for msg in _slice_recent_chat_messages(state, str(chat.get("chat_id", "")), max_turns=8):
+            role = str(msg.get("role", "unknown"))
+            content = _truncate_text(str(msg.get("content", "")), max_chars=220)
+            chat_lines.append(f"{role}: {content}")
+
+    cross_lines = _cross_chat_snapshots(
+        state,
+        principal=principal,
+        active_chat_id=str(chat.get("chat_id")) if chat else None,
+        max_chats=3,
+    )
+    memory = _memory_snapshot(
+        state,
+        user_id=str(principal.get("user_id", "api-user")),
+        session_id=session_id,
+        tenant_id=str(principal.get("tenant_id", "t-001")),
+    )
+    memory_lines = [
+        f"user.last_query={_truncate_text(str(memory['user'].get('last_query', '')), max_chars=120)}",
+        f"session.last_query={_truncate_text(str(memory['session'].get('last_query', '')), max_chars=120)}",
+        f"kb.recent_queries={len(memory['kb'].get('recent_queries', []))}",
+    ]
+    policy_lines = [
+        f"tone={policy_hints.get('tone', 'default')}",
+        f"step_by_step={bool(policy_hints.get('step_by_step', False))}",
+        f"opposing_views={bool(policy_hints.get('opposing_views', False))}",
+    ]
+    assembled = (
+        "Query context for continuity.\n"
+        f"Current query: {_truncate_text(query, max_chars=260)}\n"
+        "Policy hints:\n"
+        + "\n".join(f"- {item}" for item in policy_lines)
+        + "\nRecent chat turns:\n"
+        + ("\n".join(f"- {item}" for item in chat_lines) if chat_lines else "- none")
+        + "\nCross-chat snapshots:\n"
+        + ("\n".join(f"- {item}" for item in cross_lines) if cross_lines else "- none")
+        + "\nMemory snapshot:\n"
+        + "\n".join(f"- {item}" for item in memory_lines)
+    )
+    context_text = _truncate_text(assembled, max_chars=budget_chars)
+    return {
+        "context_text": context_text,
+        "context_budget_tokens": budget_tokens,
+        "context_tokens_used": _approx_tokens(context_text),
+        "recent_turns_included": len(chat_lines),
+        "cross_chat_items": len(cross_lines),
+    }
+
+
+def _update_chat_memory_summary(
+    state: "WebApiState",
+    *,
+    principal: Dict[str, str],
+    session_id: Optional[str],
+    query: str,
+    answer: str,
+) -> None:
+    store = getattr(state.service, "memory_store", None)
+    if not store:
+        return
+    user_id = str(principal.get("user_id", "api-user"))
+    session_key = session_id or "default-session"
+    existing = store.get(session_key, namespace="session") or {}
+    turns = list(existing.get("recent_turn_summaries", []))
+    turns.append(
+        {
+            "q": _truncate_text(query, max_chars=120),
+            "a": _truncate_text(answer, max_chars=180),
+            "at": _now_iso(),
+        }
+    )
+    store.put(
+        session_key,
+        {**existing, "recent_turn_summaries": turns[-8:]},
+        namespace="session",
+    )
+    user_mem = store.get(user_id, namespace="user") or {}
+    topics = list(user_mem.get("active_topics", []))
+    topics.extend(_tokenize(query)[:6])
+    store.put(
+        user_id,
+        {
+            **user_mem,
+            "active_topics": list(dict.fromkeys(topics))[-25:],
+            "last_seen_at": _now_iso(),
+        },
+        namespace="user",
+    )
+
+
 def _classify_intent(text: str) -> Dict[str, Any]:
     lowered = text.strip().lower()
     if not lowered:
@@ -630,6 +799,7 @@ def _synthesize_with_openai(
     query: str,
     evidence_items: List[Dict[str, Any]],
     fallback_answer: str,
+    context_block: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     api_key = (os.getenv("OPENAI_API_KEY") or os.getenv("EXPERTEASE_OPENAI_API_KEY") or "").strip()
     enabled = _env_true("EXPERTEASE_ENABLE_LLM_SYNTHESIS", default=False)
@@ -639,10 +809,19 @@ def _synthesize_with_openai(
     evidence_lines = []
     for item in evidence_items[:8]:
         evidence_lines.append(f"- {item.get('claim', '')} (source={item.get('source_kb', 'unknown')})")
+    continuity_context = ""
+    if context_block and isinstance(context_block.get("context_text"), str):
+        continuity_context = context_block["context_text"]
     prompt = (
-        "You are a bounded synthesis layer. Answer only using evidence below. "
-        "If evidence is insufficient, explicitly say uncertainty.\n\n"
-        f"User query: {query}\n\nEvidence:\n" + "\n".join(evidence_lines)
+        "You are a bounded synthesis layer for an AI knowledge platform.\n"
+        "Rules:\n"
+        "1) Ground the answer in evidence first.\n"
+        "2) Use continuity context only for conversational coherence, never as factual override.\n"
+        "3) If evidence is insufficient or conflicting, state uncertainty clearly.\n\n"
+        f"User query: {query}\n\n"
+        f"Continuity context:\n{continuity_context or 'none'}\n\n"
+        "Evidence:\n"
+        + "\n".join(evidence_lines)
     )
     payload = {"model": model, "input": prompt}
     req = urllib_request.Request(
@@ -1527,10 +1706,11 @@ def create_app() -> FastAPI:
             if f"[doc: {doc_id}]" not in text:
                 text += f" [doc: {doc_id}]"
 
+        resolved_session_id = body.session_id or (str(chat.get("chat_id")) if chat else None)
         query_request = QueryRequest(
             text=text,
             user_id=body.user_id or principal.get("user_id") or "u-001",
-            session_id=body.session_id,
+            session_id=resolved_session_id,
             tenant_id=principal["tenant_id"],
         )
         query_id = f"q-{uuid4().hex[:10]}"
@@ -1674,14 +1854,31 @@ def create_app() -> FastAPI:
                 "tokens_used": max(120, len(text.split()) * 4),
             },
         }
+        context_block = _build_chat_context_block(
+            runtime,
+            principal=principal,
+            query=body.query,
+            session_id=resolved_session_id,
+            chat=chat,
+            policy_hints={
+                "tone": tone or "default",
+                "step_by_step": bool(options.get("step_by_step")),
+                "opposing_views": bool(options.get("opposing_views")),
+            },
+        )
         synthesis = _synthesize_with_openai(
             query=body.query,
             evidence_items=evidence_items,
             fallback_answer=response_payload["answer"],
+            context_block=context_block,
         )
         response_payload["answer"] = synthesis["answer"]
         response_payload["metadata"]["model"] = synthesis["model"]
         response_payload["metadata"]["llm_synthesis_used"] = bool(synthesis["used"])
+        response_payload["metadata"]["llm_context_tokens_used"] = int(context_block.get("context_tokens_used", 0))
+        response_payload["metadata"]["llm_context_budget_tokens"] = int(context_block.get("context_budget_tokens", 0))
+        response_payload["metadata"]["llm_context_recent_turns"] = int(context_block.get("recent_turns_included", 0))
+        response_payload["metadata"]["llm_context_cross_chat_items"] = int(context_block.get("cross_chat_items", 0))
         if chat:
             messages = runtime.chat_messages.setdefault(chat["chat_id"], [])
             messages.append(
@@ -1707,6 +1904,13 @@ def create_app() -> FastAPI:
             if chat.get("title", "New chat") == "New chat":
                 chat["title"] = body.query[:60]
             chat["updated_at"] = _now_iso()
+            _update_chat_memory_summary(
+                runtime,
+                principal=principal,
+                session_id=resolved_session_id,
+                query=body.query,
+                answer=response_payload["answer"],
+            )
             _persist_runtime_state(runtime)
         return response_payload
 

@@ -84,6 +84,7 @@ production reliability. Every major component is designed to protect this:
    - Detect subconscious intent.
    - Human-in-the-loop routing and attribution.
    - Bounded LLM synthesis (optional) runs only after deterministic retrieval and never bypasses policy gates.
+   - Chat-context assembler feeds bounded continuity context (recent turns + inter-chat snapshots + layered memory summary) under strict token budget.
 
 7. **Community & Validation**
    - Threads tied to KB concepts.
