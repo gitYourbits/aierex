@@ -20,6 +20,8 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTenantId, setActiveTenantId] = useState(authService.getCurrentTenant().tenant_id);
   const user = authService.getCurrentUser();
+  const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
+  const prefix = normalizedRole === "author" ? "/author" : "/reader";
   const tenants = authService.getTenants();
   const currentTenant = tenants.find((t) => t.tenant_id === activeTenantId) ?? authService.getCurrentTenant();
   const navigate = useNavigate();
@@ -36,12 +38,12 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
         { text },
       );
       if (routed.intent === "search") {
-        navigate(`/knowledgebases?q=${encodeURIComponent(text)}`);
+        navigate(`${prefix}/knowledgebases?q=${encodeURIComponent(text)}`);
       } else {
-        navigate(`/query/studio?q=${encodeURIComponent(text)}`);
+        navigate(`${prefix}/query/studio?q=${encodeURIComponent(text)}`);
       }
     } catch {
-      navigate(`/query/studio?q=${encodeURIComponent(text)}`);
+      navigate(`${prefix}/query/studio?q=${encodeURIComponent(text)}`);
     }
   };
 
@@ -131,7 +133,7 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => navigate("/settings")} className="text-sm">Settings</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => navigate(`${prefix}/settings`)} className="text-sm">Settings</DropdownMenuItem>
             <DropdownMenuItem onClick={handleLogout} className="text-sm text-red-500">Logout</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

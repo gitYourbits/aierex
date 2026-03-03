@@ -2,6 +2,15 @@ import type { QueryResponse, QueryOptions } from "@/types";
 import { apiClient } from "./apiClient";
 
 export const queryService = {
+  askPublicGuide: async (query: string): Promise<{ answer: string; confidence: number; assistant_mode: string }> => {
+    if (!apiClient.useBackend) {
+      throw new Error("Backend mode is required for querying.");
+    }
+    return apiClient.post<{ answer: string; confidence: number; assistant_mode: string }>("/public/assistant/ask", {
+      query,
+      options: { assistant_mode: "public-guide" },
+    });
+  },
   ask: async (query: string, options?: QueryOptions): Promise<QueryResponse> => {
     if (!apiClient.useBackend) {
       throw new Error("Backend mode is required for querying.");

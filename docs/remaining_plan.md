@@ -100,6 +100,7 @@ Deliverables
 - Usage metering and billing hooks.
 - Webhooks for validation + drift events.
 - SDKs (Python/TS).
+- Companies/startups API-as-a-service docs hub (Phase 2 contracts + quickstarts). (in progress)
 
 Acceptance criteria
 - Multi‑tenant API passes security review.

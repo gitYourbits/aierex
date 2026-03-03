@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
+import { authService } from "@/services/authService";
 import type { Knowledgebase } from "@/types";
 import { TrustBadge } from "@/components/shared/TrustBadge";
 import { ConfidenceMeter } from "@/components/shared/ConfidenceMeter";
@@ -75,7 +76,12 @@ export default function KnowledgebasesPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const navigate = useNavigate();
+  const location = useLocation();
+  const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
   const [searchParams] = useSearchParams();
+  const queryParam = searchParams.get("q") ?? "";
+  const user = authService.getCurrentUser();
+  const canCreate = user.role === "author" || user.role === "expert" || user.role === "admin";
 
   useEffect(() => {
     const q = searchParams.get("q");
@@ -85,12 +91,42 @@ export default function KnowledgebasesPage() {
   }, [searchParams]);
 
   useEffect(() => {
-    knowledgebaseService
-      .list()
-      .then((data) => setKbs(data))
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load knowledgebases."))
-      .finally(() => setLoading(false));
-  }, []);
+    let cancelled = false;
+    const load = async () => {
+      setLoading(true);
+      try {
+        const data = await knowledgebaseService.list();
+        if (!cancelled) {
+          setKbs(data);
+          setError(null);
+        }
+      } catch (err) {
+        if (prefix === "/reader") {
+          try {
+            const data = await knowledgebaseService.getPublicKnowledgebases(queryParam);
+            if (!cancelled) {
+              setKbs(data);
+              setError(null);
+            }
+            return;
+          } catch {
+            // Fall through to surface the original authenticated call error.
+          }
+        }
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to load knowledgebases.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [prefix, queryParam]);
 
   const filtered = kbs.filter((kb) => {
     const matchesSearch = kb.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -108,10 +144,12 @@ export default function KnowledgebasesPage() {
           <h1 className="text-2xl font-bold text-foreground">Knowledgebases</h1>
           <p className="text-sm text-muted-foreground mt-1">Manage your knowledge repositories and document collections.</p>
         </div>
-        <Button onClick={() => navigate("/knowledgebases/new")} className="gap-2">
-          <Plus className="h-4 w-4" />
-          New Knowledgebase
-        </Button>
+        {canCreate && (
+          <Button onClick={() => navigate(`${prefix}/knowledgebases/new`)} className="gap-2">
+            <Plus className="h-4 w-4" />
+            New Knowledgebase
+          </Button>
+        )}
       </div>
       {error && <p className="text-sm text-confidence-low">{error}</p>}
 
@@ -152,12 +190,12 @@ export default function KnowledgebasesPage() {
           icon={Database}
           title="No knowledgebases found"
           description="Try adjusting your search or filters, or create a new knowledgebase."
-          action={{ label: "Create Knowledgebase", onClick: () => navigate("/knowledgebases/new") }}
+          action={canCreate ? { label: "Create Knowledgebase", onClick: () => navigate(`${prefix}/knowledgebases/new`) } : undefined}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filtered.map((kb) => (
-            <KBCard key={kb.kb_id} kb={kb} onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)} />
+            <KBCard key={kb.kb_id} kb={kb} onClick={() => navigate(`${prefix}/knowledgebases/${kb.kb_id}`)} />
           ))}
         </div>
       )}

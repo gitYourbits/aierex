@@ -44,3 +44,9 @@ phase produces a runnable system with measurable behavior.
 
 - Public APIs for ingestion, planning, retrieval, and response.
 - Usage metering and enterprise access controls.
+
+## Phase 7: Companies/Startups AaaS Documentation
+
+- Endpoint catalog and tenant/company contracts.
+- SDK parity matrix and quickstarts.
+- Dashboard and webhook contract hardening docs.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { chatService } from "@/services/chatService";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import type { ChatRoom, Knowledgebase, KBDocument } from "@/types";
@@ -9,6 +9,8 @@ import { MessageSquare, Plus, Trash2 } from "lucide-react";
 
 export default function ChatListPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
   const [searchParams] = useSearchParams();
   const [kbs, setKbs] = useState<Knowledgebase[]>([]);
   const [chats, setChats] = useState<ChatRoom[]>([]);
@@ -74,7 +76,7 @@ export default function ChatListPage() {
         doc_scope: docScope,
         doc_ids: docScope === "specific" && selectedDocId ? [selectedDocId] : [],
       });
-      navigate(`/query/chats/${chat.chat_id}`);
+      navigate(`${prefix}/query/chats/${chat.chat_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create chat.");
     }
@@ -159,7 +161,7 @@ export default function ChatListPage() {
             <Plus className="h-4 w-4" />
             New Chat
           </Button>
-          <Button variant="outline" onClick={() => navigate("/query/studio")}>
+          <Button variant="outline" onClick={() => navigate(`${prefix}/query/studio`)}>
             Legacy Single Query View
           </Button>
         </div>
@@ -178,7 +180,7 @@ export default function ChatListPage() {
             <div key={chat.chat_id} className="rounded-lg border bg-card p-4 flex items-center gap-3">
               <button
                 className="text-left flex-1 min-w-0"
-                onClick={() => navigate(`/query/chats/${chat.chat_id}`)}
+                onClick={() => navigate(`${prefix}/query/chats/${chat.chat_id}`)}
               >
                 <p className="font-medium truncate">{chat.title}</p>
                 <p className="text-xs text-muted-foreground">

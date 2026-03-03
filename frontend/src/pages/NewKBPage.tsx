@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,8 @@ const DOMAINS = ["Oncology", "Finance / Risk", "AI Safety", "Pharmacology", "Cli
 
 export default function NewKBPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
   const { toast } = useToast();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -29,7 +31,7 @@ export default function NewKBPage() {
         tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
       });
       toast({ title: "Knowledgebase created", description: `"${kb.name}" is ready for documents.` });
-      navigate(`/knowledgebases/${kb.kb_id}`);
+      navigate(`${prefix}/knowledgebases/${kb.kb_id}`);
     } catch (err) {
       toast({
         title: "Create failed",
@@ -44,7 +46,7 @@ export default function NewKBPage() {
   return (
     <div className="p-6 max-w-2xl mx-auto space-y-6">
       <div>
-        <button onClick={() => navigate("/knowledgebases")} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
+        <button onClick={() => navigate(`${prefix}/knowledgebases`)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
           <ArrowLeft className="h-4 w-4" />
           Back to Knowledgebases
         </button>
@@ -116,7 +118,7 @@ export default function NewKBPage() {
             )}
             {creating ? "Creating..." : "Create Knowledgebase"}
           </Button>
-          <Button type="button" variant="outline" onClick={() => navigate("/knowledgebases")}>
+          <Button type="button" variant="outline" onClick={() => navigate(`${prefix}/knowledgebases`)}>
             Cancel
           </Button>
         </div>

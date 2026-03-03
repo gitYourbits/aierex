@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import type { Knowledgebase, KBDocument, KBIngestionEvent, LinkedAuthor, TrustSignal } from "@/types";
 import { TrustBadge } from "@/components/shared/TrustBadge";
@@ -21,6 +21,8 @@ const docStatusConfig = {
 export default function KBDetailPage() {
   const { kb_id } = useParams<{ kb_id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
   const { toast } = useToast();
   const [kb, setKb] = useState<Knowledgebase | null>(null);
   const [docs, setDocs] = useState<KBDocument[]>([]);
@@ -81,7 +83,7 @@ export default function KBDetailPage() {
     <div className="p-6 space-y-6 max-w-5xl mx-auto">
       {/* Header */}
       <div>
-        <button onClick={() => navigate("/knowledgebases")} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
+        <button onClick={() => navigate(`${prefix}/knowledgebases`)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
           <ArrowLeft className="h-4 w-4" />
           Back to Knowledgebases
         </button>
@@ -98,7 +100,7 @@ export default function KBDetailPage() {
               ))}
             </div>
           </div>
-          <Button className="gap-2" onClick={() => navigate(`/query?kb=${kb_id}`)}>
+          <Button className="gap-2" onClick={() => navigate(`${prefix}/query/studio?kb=${kb_id}`)}>
             <Upload className="h-4 w-4" />
             Query this KB
           </Button>

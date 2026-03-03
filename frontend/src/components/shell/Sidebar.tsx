@@ -2,20 +2,10 @@ import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import {
-  LayoutDashboard, Database, Search, MessageSquare, Shield, Settings, ChevronLeft, ChevronRight, Zap, AlertTriangle,
+  LayoutDashboard, Database, Search, MessageSquare, Shield, Settings, ChevronLeft, ChevronRight, Zap,
 } from "lucide-react";
 import { authService } from "@/services/authService";
 import { TrustBadge } from "@/components/shared/TrustBadge";
-
-const NAV_ITEMS = [
-  { to: "/dashboard", icon: LayoutDashboard, label: "Dashboard", end: true },
-  { to: "/knowledgebases", icon: Database, label: "Knowledgebases" },
-  { to: "/query", icon: Search, label: "Query Studio" },
-  { to: "/community", icon: MessageSquare, label: "Community" },
-  { to: "/trust", icon: Shield, label: "Trust & Reputation" },
-  { to: "/admin", icon: AlertTriangle, label: "Admin", adminOnly: true },
-  { to: "/settings", icon: Settings, label: "Settings" },
-];
 
 interface SidebarProps {
   collapsed: boolean;
@@ -25,7 +15,24 @@ interface SidebarProps {
 export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const location = useLocation();
   const user = authService.getCurrentUser();
-  const isAdmin = authService.hasRole("admin");
+  const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
+  const prefix = normalizedRole === "author" ? "/author" : "/reader";
+  const navItems =
+    normalizedRole === "author"
+      ? [
+          { to: `${prefix}/dashboard`, icon: LayoutDashboard, label: "Dashboard", end: true },
+          { to: `${prefix}/knowledgebases`, icon: Database, label: "Knowledgebases" },
+          { to: `${prefix}/community`, icon: MessageSquare, label: "Community" },
+          { to: `${prefix}/trust`, icon: Shield, label: "Trust & Reputation" },
+          { to: `${prefix}/settings`, icon: Settings, label: "Settings" },
+        ]
+      : [
+          { to: `${prefix}/feed`, icon: Database, label: "Knowledge Feed", end: true },
+          { to: `${prefix}/dashboard`, icon: LayoutDashboard, label: "Dashboard" },
+          { to: `${prefix}/query`, icon: Search, label: "Query Studio" },
+          { to: `${prefix}/community`, icon: MessageSquare, label: "Community" },
+          { to: `${prefix}/settings`, icon: Settings, label: "Settings" },
+        ];
 
   return (
     <aside
@@ -49,7 +56,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
 
       {/* Nav */}
       <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto">
-        {NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin).map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = item.end
             ? location.pathname === item.to

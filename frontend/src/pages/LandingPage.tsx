@@ -1,10 +1,32 @@
+import { FormEvent, useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { authService } from "@/services/authService";
+import { knowledgebaseService } from "@/services/knowledgebaseService";
+import { queryService } from "@/services/queryService";
 
 export default function LandingPage() {
+  const [publicData, setPublicData] = useState<{ hot_kbs: Array<{ kb_id: string; name: string; domain: string }>; hot_authors: Array<{ author_id: string; name: string }>; discussion_topics: Array<{ topic: string; score: number }> }>({ hot_kbs: [], hot_authors: [], discussion_topics: [] });
+  const [query, setQuery] = useState("");
+  const [answer, setAnswer] = useState<string | null>(null);
   if (authService.isAuthenticated()) {
-    return <Navigate to="/dashboard" replace />;
+    const user = authService.getCurrentUser();
+    return <Navigate to={user.role === "author" || user.role === "expert" ? "/author/dashboard" : "/reader/feed"} replace />;
   }
+
+  useEffect(() => {
+    knowledgebaseService.getPublicLanding().then(setPublicData).catch(() => setPublicData({ hot_kbs: [], hot_authors: [], discussion_topics: [] }));
+  }, []);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!query.trim()) return;
+    try {
+      const result = await queryService.askPublicGuide(query.trim());
+      setAnswer(result.answer);
+    } catch {
+      setAnswer("Unable to answer right now.");
+    }
+  };
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-background via-background to-muted/40">
@@ -28,10 +50,19 @@ export default function LandingPage() {
             <Link to="/login" className="rounded border bg-background px-4 py-2">
               Sign in
             </Link>
-            <Link to="/knowledgebases" className="rounded border bg-background px-4 py-2">
-              Explore knowledgebases
+            <Link to="/explore/tenants" className="rounded border bg-background px-4 py-2">
+              Explore tenants
             </Link>
           </div>
+          <form onSubmit={submit} className="mt-6 space-y-2">
+            <input
+              className="w-full border rounded-lg px-3 py-2 bg-background"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Ask Expertease guide about platform and trends..."
+            />
+            {answer && <p className="text-sm text-muted-foreground">{answer}</p>}
+          </form>
         </div>
 
         <div className="mt-10 grid gap-4 md:grid-cols-3">
@@ -52,6 +83,32 @@ export default function LandingPage() {
             <p className="mt-2 text-sm text-muted-foreground">
               Track validation, drift, disputes, and operational telemetry in production mode.
             </p>
+          </section>
+        </div>
+        <div className="mt-8 grid gap-4 md:grid-cols-3">
+          <section className="rounded-xl border bg-card p-5">
+            <h3 className="font-semibold text-sm">Hot KBs</h3>
+            <ul className="mt-2 text-sm text-muted-foreground space-y-1">
+              {publicData.hot_kbs.slice(0, 5).map((kb) => (
+                <li key={kb.kb_id}>{kb.name}</li>
+              ))}
+            </ul>
+          </section>
+          <section className="rounded-xl border bg-card p-5">
+            <h3 className="font-semibold text-sm">Top Authors</h3>
+            <ul className="mt-2 text-sm text-muted-foreground space-y-1">
+              {publicData.hot_authors.slice(0, 5).map((author) => (
+                <li key={author.author_id}>{author.name}</li>
+              ))}
+            </ul>
+          </section>
+          <section className="rounded-xl border bg-card p-5">
+            <h3 className="font-semibold text-sm">Discussion Topics</h3>
+            <ul className="mt-2 text-sm text-muted-foreground space-y-1">
+              {publicData.discussion_topics.slice(0, 6).map((topic) => (
+                <li key={topic.topic}>{topic.topic}</li>
+              ))}
+            </ul>
           </section>
         </div>
       </main>

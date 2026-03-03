@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { chatService } from "@/services/chatService";
 import type { ChatMessage, ChatRoom } from "@/types";
 import { threadService } from "@/services/threadService";
@@ -9,6 +9,8 @@ import { ArrowLeft, Send, Trash2 } from "lucide-react";
 
 export default function ChatRoomPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
   const { chat_id } = useParams<{ chat_id: string }>();
   const [chat, setChat] = useState<ChatRoom | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -54,6 +56,7 @@ export default function ChatRoomPage() {
         tone: "expert",
         opposing_views: false,
         step_by_step: false,
+        assistant_mode: prefix === "/author" ? "author-ops" : "reader-personal",
         scope_kb_ids: chat.kb_id ? [chat.kb_id] : undefined,
         scope_doc_ids: chat.doc_scope === "specific" ? chat.doc_ids ?? [] : undefined,
       });
@@ -84,7 +87,7 @@ export default function ChatRoomPage() {
     }
     try {
       await chatService.remove(chat.chat_id);
-      navigate("/query");
+      navigate(`${prefix}/query`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete chat.");
     }
@@ -110,7 +113,7 @@ export default function ChatRoomPage() {
           },
         },
       });
-      navigate(`/community/${thread.thread_id}`);
+      navigate(`${prefix}/community/${thread.thread_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create thread from message.");
     }
@@ -126,7 +129,7 @@ export default function ChatRoomPage() {
 
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-4">
-      <button onClick={() => navigate("/query")} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+      <button onClick={() => navigate(`${prefix}/query`)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4" />
         Back to chats
       </button>
@@ -165,7 +168,7 @@ export default function ChatRoomPage() {
                       Open Community Thread
                     </Button>
                     {(message.related_thread_ids ?? []).map((threadId) => (
-                      <Button key={threadId} size="sm" variant="ghost" onClick={() => navigate(`/community/${threadId}`)}>
+                      <Button key={threadId} size="sm" variant="ghost" onClick={() => navigate(`${prefix}/community/${threadId}`)}>
                         View {threadId}
                       </Button>
                     ))}

@@ -91,6 +91,8 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
   const user = authService.getCurrentUser();
+  const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
+  const prefix = normalizedRole === "author" ? "/author" : "/reader";
 
   useEffect(() => {
     Promise.all([
@@ -131,15 +133,15 @@ export default function Dashboard() {
           <p className="text-sm text-muted-foreground mt-1">Here's what's happening in your knowledge workspace today.</p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <Button variant="outline" size="sm" onClick={() => navigate("/knowledgebases")} className="gap-2">
+          <Button variant="outline" size="sm" onClick={() => navigate(`${prefix}/knowledgebases`)} className="gap-2">
             <Upload className="h-4 w-4" />
             Upload Docs
           </Button>
-          <Button size="sm" onClick={() => navigate("/query")} className="gap-2">
+          <Button size="sm" onClick={() => navigate(`${prefix}/query`)} className="gap-2">
             <Zap className="h-4 w-4" />
             Ask Question
           </Button>
-          <Button variant="outline" size="sm" onClick={() => navigate("/community")} className="gap-2">
+          <Button variant="outline" size="sm" onClick={() => navigate(`${prefix}/community`)} className="gap-2">
             <MessageSquare className="h-4 w-4" />
             Open Thread
           </Button>
@@ -151,7 +153,7 @@ export default function Dashboard() {
       <DriftAlertBanner
         alerts={alerts}
         onAcknowledge={handleAcknowledgeAlert}
-        onViewThread={(id) => navigate(`/community/${id}`)}
+        onViewThread={(id) => navigate(`${prefix}/community/${id}`)}
       />
 
       {/* KPI Grid */}
@@ -187,7 +189,7 @@ export default function Dashboard() {
           <div className="rounded-xl border bg-card">
             <div className="flex items-center justify-between p-4 border-b border-border">
               <h2 className="font-semibold text-foreground text-sm">Top Trusted Authors</h2>
-              <Button variant="ghost" size="sm" className="text-xs" onClick={() => navigate("/trust")}>
+              <Button variant="ghost" size="sm" className="text-xs" onClick={() => navigate(`${prefix}/trust`)}>
                 View all
               </Button>
             </div>
@@ -230,14 +232,6 @@ export default function Dashboard() {
                 <span className="text-xs text-muted-foreground">Contested threads</span>
                 <span className="text-sm font-semibold text-trust-contested">{threads.filter((t) => t.status === "contested").length}</span>
               </div>
-              <Button
-                className="w-full mt-2"
-                size="sm"
-                variant="outline"
-                onClick={() => navigate("/admin")}
-              >
-                Open Admin Console
-              </Button>
             </div>
           </div>
 
@@ -251,7 +245,7 @@ export default function Dashboard() {
                 .filter((t) => t.status === "resolved")
                 .slice(0, 3)
                 .map((t) => (
-                <div key={t.thread_id} className="space-y-0.5 cursor-pointer hover:opacity-80 transition-opacity" onClick={() => navigate(`/community/${t.thread_id}`)}>
+                <div key={t.thread_id} className="space-y-0.5 cursor-pointer hover:opacity-80 transition-opacity" onClick={() => navigate(`${prefix}/community/${t.thread_id}`)}>
                   <p className="text-xs font-medium text-foreground line-clamp-1">{t.title}</p>
                   <p className="text-xs text-muted-foreground">{t.created_by_name} · {new Date(t.updated_at).toLocaleDateString()}</p>
                   <div className="flex items-center gap-1 text-confidence-high text-xs font-medium">
@@ -263,7 +257,7 @@ export default function Dashboard() {
               {threads.filter((t) => t.status === "resolved").length === 0 && (
                 <p className="text-xs text-muted-foreground">No resolved threads yet.</p>
               )}
-              <Button className="w-full mt-1" size="sm" variant="ghost" onClick={() => navigate("/community")}>
+              <Button className="w-full mt-1" size="sm" variant="ghost" onClick={() => navigate(`${prefix}/community`)}>
                 View all threads
               </Button>
             </div>

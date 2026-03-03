@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useSearchParams, useNavigate } from "react-router-dom";
+import { useSearchParams, useNavigate, useLocation } from "react-router-dom";
 import { queryService } from "@/services/queryService";
 import type { QueryResponse, QueryOptions } from "@/types";
 import { EvidenceCard } from "@/components/shared/EvidenceCard";
@@ -255,6 +255,8 @@ export default function QueryStudioPage() {
   const [error, setError] = useState<string | null>(null);
   const [kbOptions, setKbOptions] = useState<{ kb_id: string; name: string }[]>([]);
   const navigate = useNavigate();
+  const location = useLocation();
+  const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
   const [searchParams] = useSearchParams();
   const initialQuery = searchParams.get("q") ?? "";
   const initialKb = searchParams.get("kb");
@@ -302,7 +304,7 @@ export default function QueryStudioPage() {
         </div>
       )}
       {response && !loading && (
-        <AnswerPanel response={response} onNavigateThread={(id) => navigate(`/community/${id}`)} />
+        <AnswerPanel response={response} onNavigateThread={(id) => navigate(`${prefix}/community/${id}`)} />
       )}
       {!response && !loading && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

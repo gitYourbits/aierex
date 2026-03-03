@@ -7,7 +7,7 @@ export default function SignupPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [accountType, setAccountType] = useState<"member" | "expert">("member");
+  const [accountType, setAccountType] = useState<"reader" | "author">("reader");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -16,8 +16,10 @@ export default function SignupPage() {
     setLoading(true);
     setError(null);
     try {
-      await authService.signup(name, email, password, accountType);
-      navigate("/dashboard", { replace: true });
+      const user = await authService.signup(name, email, password, accountType);
+      navigate(user.role === "author" || user.role === "expert" ? "/author/dashboard" : "/reader/feed", {
+        replace: true,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
     } finally {
@@ -65,10 +67,10 @@ export default function SignupPage() {
           <select
             className="w-full border rounded px-3 py-2 bg-background"
             value={accountType}
-            onChange={(e) => setAccountType(e.target.value as "member" | "expert")}
+            onChange={(e) => setAccountType(e.target.value as "reader" | "author")}
           >
-            <option value="member">Member</option>
-            <option value="expert">KB Author (Expert)</option>
+            <option value="reader">Reader</option>
+            <option value="author">Author</option>
           </select>
           <p className="mt-1 text-xs text-muted-foreground">A secure workspace is created automatically for your account.</p>
         </div>

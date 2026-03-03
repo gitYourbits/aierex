@@ -48,7 +48,7 @@ production reliability. Every major component is designed to protect this:
    - Contradiction and novelty checks.
    - Co-retrieval tracking for composite concept formation in KB memory evolution.
 
-## Modules (initial)
+<!-- ## Modules (initial)
 
 - `core/ingestion.py` distillation and ingestion interfaces.
 - `core/indices.py` vector/graph/category/temporal index interfaces.
@@ -73,7 +73,7 @@ production reliability. Every major component is designed to protect this:
 - `embedder.py` defines embedding interface and a deterministic stub.
 - `adapters/openai_embedder.py` placeholder for production embeddings.
 - `adapters/local_embedder.py` local sentence-transformers embedder.
-- `adapters/sqlite_metadata.py` local SQLite metadata adapter.
+- `adapters/sqlite_metadata.py` local SQLite metadata adapter. -->
 
 5. **Analysis Orchestrator**
    - Evidence scoring, conflict detection, confidence estimation.

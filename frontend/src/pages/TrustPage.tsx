@@ -35,7 +35,7 @@ function MiniSparkline({ history }: { history: { date: string; score: number }[]
   );
 }
 
-export default function TrustPage() {
+export default function TrustPage({ mode = "author" }: { mode?: "author" | "reader" }) {
   const [authors, setAuthors] = useState<AuthorTrust[]>([]);
   const [kbs, setKbs] = useState<KBTrust[]>([]);
   const [users, setUsers] = useState<ReputationSummary[]>([]);
@@ -63,11 +63,11 @@ export default function TrustPage() {
       {loading ? <SkeletonList count={4} /> : error ? (
         <p className="text-sm text-confidence-low">{error}</p>
       ) : (
-        <Tabs defaultValue="authors">
+        <Tabs defaultValue={mode === "author" ? "authors" : "kbs"}>
           <TabsList>
             <TabsTrigger value="authors">Author Trust</TabsTrigger>
             <TabsTrigger value="kbs">KB Trust</TabsTrigger>
-            <TabsTrigger value="users">User Reputation</TabsTrigger>
+            {mode === "author" && <TabsTrigger value="users">User Reputation</TabsTrigger>}
           </TabsList>
 
           <TabsContent value="authors" className="mt-4">

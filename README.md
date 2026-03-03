@@ -127,3 +127,13 @@ Response metadata includes:
 - `validation_summary`: accepted/rejected counts per atom
 - `drift_flag`: true when contested threads exceed a threshold
 - `dispute_summary`: counts of contested/resolved threads
+
+## Productized docs (Phase 1/2)
+
+- API endpoint catalog: `docs/api/endpoint_catalog.md`
+- Companies/tenant contract: `docs/api/companies_tenant_contract.md`
+- Phase 2 AaaS plan: `docs/api/phase2_companies_startups_aas.md`
+- Dashboard contracts: `docs/api/dashboard_contracts.md`
+- Webhook contracts: `docs/api/webhook_contracts.md`
+- SDK parity: `docs/sdk/sdk_parity_matrix.md`
+- SDK quickstarts: `docs/sdk/quickstart_python.md`, `docs/sdk/quickstart_typescript.md`

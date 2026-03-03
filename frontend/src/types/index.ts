@@ -3,7 +3,7 @@
 // Backend API contract naming
 // ============================================================
 
-export type UserRole = "expert" | "member" | "admin";
+export type UserRole = "author" | "reader" | "admin" | "expert" | "member";
 
 export type ConfidenceLevel = "high" | "medium" | "low";
 
@@ -93,6 +93,7 @@ export interface QueryOptions {
   tone: "beginner" | "concise" | "expert";
   opposing_views: boolean;
   step_by_step: boolean;
+  assistant_mode?: "core-rag" | "reader-personal" | "author-ops" | "public-guide";
   scope_kb_ids?: string[];
   scope_doc_ids?: string[];
   scope_author_ids?: string[];
@@ -224,6 +225,7 @@ export interface Knowledgebase {
   doc_count: number;
   query_count: number;
   tags: string[];
+  is_public?: boolean;
   tenant_id: string;
   created_at: string;
   updated_at: string;

@@ -8,6 +8,23 @@ function ensureBackend(): void {
 }
 
 export const knowledgebaseService = {
+  feed: async (): Promise<Knowledgebase[]> => {
+    ensureBackend();
+    return apiClient.get<Knowledgebase[]>("/feed/knowledgebases");
+  },
+  getPublicLanding: async (): Promise<{ hot_kbs: Knowledgebase[]; hot_authors: LinkedAuthor[]; discussion_topics: { topic: string; score: number }[] }> => {
+    ensureBackend();
+    return apiClient.get("/public/landing");
+  },
+  getPublicTenants: async (): Promise<Array<{ tenant_id: string; name: string; domain: string; plan: string; kb_count: number }>> => {
+    ensureBackend();
+    return apiClient.get("/public/tenants");
+  },
+  getPublicKnowledgebases: async (q?: string): Promise<Knowledgebase[]> => {
+    ensureBackend();
+    const search = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+    return apiClient.get<Knowledgebase[]>(`/public/knowledgebases${search}`);
+  },
   list: async (): Promise<Knowledgebase[]> => {
     ensureBackend();
     return apiClient.get<Knowledgebase[]>("/knowledgebases");

@@ -11,7 +11,7 @@ class ChatPersistenceTests(unittest.TestCase):
 
         signup = client.post(
             "/api/auth/signup",
-            json={"name": "Chat User", "email": "chat.user@example.com", "password": "secure1234"},
+                    json={"name": "Chat User", "email": "chat.user@example.com", "password": "secure1234", "role": "author"},
         )
         self.assertEqual(signup.status_code, 200)
         token = signup.json()["access_token"]

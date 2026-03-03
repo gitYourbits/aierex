@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { threadService } from "@/services/threadService";
+import { apiClient } from "@/services/apiClient";
+import { authService } from "@/services/authService";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import type { Thread, Knowledgebase, KBDocument } from "@/types";
 import { ThreadStatusPill } from "@/components/shared/ThreadStatusPill";
@@ -59,7 +61,7 @@ function ThreadCard({ thread, onClick }: { thread: Thread; onClick: () => void }
   );
 }
 
-export default function CommunityPage() {
+export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "reader" }) {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -74,18 +76,27 @@ export default function CommunityPage() {
   const [kbAuthorId, setKbAuthorId] = useState("");
   const [referenceNote, setReferenceNote] = useState("");
   const navigate = useNavigate();
+  const basePath = mode === "author" ? "/author/community" : "/reader/community";
 
+  const user = authService.getCurrentUser();
   useEffect(() => {
-    threadService
-      .list()
-      .then((data) => setThreads(data))
+    const loader = mode === "reader" ? apiClient.get<Thread[]>("/feed/threads") : threadService.list();
+    loader
+      .then((data) => {
+        if (mode === "author") {
+          const mine = data.filter((item) => item.created_by === user.user_id || item.kb_ids.length > 0);
+          setThreads(mine);
+        } else {
+          setThreads(data);
+        }
+      })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load threads."))
       .finally(() => setLoading(false));
     knowledgebaseService
       .list()
       .then((items) => setKbs(items))
       .catch(() => setKbs([]));
-  }, []);
+  }, [mode, user.user_id]);
 
   useEffect(() => {
     if (!selectedKbId) {
@@ -129,7 +140,7 @@ export default function CommunityPage() {
       setSelectedDocId("");
       setKbAuthorId("");
       setReferenceNote("");
-      navigate(`/community/${thread.thread_id}`);
+      navigate(`${basePath}/${thread.thread_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create thread.");
     }
@@ -139,8 +150,12 @@ export default function CommunityPage() {
     <div className="p-6 space-y-6 max-w-5xl mx-auto">
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Community Threads</h1>
-          <p className="text-sm text-muted-foreground mt-1">Discuss, validate, and resolve contested knowledge claims.</p>
+          <h1 className="text-2xl font-bold text-foreground">{mode === "author" ? "Author Community" : "Community Threads"}</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            {mode === "author"
+              ? "Discussions connected to your authored knowledge and contested claims."
+              : "Personalized and trending discussions across knowledge threads."}
+          </p>
         </div>
         <Button onClick={() => setShowCreate(true)} className="gap-2"><Plus className="h-4 w-4" />New Thread</Button>
       </div>
@@ -215,7 +230,7 @@ export default function CommunityPage() {
         <EmptyState icon={MessageSquare} title="No threads found" description="Be the first to open a discussion thread." action={{ label: "Create Thread", onClick: () => setShowCreate(true) }} />
       ) : (
         <div className="space-y-3">
-          {filtered.map((t) => <ThreadCard key={t.thread_id} thread={t} onClick={() => navigate(`/community/${t.thread_id}`)} />)}
+          {filtered.map((t) => <ThreadCard key={t.thread_id} thread={t} onClick={() => navigate(`${basePath}/${t.thread_id}`)} />)}
         </div>
       )}
     </div>

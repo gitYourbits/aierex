@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useLocation, useParams, useNavigate } from "react-router-dom";
 import { threadService } from "@/services/threadService";
 import type { Thread, ThreadMessage } from "@/types";
 import { ThreadStatusPill } from "@/components/shared/ThreadStatusPill";
@@ -13,6 +13,8 @@ import { useToast } from "@/hooks/use-toast";
 export default function ThreadDetailPage() {
   const { thread_id } = useParams<{ thread_id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
   const { toast } = useToast();
   const [thread, setThread] = useState<Thread | null>(null);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
@@ -67,7 +69,7 @@ export default function ThreadDetailPage() {
 
   return (
     <div className="p-6 max-w-3xl mx-auto space-y-6">
-      <button onClick={() => navigate("/community")} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
+      <button onClick={() => navigate(`${prefix}/community`)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
         <ArrowLeft className="h-4 w-4" />Back to Threads
       </button>
 

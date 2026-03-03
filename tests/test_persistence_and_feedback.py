@@ -778,12 +778,17 @@ class PersistenceAndFeedbackTests(unittest.TestCase):
         )
         atom_ids = kb.atom_store.list_ids()
         self.assertGreaterEqual(len(atom_ids), 2)
-        kb.trust_scores[atom_ids[0]] = -0.1
-        kb.trust_scores[atom_ids[1]] = 0.8
+        alpha_ids = [atom_id for atom_id in atom_ids if "alpha" in (kb.atom_store.get(atom_id).text.lower() if kb.atom_store.get(atom_id) else "")]
+        beta_ids = [atom_id for atom_id in atom_ids if "beta" in (kb.atom_store.get(atom_id).text.lower() if kb.atom_store.get(atom_id) else "")]
+        self.assertTrue(alpha_ids and beta_ids)
+        for atom_id in alpha_ids:
+            kb.trust_scores[atom_id] = -0.1
+        for atom_id in beta_ids:
+            kb.trust_scores[atom_id] = 0.8
 
         bundle = service.retrieve(QueryRequest(text="testing strategy")).bundle
         ranked_ids = [item["id"] for item in bundle["evidence"]]
-        self.assertIn(atom_ids[1], ranked_ids[:1])
+        self.assertTrue(any(atom_id in ranked_ids[:1] for atom_id in beta_ids))
 
     def test_conflict_cluster_metadata(self) -> None:
         kb = IndexedKnowledgeBase()

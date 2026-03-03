@@ -5,7 +5,7 @@ const DEFAULT_USER: AuthUser = {
   user_id: "user-unknown",
   name: "User",
   email: "",
-  role: "member",
+  role: "reader",
   tenant_id: "tenant-unknown",
   reputation_score: 0,
   trust_tier: "provisional",
@@ -150,8 +150,15 @@ export const authService = {
     return currentTenant;
   },
   hasRole: (role: AuthUser["role"]): boolean => {
-    const hierarchy = { member: 0, expert: 1, admin: 2 };
-    return hierarchy[currentUser.role] >= hierarchy[role];
+    const normalize = (input: AuthUser["role"]): "reader" | "author" | "admin" => {
+      if (input === "member") return "reader";
+      if (input === "expert") return "author";
+      if (input === "admin") return "admin";
+      if (input === "author") return "author";
+      return "reader";
+    };
+    const hierarchy = { reader: 0, author: 1, admin: 2 };
+    return hierarchy[normalize(currentUser.role)] >= hierarchy[normalize(role)];
   },
   getAllUsers: (): AuthUser[] => [currentUser],
 };

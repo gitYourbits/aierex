@@ -30,7 +30,7 @@ class AuthSystemTests(unittest.TestCase):
         token = signup_payload["access_token"]
         tenant_id = signup_payload["tenant"]["tenant_id"]
         headers = {"Authorization": f"Bearer {token}", "x-tenant-id": tenant_id}
-        self.assertEqual(signup_payload["user"]["role"], "expert")
+        self.assertEqual(signup_payload["user"]["role"], "author")
         self.assertEqual(signup_payload["memberships"][0]["tenant_id"], tenant_id)
 
         me = client.get("/api/auth/me", headers=headers)
@@ -97,6 +97,48 @@ class AuthSystemTests(unittest.TestCase):
         )
         self.assertEqual(switched.status_code, 200)
         self.assertEqual(switched.json()["tenant"]["tenant_id"], second_tenant)
+
+    def test_reader_can_discover_public_cross_tenant_kbs(self) -> None:
+        os.environ["EXPERTEASE_REQUIRE_AUTH"] = "true"
+        os.environ["EXPERTEASE_API_KEYS"] = "sdk-key:t-001:writer"
+        client = TestClient(create_app())
+
+        # Seed an externally-owned KB that should remain discoverable.
+        created = client.post(
+            "/api/knowledgebases",
+            headers={"x-api-key": "sdk-key", "x-tenant-id": "t-001"},
+            json={
+                "name": "Public Discovery Contract KB",
+                "description": "Cross-tenant discoverability verification",
+                "domain": "Testing",
+                "tags": ["discoverability"],
+                "tenant_id": "t-001",
+            },
+        )
+        self.assertEqual(created.status_code, 200)
+        external_kb_id = created.json()["kb_id"]
+
+        signup = client.post(
+            "/api/auth/signup",
+            json={"name": "Reader User", "email": "reader.user@example.com", "password": "secure1234", "role": "member"},
+        )
+        self.assertEqual(signup.status_code, 200)
+        payload = signup.json()
+        tenant_id = payload["tenant"]["tenant_id"]
+        headers = {"Authorization": f"Bearer {payload['access_token']}", "x-tenant-id": tenant_id}
+
+        listed = client.get("/api/knowledgebases", headers=headers)
+        self.assertEqual(listed.status_code, 200)
+        kb_ids = {row["kb_id"] for row in listed.json()}
+        self.assertIn(external_kb_id, kb_ids)
+
+        details = client.get(f"/api/knowledgebases/{external_kb_id}", headers=headers)
+        self.assertEqual(details.status_code, 200)
+
+        search = client.get("/api/search/knowledge", params={"q": "Public Discovery Contract"}, headers=headers)
+        self.assertEqual(search.status_code, 200)
+        search_rows = search.json()
+        self.assertTrue(any(row.get("entity_type") == "knowledgebase" and row.get("id") == external_kb_id for row in search_rows))
 
 
 if __name__ == "__main__":
