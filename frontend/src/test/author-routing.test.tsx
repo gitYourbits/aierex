@@ -2,12 +2,19 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { TopBar } from "@/components/shell/TopBar";
+import { AuthProvider } from "@/hooks/useAuth";
+import { ThemeProvider } from "@/lib/theme";
 
 const authServiceMock = vi.hoisted(() => ({
+  subscribe: vi.fn(),
   getCurrentUser: vi.fn(),
   getCurrentTenant: vi.fn(),
   getTenants: vi.fn(),
+  getActiveRole: vi.fn(),
+  isAuthenticated: vi.fn(),
+  isBootstrapped: vi.fn(),
   logout: vi.fn(),
+  switchTenant: vi.fn(),
 }));
 
 const apiClientMock = vi.hoisted(() => ({
@@ -30,6 +37,10 @@ function LocationProbe() {
 describe("author top bar routing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authServiceMock.subscribe.mockReturnValue(() => {});
+    authServiceMock.getActiveRole.mockReturnValue("author");
+    authServiceMock.isAuthenticated.mockReturnValue(true);
+    authServiceMock.isBootstrapped.mockReturnValue(true);
     authServiceMock.getCurrentUser.mockReturnValue({
       user_id: "u-002",
       name: "Marcus Chen",
@@ -54,17 +65,21 @@ describe("author top bar routing", () => {
 
     render(
       <MemoryRouter initialEntries={["/author/dashboard"]}>
-        <Routes>
-          <Route
-            path="*"
-            element={
-              <>
-                <TopBar darkMode={false} onToggleDark={() => {}} />
-                <LocationProbe />
-              </>
-            }
-          />
-        </Routes>
+        <ThemeProvider>
+          <AuthProvider>
+            <Routes>
+              <Route
+                path="*"
+                element={
+                  <>
+                    <TopBar />
+                    <LocationProbe />
+                  </>
+                }
+              />
+            </Routes>
+          </AuthProvider>
+        </ThemeProvider>
       </MemoryRouter>,
     );
 
@@ -81,17 +96,21 @@ describe("author top bar routing", () => {
 
     render(
       <MemoryRouter initialEntries={["/author/dashboard"]}>
-        <Routes>
-          <Route
-            path="*"
-            element={
-              <>
-                <TopBar darkMode={false} onToggleDark={() => {}} />
-                <LocationProbe />
-              </>
-            }
-          />
-        </Routes>
+        <ThemeProvider>
+          <AuthProvider>
+            <Routes>
+              <Route
+                path="*"
+                element={
+                  <>
+                    <TopBar />
+                    <LocationProbe />
+                  </>
+                }
+              />
+            </Routes>
+          </AuthProvider>
+        </ThemeProvider>
       </MemoryRouter>,
     );
 

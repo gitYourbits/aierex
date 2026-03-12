@@ -1,11 +1,11 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { queryService } from "@/services/queryService";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import type { Knowledgebase } from "@/types";
-import { ArrowLeft, Compass, Send } from "lucide-react";
+import { ArrowLeft, Compass, Database, Send } from "lucide-react";
 
 type GuideMessage = {
   id: string;
@@ -34,6 +34,7 @@ export default function ReaderAssistantPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [kbs, setKbs] = useState<Knowledgebase[]>([]);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const kbMap = useMemo(() => new Map(kbs.map((kb) => [kb.kb_id, kb])), [kbs]);
 
@@ -75,6 +76,10 @@ export default function ReaderAssistantPage() {
     }
   }, [messages.length, searchParams, setSearchParams]);
 
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, loading]);
+
   const suggestedKbs = kbs.slice(0, 3);
 
   return (
@@ -101,8 +106,8 @@ export default function ReaderAssistantPage() {
         </div>
       </div>
 
-      <div className="space-y-3">
-        {messages.length === 0 ? (
+      <div className="space-y-4">
+        {messages.length === 0 && (
           <div className="rounded-xl border bg-card p-6 space-y-4">
             <p className="text-sm text-muted-foreground">
               Ask about what to explore, what is trending, how subscriptions affect the feed, or which KBs to open next.
@@ -119,19 +124,25 @@ export default function ReaderAssistantPage() {
               ))}
             </div>
           </div>
-        ) : (
-          messages.map((message) => (
+        )}
+        {messages.map((message) => (
+          <div key={message.id} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
             <div
-              key={message.id}
-              className={`rounded-xl border p-4 whitespace-pre-wrap ${
+              className={`max-w-[85%] rounded-2xl border p-4 whitespace-pre-wrap ${
                 message.role === "assistant" ? "bg-card" : "bg-muted"
               }`}
             >
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-2">{message.role}</p>
               <p className="text-sm leading-6">{message.content}</p>
             </div>
-          ))
+          </div>
+        ))}
+        {loading && (
+          <div className="flex justify-start">
+            <div className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground animate-pulse">Thinking...</div>
+          </div>
         )}
+        <div ref={bottomRef} />
       </div>
 
       {suggestedKbs.length > 0 && (
@@ -144,6 +155,10 @@ export default function ReaderAssistantPage() {
                 onClick={() => navigate(`/reader/knowledgebases/${kb.kb_id}`)}
                 className="rounded-lg border bg-background p-4 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
               >
+                <div className="flex items-center gap-2 text-xs text-muted-foreground mb-2">
+                  <Database className="h-3.5 w-3.5" />
+                  KB
+                </div>
                 <p className="font-medium">{kbMap.get(kb.kb_id)?.name ?? kb.name}</p>
                 <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{kb.description}</p>
               </button>

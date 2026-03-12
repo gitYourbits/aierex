@@ -1,122 +1,101 @@
-import { useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
-import { cn } from "@/lib/utils";
-import {
-  LayoutDashboard, Database, MessageSquare, Shield, Settings, ChevronLeft, ChevronRight, Zap,
-} from "lucide-react";
-import { authService } from "@/services/authService";
+import { LayoutDashboard, Database, MessageSquare, Shield, Settings, Rss, Zap, Compass } from "lucide-react";
+import { NavLink } from "@/components/NavLink";
 import { TrustBadge } from "@/components/shared/TrustBadge";
+import {
+  Sidebar as SidebarPrimitive,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { useAuth } from "@/hooks/useAuth";
 
-interface SidebarProps {
-  collapsed: boolean;
-  onToggle: () => void;
-}
+const authorNav = [
+  { title: "Dashboard", url: "/author/dashboard", icon: LayoutDashboard, end: true },
+  { title: "Explore", url: "/author/explore", icon: Compass },
+  { title: "Knowledgebases", url: "/author/knowledgebases", icon: Database },
+  { title: "Community", url: "/author/community", icon: MessageSquare },
+  { title: "Trust & Reputation", url: "/author/trust", icon: Shield },
+  { title: "Settings", url: "/author/settings", icon: Settings },
+];
 
-export function Sidebar({ collapsed, onToggle }: SidebarProps) {
-  const location = useLocation();
-  const user = authService.getCurrentUser();
-  const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
-  const prefix = normalizedRole === "author" ? "/author" : "/reader";
-  const navItems =
-    normalizedRole === "author"
-      ? [
-          { to: `${prefix}/dashboard`, icon: LayoutDashboard, label: "Dashboard", end: true },
-          { to: `${prefix}/knowledgebases`, icon: Database, label: "Knowledgebases" },
-          { to: `${prefix}/community`, icon: MessageSquare, label: "Community" },
-          { to: `${prefix}/trust`, icon: Shield, label: "Trust & Reputation" },
-          { to: `${prefix}/settings`, icon: Settings, label: "Settings" },
-        ]
-      : [
-          { to: `${prefix}/feed`, icon: Database, label: "Knowledge Feed", end: true },
-          { to: `${prefix}/dashboard`, icon: LayoutDashboard, label: "Dashboard" },
-          { to: `${prefix}/community`, icon: MessageSquare, label: "Community" },
-          { to: `${prefix}/settings`, icon: Settings, label: "Settings" },
-        ];
+const readerNav = [
+  { title: "Knowledge Feed", url: "/reader/feed", icon: Rss, end: true },
+  { title: "Dashboard", url: "/reader/dashboard", icon: LayoutDashboard },
+  { title: "Community", url: "/reader/community", icon: MessageSquare },
+  { title: "Settings", url: "/reader/settings", icon: Settings },
+];
+
+export function Sidebar() {
+  const { state } = useSidebar();
+  const collapsed = state === "collapsed";
+  const { user, role } = useAuth();
+
+  const navItems = role === "reader" ? readerNav : authorNav;
 
   return (
-    <aside
-      className={cn(
-        "h-screen flex flex-col bg-sidebar/85 backdrop-blur-md border-r border-sidebar-border transition-all duration-300 ease-in-out sticky top-0 shadow-sm",
-        collapsed ? "w-[64px]" : "w-[240px]"
-      )}
-    >
-      {/* Logo */}
-      <div className={cn("flex items-center border-b border-sidebar-border", collapsed ? "px-3 py-4 justify-center" : "px-5 py-4")}>
-        <div className="w-8 h-8 rounded-xl bg-gradient-primary flex items-center justify-center shrink-0 shadow-primary">
-          <Zap className="h-4 w-4 text-white" />
-        </div>
-        {!collapsed && (
-          <div className="ml-3 overflow-hidden">
-            <p className="text-sm font-bold text-foreground leading-none">Expertease</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Knowledge Execution</p>
+    <SidebarPrimitive collapsible="icon" className="border-r border-sidebar-border bg-sidebar/95 backdrop-blur-md">
+      <SidebarContent className="scrollbar-thin">
+        <SidebarGroup className="pt-3">
+          <div className="flex items-center gap-3 px-3 py-2">
+            <div className="w-9 h-9 rounded-xl bg-gradient-primary flex items-center justify-center shrink-0 shadow-primary">
+              <Zap className="h-4 w-4 text-white" />
+            </div>
+            {!collapsed && (
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-sidebar-foreground leading-none">Expertease</p>
+                <p className="text-xs text-muted-foreground mt-1">Knowledge Execution</p>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </SidebarGroup>
 
-      {/* Nav */}
-      <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = item.end
-            ? location.pathname === item.to
-            : location.pathname.startsWith(item.to);
+        <SidebarGroup>
+          <SidebarGroupLabel>{!collapsed && <span>{role === "reader" ? "Reader" : "Author"}</span>}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {navItems.map((item) => (
+                <SidebarMenuItem key={item.title}>
+                  <SidebarMenuButton asChild tooltip={collapsed ? item.title : undefined}>
+                    <NavLink
+                      to={item.url}
+                      end={item.end}
+                      className="hover:bg-sidebar-accent/50 transition-colors"
+                      activeClassName="bg-sidebar-accent text-foreground font-medium"
+                    >
+                      <item.icon className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>{item.title}</span>}
+                    </NavLink>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
 
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={cn(
-                "flex items-center rounded-xl transition-all duration-150 group border border-transparent",
-                collapsed ? "px-2 py-2.5 justify-center" : "px-3 py-2.5 gap-3",
-                isActive
-                  ? "bg-sidebar-accent text-sidebar-primary font-medium border-sidebar-border/70 shadow-sm"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-foreground hover:border-sidebar-border/40"
-              )}
-              title={collapsed ? item.label : undefined}
-            >
-              <Icon
-                className={cn(
-                  "h-4.5 w-4.5 shrink-0",
-                  isActive ? "text-sidebar-primary" : "text-muted-foreground group-hover:text-sidebar-foreground"
-                )}
-                style={{ height: "1.125rem", width: "1.125rem" }}
-              />
-              {!collapsed && (
-                <span className="text-sm truncate">{item.label}</span>
-              )}
-            </NavLink>
-          );
-        })}
-      </nav>
-
-      {/* User */}
-      <div className={cn("border-t border-sidebar-border p-3", collapsed ? "flex justify-center" : "")}>
-        {collapsed ? (
-          <div className="w-8 h-8 rounded-full bg-gradient-primary flex items-center justify-center shadow-primary">
-            <span className="text-xs font-bold text-white">{user.name[0]}</span>
-          </div>
-        ) : (
+      <SidebarFooter>
+        <div className="mx-2 rounded-xl border border-sidebar-border/70 bg-background/40 p-3">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-full bg-gradient-primary flex items-center justify-center shrink-0 shadow-primary">
-              <span className="text-xs font-bold text-white">{user.name[0]}</span>
+              <span className="text-xs font-bold text-white">{user.name?.[0] ?? "U"}</span>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-sidebar-foreground truncate">{user.name}</p>
-              <TrustBadge tier={user.trust_tier} size="sm" />
-            </div>
+            {!collapsed && (
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-sidebar-foreground truncate">{user.name}</p>
+                <TrustBadge tier={user.trust_tier} score={user.reputation_score} size="sm" showScore />
+              </div>
+            )}
           </div>
-        )}
-      </div>
-
-      {/* Collapse toggle */}
-      <button
-        onClick={onToggle}
-        className="absolute -right-3 top-20 w-6 h-6 rounded-full border border-sidebar-border bg-sidebar flex items-center justify-center hover:bg-sidebar-accent transition-colors shadow-md"
-        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-      >
-        {collapsed ? <ChevronRight className="h-3 w-3 text-muted-foreground" /> : <ChevronLeft className="h-3 w-3 text-muted-foreground" />}
-      </button>
-    </aside>
+        </div>
+      </SidebarFooter>
+      <SidebarRail />
+    </SidebarPrimitive>
   );
 }

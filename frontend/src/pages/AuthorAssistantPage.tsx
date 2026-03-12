@@ -1,6 +1,6 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Compass, Send } from "lucide-react";
+import { ArrowLeft, Compass, Database, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
@@ -38,6 +38,7 @@ export default function AuthorAssistantPage() {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [suggestedKbIds, setSuggestedKbIds] = useState<string[]>([]);
   const [suggestedThreadIds, setSuggestedThreadIds] = useState<string[]>([]);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const kbMap = useMemo(() => new Map(kbs.map((kb) => [kb.kb_id, kb])), [kbs]);
   const threadMap = useMemo(() => new Map(threads.map((thread) => [thread.thread_id, thread])), [threads]);
@@ -83,6 +84,10 @@ export default function AuthorAssistantPage() {
     }
   }, [messages.length, searchParams, setSearchParams]);
 
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, loading]);
+
   const suggestedKbs = suggestedKbIds.map((id) => kbMap.get(id)).filter(Boolean) as Knowledgebase[];
   const suggestedThreads = suggestedThreadIds.map((id) => threadMap.get(id)).filter(Boolean) as Thread[];
 
@@ -110,8 +115,8 @@ export default function AuthorAssistantPage() {
         </div>
       </div>
 
-      <div className="space-y-3">
-        {messages.length === 0 ? (
+      <div className="space-y-4">
+        {messages.length === 0 && (
           <div className="rounded-xl border bg-card p-6 space-y-4">
             <p className="text-sm text-muted-foreground">
               Ask what needs attention, which KBs are slipping in trust, what discussions are active around your work, or how author-side platform rules work.
@@ -128,19 +133,25 @@ export default function AuthorAssistantPage() {
               ))}
             </div>
           </div>
-        ) : (
-          messages.map((message) => (
+        )}
+        {messages.map((message) => (
+          <div key={message.id} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
             <div
-              key={message.id}
-              className={`rounded-xl border p-4 whitespace-pre-wrap ${
+              className={`max-w-[85%] rounded-2xl border p-4 whitespace-pre-wrap ${
                 message.role === "assistant" ? "bg-card" : "bg-muted"
               }`}
             >
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-2">{message.role}</p>
               <p className="text-sm leading-6">{message.content}</p>
             </div>
-          ))
+          </div>
+        ))}
+        {loading && (
+          <div className="flex justify-start">
+            <div className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground animate-pulse">Thinking...</div>
+          </div>
         )}
+        <div ref={bottomRef} />
       </div>
 
       {(suggestedKbs.length > 0 || suggestedThreads.length > 0) && (
@@ -156,6 +167,10 @@ export default function AuthorAssistantPage() {
                   onClick={() => navigate(`/author/knowledgebases/${kb.kb_id}`)}
                   className="w-full rounded-lg border bg-background p-4 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
                 >
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground mb-2">
+                    <Database className="h-3.5 w-3.5" />
+                    KB
+                  </div>
                   <p className="font-medium">{kb.name}</p>
                   <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{kb.description}</p>
                 </button>

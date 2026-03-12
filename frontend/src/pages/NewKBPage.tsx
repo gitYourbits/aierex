@@ -3,8 +3,11 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, Database } from "lucide-react";
+import { ArrowLeft, Database, Plus } from "lucide-react";
 
 const DOMAINS = ["Oncology", "Finance / Risk", "AI Safety", "Pharmacology", "Climate Science", "Legal", "Engineering", "Other"];
 
@@ -16,8 +19,18 @@ export default function NewKBPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [domain, setDomain] = useState("");
-  const [tags, setTags] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagInput, setTagInput] = useState("");
   const [creating, setCreating] = useState(false);
+
+  const addTag = () => {
+    const next = tagInput.trim();
+    if (!next || tags.includes(next)) {
+      return;
+    }
+    setTags((prev) => [...prev, next]);
+    setTagInput("");
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,7 +41,7 @@ export default function NewKBPage() {
         name: name.trim(),
         description: description.trim(),
         domain,
-        tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
+        tags,
       });
       toast({ title: "Knowledgebase created", description: `"${kb.name}" is ready for documents.` });
       navigate(`${prefix}/knowledgebases/${kb.kb_id}`);
@@ -44,9 +57,9 @@ export default function NewKBPage() {
   };
 
   return (
-    <div className="p-6 max-w-2xl mx-auto space-y-6">
+    <div className="max-w-2xl mx-auto px-4 py-6 space-y-6">
       <div>
-        <button onClick={() => navigate(`${prefix}/knowledgebases`)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
+        <button onClick={() => navigate(`${prefix}/knowledgebases`)} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-6 transition-colors">
           <ArrowLeft className="h-4 w-4" />
           Back to Knowledgebases
         </button>
@@ -54,9 +67,9 @@ export default function NewKBPage() {
         <p className="text-sm text-muted-foreground mt-1">Create a new knowledge repository and start uploading documents.</p>
       </div>
 
-      <form onSubmit={handleCreate} className="rounded-xl border bg-card p-6 space-y-5">
+      <form onSubmit={handleCreate} className="space-y-5 rounded-2xl border bg-card p-6 shadow-sm">
         <div className="space-y-2">
-          <label className="text-sm font-medium">Name <span className="text-confidence-low">*</span></label>
+          <Label>Name</Label>
           <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -66,43 +79,65 @@ export default function NewKBPage() {
         </div>
 
         <div className="space-y-2">
-          <label className="text-sm font-medium">Description</label>
-          <textarea
+          <Label>Description</Label>
+          <Textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Briefly describe the knowledge domain, sources, and intended use..."
             rows={3}
-            className="w-full p-3 rounded-lg bg-muted border-0 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
 
         <div className="space-y-2">
-          <label className="text-sm font-medium">Domain <span className="text-confidence-low">*</span></label>
+          <Label>Domain</Label>
           <div className="flex flex-wrap gap-2">
             {DOMAINS.map((d) => (
-              <button
+              <Button
                 key={d}
                 type="button"
                 onClick={() => setDomain(d)}
-                className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${
-                  domain === d
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "bg-background border-border text-muted-foreground hover:bg-muted"
-                }`}
+                variant={domain === d ? "default" : "outline"}
+                size="sm"
               >
                 {d}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
 
         <div className="space-y-2">
-          <label className="text-sm font-medium">Tags <span className="text-muted-foreground text-xs font-normal">(comma-separated)</span></label>
-          <Input
-            value={tags}
-            onChange={(e) => setTags(e.target.value)}
-            placeholder="e.g. immunotherapy, NSCLC, phase-iii"
-          />
+          <Label>Tags</Label>
+          <div className="flex gap-2">
+            <Input
+              value={tagInput}
+              onChange={(e) => setTagInput(e.target.value)}
+              placeholder="e.g. immunotherapy"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addTag();
+                }
+              }}
+            />
+            <Button type="button" variant="outline" size="sm" onClick={addTag}>
+              <Plus className="h-4 w-4 mr-1" />
+              Add
+            </Button>
+          </div>
+          {tags.length > 0 && (
+            <div className="flex flex-wrap gap-1 mt-2">
+              {tags.map((tag) => (
+                <Badge
+                  key={tag}
+                  variant="outline"
+                  className="cursor-pointer"
+                  onClick={() => setTags((prev) => prev.filter((value) => value !== tag))}
+                >
+                  {tag} x
+                </Badge>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="flex gap-3 pt-2">

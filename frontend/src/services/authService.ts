@@ -22,6 +22,8 @@ let currentTenant = DEFAULT_TENANT;
 let tenantList: Tenant[] = [];
 const AUTH_TOKEN_KEY = "expertease_auth_token";
 const TENANT_KEY = "expertease_tenant_id";
+let bootstrapped = false;
+const listeners: Array<() => void> = [];
 
 type AuthPayload = {
   access_token: string;
@@ -29,6 +31,18 @@ type AuthPayload = {
   tenant?: Tenant;
   memberships?: UserMembership[];
 };
+
+function notify(): void {
+  listeners.forEach((listener) => listener());
+}
+
+function normalizeRole(role: AuthUser["role"]): "reader" | "author" | "admin" {
+  if (role === "member") return "reader";
+  if (role === "expert") return "author";
+  if (role === "admin") return "admin";
+  if (role === "author") return "author";
+  return "reader";
+}
 
 function ensureBackend(): void {
   if (!apiClient.useBackend) {
@@ -83,9 +97,23 @@ function applyAuthPayload(payload: AuthPayload): AuthUser {
 }
 
 export const authService = {
+  subscribe: (listener: () => void): (() => void) => {
+    listeners.push(listener);
+    return () => {
+      const index = listeners.indexOf(listener);
+      if (index >= 0) {
+        listeners.splice(index, 1);
+      }
+    };
+  },
   bootstrap: async (): Promise<void> => {
     ensureBackend();
-    await bootstrapBackendSession();
+    try {
+      await bootstrapBackendSession();
+    } finally {
+      bootstrapped = true;
+      notify();
+    }
   },
   isAuthenticated: (): boolean => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)),
   login: async (email: string, password: string, tenantId?: string): Promise<AuthUser> => {
@@ -95,7 +123,9 @@ export const authService = {
       password,
       tenant_id: tenantId,
     });
-    return applyAuthPayload(payload);
+    const user = applyAuthPayload(payload);
+    notify();
+    return user;
   },
   signup: async (name: string, email: string, password: string, role: AuthUser["role"]): Promise<AuthUser> => {
     ensureBackend();
@@ -105,7 +135,9 @@ export const authService = {
       password,
       role,
     });
-    return applyAuthPayload(payload);
+    const user = applyAuthPayload(payload);
+    notify();
+    return user;
   },
   logout: async (): Promise<void> => {
     if (apiClient.useBackend && localStorage.getItem(AUTH_TOKEN_KEY)) {
@@ -120,10 +152,13 @@ export const authService = {
     currentUser = DEFAULT_USER;
     currentTenant = DEFAULT_TENANT;
     tenantList = [];
+    notify();
   },
   getCurrentUser: (): AuthUser => currentUser,
   getTenants: (): Tenant[] => tenantList,
   getCurrentTenant: (): Tenant => currentTenant,
+  getActiveRole: (): "reader" | "author" | "admin" => normalizeRole(currentUser.role),
+  isBootstrapped: (): boolean => bootstrapped,
   switchUser: (userId: string): AuthUser => {
     void userId;
     return currentUser;
@@ -147,18 +182,12 @@ export const authService = {
       currentUser = { ...currentUser, role: activeMembership.role, tenant_id: tenant.tenant_id };
     }
     localStorage.setItem(TENANT_KEY, currentTenant.tenant_id);
+    notify();
     return currentTenant;
   },
   hasRole: (role: AuthUser["role"]): boolean => {
-    const normalize = (input: AuthUser["role"]): "reader" | "author" | "admin" => {
-      if (input === "member") return "reader";
-      if (input === "expert") return "author";
-      if (input === "admin") return "admin";
-      if (input === "author") return "author";
-      return "reader";
-    };
     const hierarchy = { reader: 0, author: 1, admin: 2 };
-    return hierarchy[normalize(currentUser.role)] >= hierarchy[normalize(role)];
+    return hierarchy[normalizeRole(currentUser.role)] >= hierarchy[normalizeRole(role)];
   },
   getAllUsers: (): AuthUser[] => [currentUser],
 };

@@ -29,8 +29,8 @@ export default function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-background via-background to-muted/40">
-      <main className="mx-auto max-w-6xl px-6 py-16 md:py-24">
+    <div className="min-h-screen bg-gradient-to-b from-background via-background to-muted/40 flex flex-col">
+      <main className="mx-auto w-full max-w-6xl px-6 py-16 md:py-24 flex-1">
         <div className="rounded-2xl border bg-card/70 p-8 shadow-sm backdrop-blur md:p-12">
           <span className="inline-flex rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground">
             Knowledge Execution Platform
@@ -120,6 +120,27 @@ export default function LandingPage() {
           </section>
         </div>
       </main>
+      <footer className="border-t subtle-divider bg-background/80 backdrop-blur-md">
+        <div className="mx-auto max-w-6xl px-6 py-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div>
+            <p className="text-sm font-semibold text-foreground">Expertease</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Trusted knowledge execution for authors, readers, and evidence-first collaboration.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3 text-sm">
+            <Link to="/explore/tenants" className="text-muted-foreground hover:text-foreground transition-colors">
+              Explore tenants
+            </Link>
+            <Link to="/login" className="text-muted-foreground hover:text-foreground transition-colors">
+              Sign in
+            </Link>
+            <Link to="/signup" className="text-muted-foreground hover:text-foreground transition-colors">
+              Create account
+            </Link>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

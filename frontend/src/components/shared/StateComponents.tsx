@@ -20,8 +20,8 @@ interface ErrorStateProps {
 
 export function EmptyState({ icon: Icon = FileSearch, title, description, action, className }: EmptyStateProps) {
   return (
-    <div className={cn("flex flex-col items-center justify-center text-center py-16 px-8", className)}>
-      <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-4">
+    <div className={cn("flex flex-col items-center justify-center text-center py-16 px-8 rounded-2xl border bg-card", className)}>
+      <div className="w-16 h-16 rounded-2xl bg-secondary/60 flex items-center justify-center mb-4">
         <Icon className="h-8 w-8 text-muted-foreground" />
       </div>
       <h3 className="text-base font-semibold text-foreground mb-1">{title}</h3>
@@ -39,7 +39,7 @@ export function ErrorState({ title = "Something went wrong", description, onRetr
   const Icon = offline ? WifiOff : AlertCircle;
 
   return (
-    <div className={cn("flex flex-col items-center justify-center text-center py-16 px-8", className)}>
+    <div className={cn("flex flex-col items-center justify-center text-center py-16 px-8 rounded-2xl border bg-card", className)}>
       <div className="w-16 h-16 rounded-2xl bg-destructive/10 flex items-center justify-center mb-4">
         <Icon className="h-8 w-8 text-destructive" />
       </div>
@@ -59,7 +59,7 @@ export function ErrorState({ title = "Something went wrong", description, onRetr
 
 export function SkeletonCard({ lines = 3, className }: { lines?: number; className?: string }) {
   return (
-    <div className={cn("rounded-lg border bg-card p-4 space-y-3 animate-pulse", className)}>
+    <div className={cn("rounded-2xl border bg-card p-5 space-y-3 animate-pulse shadow-sm", className)}>
       <div className="h-4 bg-muted rounded w-3/4" />
       {Array.from({ length: lines - 1 }).map((_, i) => (
         <div key={i} className={cn("h-3 bg-muted rounded", i === lines - 2 ? "w-1/2" : "w-full")} />
