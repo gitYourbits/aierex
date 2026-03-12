@@ -11,6 +11,32 @@ export const queryService = {
       options: { assistant_mode: "public-guide" },
     });
   },
+  askReaderGuide: async (
+    query: string,
+    sessionId?: string,
+  ): Promise<{ answer: string; confidence: number; assistant_mode: string; session_id: string; suggested_kb_ids?: string[] }> => {
+    if (!apiClient.useBackend) {
+      throw new Error("Backend mode is required for querying.");
+    }
+    return apiClient.post("/assistant/reader/ask", {
+      query,
+      session_id: sessionId,
+      options: { assistant_mode: "reader-guide" },
+    });
+  },
+  askAuthorGuide: async (
+    query: string,
+    sessionId?: string,
+  ): Promise<{ answer: string; confidence: number; assistant_mode: string; session_id: string; suggested_kb_ids?: string[]; suggested_thread_ids?: string[] }> => {
+    if (!apiClient.useBackend) {
+      throw new Error("Backend mode is required for querying.");
+    }
+    return apiClient.post("/assistant/author/ask", {
+      query,
+      session_id: sessionId,
+      options: { assistant_mode: "author-guide" },
+    });
+  },
   ask: async (query: string, options?: QueryOptions): Promise<QueryResponse> => {
     if (!apiClient.useBackend) {
       throw new Error("Backend mode is required for querying.");

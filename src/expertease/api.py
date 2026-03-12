@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Iterable, List, Optional
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterable, List, Optional
 
 from expertease.core.models import PlanFeedback, Query, Response, StructuredQueryPlan
 from expertease.serialization import serialize_bundle, serialize_plan, serialize_response
@@ -29,6 +29,7 @@ class QueryRequest:
     user_id: Optional[str] = None
     session_id: Optional[str] = None
     tenant_id: Optional[str] = None
+    metadata: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -109,11 +110,13 @@ class ExperteaseService:
 
     def plan(self, request: QueryRequest) -> PlanResponse:
         self._guard_tenant(request.tenant_id)
+        metadata = {"memory_context": self._memory_context(request)}
+        metadata.update(request.metadata or {})
         query = Query(
             text=request.text,
             user_id=request.user_id,
             session_id=request.session_id,
-            metadata={"memory_context": self._memory_context(request)},
+            metadata=metadata,
         )
         plan = self.query_engine.plan(query)
         if request.tenant_id:
@@ -122,11 +125,13 @@ class ExperteaseService:
 
     def retrieve(self, request: QueryRequest) -> RetrievalResponse:
         self._guard_tenant(request.tenant_id)
+        metadata = {"memory_context": self._memory_context(request)}
+        metadata.update(request.metadata or {})
         query = Query(
             text=request.text,
             user_id=request.user_id,
             session_id=request.session_id,
-            metadata={"memory_context": self._memory_context(request)},
+            metadata=metadata,
         )
         plan = self.query_engine.plan(query)
         if request.tenant_id:
@@ -136,11 +141,13 @@ class ExperteaseService:
 
     def answer(self, request: QueryRequest) -> AnswerResponse:
         self._guard_tenant(request.tenant_id)
+        metadata = {"memory_context": self._memory_context(request)}
+        metadata.update(request.metadata or {})
         query = Query(
             text=request.text,
             user_id=request.user_id,
             session_id=request.session_id,
-            metadata={"memory_context": self._memory_context(request)},
+            metadata=metadata,
         )
         plan = self.query_engine.plan(query)
         if request.tenant_id:

@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
-import type { Knowledgebase, KBDocument, KBIngestionEvent, LinkedAuthor, TrustSignal } from "@/types";
+import { authService } from "@/services/authService";
+import { chatService } from "@/services/chatService";
+import { subscriptionService } from "@/services/subscriptionService";
+import type { ChatRoom, Knowledgebase, KBDocument, KBIngestionEvent, LinkedAuthor, TrustSignal } from "@/types";
 import { TrustBadge } from "@/components/shared/TrustBadge";
 import { ConfidenceMeter } from "@/components/shared/ConfidenceMeter";
 import { SkeletonList } from "@/components/shared/StateComponents";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, Upload, FileText, Clock, User, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus } from "lucide-react";
+import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 const docStatusConfig = {
@@ -24,15 +27,20 @@ export default function KBDetailPage() {
   const location = useLocation();
   const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
   const { toast } = useToast();
+  const user = authService.getCurrentUser();
   const [kb, setKb] = useState<Knowledgebase | null>(null);
   const [docs, setDocs] = useState<KBDocument[]>([]);
   const [events, setEvents] = useState<KBIngestionEvent[]>([]);
   const [authors, setAuthors] = useState<LinkedAuthor[]>([]);
   const [signals, setSignals] = useState<TrustSignal[]>([]);
+  const [kbChats, setKbChats] = useState<ChatRoom[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [subscribed, setSubscribed] = useState(false);
+  const [subscriptionBusy, setSubscriptionBusy] = useState(false);
+  const [creatingChat, setCreatingChat] = useState(false);
 
   useEffect(() => {
     if (!kb_id) return;
@@ -53,6 +61,26 @@ export default function KBDetailPage() {
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load knowledgebase details."))
       .finally(() => setLoading(false));
   }, [kb_id]);
+
+  useEffect(() => {
+    if (!kb_id || prefix !== "/reader") {
+      setKbChats([]);
+      return;
+    }
+    chatService.list(kb_id).then(setKbChats).catch(() => setKbChats([]));
+  }, [kb_id, prefix]);
+
+  useEffect(() => {
+    const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
+    if (normalizedRole !== "reader" || !kb) {
+      setSubscribed(false);
+      return;
+    }
+    subscriptionService
+      .list()
+      .then((rows) => setSubscribed(rows.some((row) => row.tenant_id === kb.tenant_id)))
+      .catch(() => setSubscribed(false));
+  }, [kb, user.role]);
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
@@ -78,14 +106,61 @@ export default function KBDetailPage() {
   if (loading) return <div className="p-6"><SkeletonList count={4} /></div>;
   if (error) return <div className="p-6 text-confidence-low">{error}</div>;
   if (!kb) return <div className="p-6 text-muted-foreground">Knowledgebase not found.</div>;
+  const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
+  const canManage = normalizedRole === "admin" || ((normalizedRole === "author" || normalizedRole === "expert") && user.user_id === kb.owner_id);
+  const canUpload = canManage && prefix === "/author";
+  const toggleSubscription = async () => {
+    if (normalizedRole !== "reader" || subscriptionBusy) {
+      return;
+    }
+    setSubscriptionBusy(true);
+    try {
+      if (subscribed) {
+        await subscriptionService.unsubscribe(kb.tenant_id);
+        setSubscribed(false);
+        toast({ title: "Subscription removed", description: "This author's published KBs will appear less prominently in your feed." });
+      } else {
+        await subscriptionService.subscribe(kb.tenant_id);
+        setSubscribed(true);
+        toast({ title: "Subscribed", description: "This author's published KBs will now be boosted in your feed and dashboard." });
+      }
+    } catch (err) {
+      toast({
+        title: subscribed ? "Could not unsubscribe" : "Could not subscribe",
+        description: err instanceof Error ? err.message : "Subscription update failed.",
+        variant: "destructive",
+      });
+    } finally {
+      setSubscriptionBusy(false);
+    }
+  };
+
+  const createReaderChat = async () => {
+    if (!kb_id || creatingChat) {
+      return;
+    }
+    setCreatingChat(true);
+    try {
+      const chat = await chatService.create({ kb_id, title: `Chat for ${kb?.name ?? "KB"}` });
+      navigate(`/reader/query/chats/${chat.chat_id}`);
+    } catch (err) {
+      toast({
+        title: "Could not create chat",
+        description: err instanceof Error ? err.message : "Chat creation failed.",
+        variant: "destructive",
+      });
+    } finally {
+      setCreatingChat(false);
+    }
+  };
 
   return (
     <div className="p-6 space-y-6 max-w-5xl mx-auto">
       {/* Header */}
       <div>
-        <button onClick={() => navigate(`${prefix}/knowledgebases`)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
+        <button onClick={() => navigate(prefix === "/reader" ? "/reader/feed" : `${prefix}/knowledgebases`)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
           <ArrowLeft className="h-4 w-4" />
-          Back to Knowledgebases
+          {prefix === "/reader" ? "Back to Feed" : "Back to Knowledgebases"}
         </button>
         <div className="flex items-start justify-between flex-wrap gap-4">
           <div>
@@ -100,10 +175,28 @@ export default function KBDetailPage() {
               ))}
             </div>
           </div>
-          <Button className="gap-2" onClick={() => navigate(`${prefix}/query/studio?kb=${kb_id}`)}>
-            <Upload className="h-4 w-4" />
-            Query this KB
-          </Button>
+          <div className="flex gap-2 flex-wrap">
+            {normalizedRole === "reader" && (
+              <Button variant={subscribed ? "outline" : "secondary"} onClick={toggleSubscription} disabled={subscriptionBusy}>
+                {subscribed ? "Subscribed" : "Subscribe"}
+              </Button>
+            )}
+            {prefix === "/reader" && (
+              <Button variant="outline" className="gap-2" onClick={createReaderChat} disabled={creatingChat}>
+                <MessageSquare className="h-4 w-4" />
+                {creatingChat ? "Creating..." : "Start New Chat"}
+              </Button>
+            )}
+            {prefix === "/reader" && (
+              <Button
+                className="gap-2"
+                onClick={() => navigate(`/reader/query/studio?kb=${kb_id}`)}
+              >
+                <Upload className="h-4 w-4" />
+                Query this KB
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -126,12 +219,49 @@ export default function KBDetailPage() {
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="documents">Documents ({docs.length})</TabsTrigger>
-          <TabsTrigger value="ingestion">Ingestion Log</TabsTrigger>
+          {canManage && <TabsTrigger value="ingestion">Ingestion Log</TabsTrigger>}
           <TabsTrigger value="authors">Authors ({authors.length})</TabsTrigger>
           <TabsTrigger value="trust">Trust Signals</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-4 mt-4">
+          {prefix === "/reader" && (
+            <div className="rounded-xl border bg-card p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div>
+                  <h3 className="font-semibold">Query This KB</h3>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    This KB detail page is your reader hub. Start a persistent KB chat, run a quick one-off query, or reopen an existing chat scoped to this knowledgebase.
+                  </p>
+                </div>
+                <div className="flex gap-2 flex-wrap">
+                  <Button variant="outline" onClick={createReaderChat} disabled={creatingChat} className="gap-2">
+                    <Plus className="h-4 w-4" />
+                    New Chat
+                  </Button>
+                  <Button onClick={() => navigate(`/reader/query/studio?kb=${kb_id}`)}>Quick Query</Button>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {kbChats.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No chats yet for this KB. Start one and the history will stay attached to this knowledgebase.</p>
+                ) : (
+                  kbChats.slice(0, 6).map((chat) => (
+                    <button
+                      key={chat.chat_id}
+                      onClick={() => navigate(`/reader/query/chats/${chat.chat_id}`)}
+                      className="w-full rounded-lg border bg-background px-4 py-3 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
+                    >
+                      <p className="font-medium">{chat.title}</p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {chat.message_count} messages · {new Date(chat.updated_at).toLocaleString()}
+                      </p>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
           <div className="rounded-xl border bg-card p-5">
             <h3 className="font-semibold mb-3">Trust Score</h3>
             <ConfidenceMeter confidence={kb.trust_score / 100} size="lg" />
@@ -149,29 +279,34 @@ export default function KBDetailPage() {
         </TabsContent>
 
         <TabsContent value="documents" className="mt-4 space-y-4">
-          {/* Upload zone */}
-          <div
-            onDrop={handleDrop}
-            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-            onDragLeave={() => setDragOver(false)}
-            className={cn(
-              "border-2 border-dashed rounded-xl p-8 text-center transition-colors",
-              dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/40"
-            )}
-          >
-            {uploading ? (
-              <div className="flex flex-col items-center gap-2">
-                <Loader2 className="h-8 w-8 text-primary animate-spin" />
-                <p className="text-sm font-medium">Uploading and indexing...</p>
-              </div>
-            ) : (
-              <div className="flex flex-col items-center gap-2">
-                <Upload className="h-8 w-8 text-muted-foreground" />
-                <p className="text-sm font-medium">Drag & drop files here</p>
-                <p className="text-xs text-muted-foreground">Supports PDF, DOCX, TXT, CSV</p>
-              </div>
-            )}
-          </div>
+          {canUpload ? (
+            <div
+              onDrop={handleDrop}
+              onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+              onDragLeave={() => setDragOver(false)}
+              className={cn(
+                "border-2 border-dashed rounded-xl p-8 text-center transition-colors",
+                dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/40"
+              )}
+            >
+              {uploading ? (
+                <div className="flex flex-col items-center gap-2">
+                  <Loader2 className="h-8 w-8 text-primary animate-spin" />
+                  <p className="text-sm font-medium">Uploading and indexing...</p>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-2">
+                  <Upload className="h-8 w-8 text-muted-foreground" />
+                  <p className="text-sm font-medium">Drag & drop files here</p>
+                  <p className="text-xs text-muted-foreground">Supports PDF, DOCX, TXT, CSV</p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-xl border bg-muted/40 p-4 text-sm text-muted-foreground">
+              This is a published knowledgebase. Readers can inspect its indexed documents and run queries, while document management stays private to the author.
+            </div>
+          )}
 
           <div className="space-y-2">
             {docs.map((doc) => {
@@ -196,25 +331,27 @@ export default function KBDetailPage() {
           </div>
         </TabsContent>
 
-        <TabsContent value="ingestion" className="mt-4">
-          <div className="rounded-xl border bg-card divide-y divide-border">
-            {events.map((ev) => (
-              <div key={ev.event_id} className="flex items-start gap-3 p-4">
-                <div className={cn("w-2 h-2 rounded-full mt-1.5 shrink-0", {
-                  "bg-confidence-high": ev.event_type === "completed",
-                  "bg-confidence-med": ev.event_type === "indexing",
-                  "bg-confidence-low": ev.event_type === "failed",
-                  "bg-primary": ev.event_type === "upload",
-                })} />
-                <div className="flex-1">
-                  <p className="text-sm font-medium capitalize">{ev.event_type}</p>
-                  <p className="text-xs text-muted-foreground">{ev.message}</p>
+        {canManage && (
+          <TabsContent value="ingestion" className="mt-4">
+            <div className="rounded-xl border bg-card divide-y divide-border">
+              {events.map((ev) => (
+                <div key={ev.event_id} className="flex items-start gap-3 p-4">
+                  <div className={cn("w-2 h-2 rounded-full mt-1.5 shrink-0", {
+                    "bg-confidence-high": ev.event_type === "completed",
+                    "bg-confidence-med": ev.event_type === "indexing",
+                    "bg-confidence-low": ev.event_type === "failed",
+                    "bg-primary": ev.event_type === "upload",
+                  })} />
+                  <div className="flex-1">
+                    <p className="text-sm font-medium capitalize">{ev.event_type}</p>
+                    <p className="text-xs text-muted-foreground">{ev.message}</p>
+                  </div>
+                  <p className="text-xs text-muted-foreground shrink-0">{new Date(ev.created_at).toLocaleString()}</p>
                 </div>
-                <p className="text-xs text-muted-foreground shrink-0">{new Date(ev.created_at).toLocaleString()}</p>
-              </div>
-            ))}
-          </div>
-        </TabsContent>
+              ))}
+            </div>
+          </TabsContent>
+        )}
 
         <TabsContent value="authors" className="mt-4">
           <div className="space-y-2">

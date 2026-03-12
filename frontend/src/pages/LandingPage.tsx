@@ -5,7 +5,7 @@ import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { queryService } from "@/services/queryService";
 
 export default function LandingPage() {
-  const [publicData, setPublicData] = useState<{ hot_kbs: Array<{ kb_id: string; name: string; domain: string }>; hot_authors: Array<{ author_id: string; name: string }>; discussion_topics: Array<{ topic: string; score: number }> }>({ hot_kbs: [], hot_authors: [], discussion_topics: [] });
+  const [publicData, setPublicData] = useState<{ hot_kbs: Array<{ kb_id: string; name: string; domain: string; tags?: string[] }>; hot_authors: Array<{ author_id: string; name: string }>; discussion_topics: Array<{ topic: string; score: number }> }>({ hot_kbs: [], hot_authors: [], discussion_topics: [] });
   const [query, setQuery] = useState("");
   const [answer, setAnswer] = useState<string | null>(null);
   if (authService.isAuthenticated()) {
@@ -85,12 +85,20 @@ export default function LandingPage() {
             </p>
           </section>
         </div>
+        {publicData.hot_kbs.some((kb) => kb.tags?.includes("seeded")) && (
+          <div className="mt-6 rounded-xl border border-amber-300/40 bg-amber-50/60 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/20 dark:text-amber-200">
+            Demo seed content is visible on this environment for testing. It is intentionally marked so it can be removed during production cutover.
+          </div>
+        )}
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           <section className="rounded-xl border bg-card p-5">
             <h3 className="font-semibold text-sm">Hot KBs</h3>
             <ul className="mt-2 text-sm text-muted-foreground space-y-1">
               {publicData.hot_kbs.slice(0, 5).map((kb) => (
-                <li key={kb.kb_id}>{kb.name}</li>
+                <li key={kb.kb_id}>
+                  {kb.name}
+                  {kb.tags?.includes("seeded") ? " (demo)" : ""}
+                </li>
               ))}
             </ul>
           </section>

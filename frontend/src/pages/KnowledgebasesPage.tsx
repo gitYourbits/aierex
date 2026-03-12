@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
+import { threadService } from "@/services/threadService";
 import { authService } from "@/services/authService";
-import type { Knowledgebase } from "@/types";
+import type { Knowledgebase, Thread } from "@/types";
 import { TrustBadge } from "@/components/shared/TrustBadge";
 import { ConfidenceMeter } from "@/components/shared/ConfidenceMeter";
 import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { Database, Plus, Search, FileText, Zap, Clock, Filter } from "lucide-react";
+import { Database, Plus, Search, FileText, Zap, Clock, MessageSquare } from "lucide-react";
 
 const STATUS_COLORS: Record<string, string> = {
   active: "bg-confidence-high-bg text-confidence-high",
@@ -56,6 +57,16 @@ function KBCard({ kb, onClick }: { kb: Knowledgebase; onClick: () => void }) {
       </div>
 
       <div className="flex flex-wrap gap-1">
+        {kb.is_subscribed && (
+          <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">
+            subscribed
+          </span>
+        )}
+        {kb.tags.includes("seeded") && (
+          <span className="text-xs bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full dark:bg-amber-950/20 dark:text-amber-200">
+            demo
+          </span>
+        )}
         {kb.tags.slice(0, 4).map((tag) => (
           <span key={tag} className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
             {tag}
@@ -71,6 +82,7 @@ function KBCard({ kb, onClick }: { kb: Knowledgebase; onClick: () => void }) {
 
 export default function KnowledgebasesPage() {
   const [kbs, setKbs] = useState<Knowledgebase[]>([]);
+  const [threads, setThreads] = useState<Thread[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -99,6 +111,14 @@ export default function KnowledgebasesPage() {
         if (!cancelled) {
           setKbs(data);
           setError(null);
+        }
+        if (prefix === "/author") {
+          const threadRows = await threadService.list().catch(() => []);
+          if (!cancelled) {
+            setThreads(threadRows);
+          }
+        } else if (!cancelled) {
+          setThreads([]);
         }
       } catch (err) {
         if (prefix === "/reader") {
@@ -135,6 +155,15 @@ export default function KnowledgebasesPage() {
     const matchesStatus = statusFilter === "all" || kb.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
+  const threadMatches = prefix === "/author" && search.trim()
+    ? threads.filter((thread) => {
+        const needle = search.toLowerCase();
+        return (
+          thread.title.toLowerCase().includes(needle) ||
+          thread.tags.some((tag) => tag.toLowerCase().includes(needle))
+        );
+      })
+    : [];
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
@@ -142,9 +171,13 @@ export default function KnowledgebasesPage() {
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Knowledgebases</h1>
-          <p className="text-sm text-muted-foreground mt-1">Manage your knowledge repositories and document collections.</p>
+          <p className="text-sm text-muted-foreground mt-1">
+            {prefix === "/author"
+              ? "Manage your published knowledge repositories and document collections."
+              : "Explore published knowledgebases, search by topic, and jump into queries."}
+          </p>
         </div>
-        {canCreate && (
+        {canCreate && prefix === "/author" && (
           <Button onClick={() => navigate(`${prefix}/knowledgebases/new`)} className="gap-2">
             <Plus className="h-4 w-4" />
             New Knowledgebase
@@ -189,14 +222,48 @@ export default function KnowledgebasesPage() {
         <EmptyState
           icon={Database}
           title="No knowledgebases found"
-          description="Try adjusting your search or filters, or create a new knowledgebase."
-          action={canCreate ? { label: "Create Knowledgebase", onClick: () => navigate(`${prefix}/knowledgebases/new`) } : undefined}
+          description={prefix === "/author" ? "Try adjusting your search or filters, or create a new knowledgebase." : "Try adjusting your search or browse trending published knowledge."}
+          action={canCreate && prefix === "/author" ? { label: "Create Knowledgebase", onClick: () => navigate(`${prefix}/knowledgebases/new`) } : undefined}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filtered.map((kb) => (
             <KBCard key={kb.kb_id} kb={kb} onClick={() => navigate(`${prefix}/knowledgebases/${kb.kb_id}`)} />
           ))}
+        </div>
+      )}
+      {prefix === "/author" && search.trim() && (
+        <div className="rounded-xl border bg-card p-5 space-y-3">
+          <div>
+            <h2 className="font-semibold text-foreground">Matching Discussions</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Search results here are limited to discussions tied to your owned work.
+            </p>
+          </div>
+          {threadMatches.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No related discussions matched this search.</p>
+          ) : (
+            <div className="space-y-2">
+              {threadMatches.slice(0, 6).map((thread) => (
+                <button
+                  key={thread.thread_id}
+                  type="button"
+                  onClick={() => navigate(`/author/community/${thread.thread_id}`)}
+                  className="w-full rounded-lg border bg-background p-4 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-medium">{thread.title}</p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {thread.status} · {thread.message_count} messages · {thread.tags.slice(0, 3).join(", ") || "discussion"}
+                      </p>
+                    </div>
+                    <MessageSquare className="h-4 w-4 text-muted-foreground shrink-0" />
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { threadService } from "@/services/threadService";
 import { apiClient } from "@/services/apiClient";
@@ -12,7 +12,15 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { MessageSquare, Plus, Search, CheckCircle, XCircle, Clock, Tag } from "lucide-react";
 
-function ThreadCard({ thread, onClick }: { thread: Thread; onClick: () => void }) {
+function ThreadCard({
+  thread,
+  onClick,
+  kbNameMap,
+}: {
+  thread: Thread;
+  onClick: () => void;
+  kbNameMap: Map<string, string>;
+}) {
   const priorityColor = {
     low: "bg-muted text-muted-foreground",
     medium: "bg-confidence-med-bg text-confidence-med",
@@ -40,9 +48,9 @@ function ThreadCard({ thread, onClick }: { thread: Thread; onClick: () => void }
       </div>
       {(thread.kb_ids.length > 0 || thread.metadata.references?.chat_id) && (
         <p className="text-xs text-muted-foreground">
-          Linked: {thread.kb_ids.length > 0 ? `KBs (${thread.kb_ids.join(", ")})` : "No KB"}
+          Linked: {thread.kb_ids.length > 0 ? `KBs (${thread.kb_ids.map((kbId) => kbNameMap.get(kbId) ?? kbId).join(", ")})` : "No KB"}
           {thread.metadata.references?.chat_id ? ` · Chat ${thread.metadata.references.chat_id}` : ""}
-          {(thread.metadata.references?.referenced_doc_ids ?? []).length > 0 ? ` · Docs ${(thread.metadata.references?.referenced_doc_ids ?? []).join(", ")}` : ""}
+          {(thread.metadata.references?.referenced_doc_ids ?? []).length > 0 ? ` · ${thread.metadata.references?.referenced_doc_ids?.length} linked document(s)` : ""}
         </p>
       )}
       <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap">
@@ -73,23 +81,16 @@ export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "
   const [docs, setDocs] = useState<KBDocument[]>([]);
   const [selectedKbId, setSelectedKbId] = useState("");
   const [selectedDocId, setSelectedDocId] = useState("");
-  const [kbAuthorId, setKbAuthorId] = useState("");
   const [referenceNote, setReferenceNote] = useState("");
   const navigate = useNavigate();
   const basePath = mode === "author" ? "/author/community" : "/reader/community";
 
   const user = authService.getCurrentUser();
+  const kbNameMap = useMemo(() => new Map(kbs.map((kb) => [kb.kb_id, kb.name])), [kbs]);
   useEffect(() => {
     const loader = mode === "reader" ? apiClient.get<Thread[]>("/feed/threads") : threadService.list();
     loader
-      .then((data) => {
-        if (mode === "author") {
-          const mine = data.filter((item) => item.created_by === user.user_id || item.kb_ids.length > 0);
-          setThreads(mine);
-        } else {
-          setThreads(data);
-        }
-      })
+      .then((data) => setThreads(data))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load threads."))
       .finally(() => setLoading(false));
     knowledgebaseService
@@ -110,7 +111,15 @@ export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "
       .catch(() => setDocs([]));
   }, [selectedKbId]);
 
-  const filtered = threads.filter((t) => {
+  const visibleThreads = useMemo(() => {
+    if (mode !== "author") {
+      return threads;
+    }
+    const manageableKbIds = new Set(kbs.map((kb) => kb.kb_id));
+    return threads.filter((item) => item.created_by === user.user_id || item.kb_ids.some((kbId) => manageableKbIds.has(kbId)));
+  }, [kbs, mode, threads, user.user_id]);
+
+  const filtered = visibleThreads.filter((t) => {
     const matchesSearch = t.title.toLowerCase().includes(search.toLowerCase()) || t.tags.some((tag) => tag.toLowerCase().includes(search.toLowerCase()));
     const matchesStatus = statusFilter === "all" || t.status === statusFilter;
     return matchesSearch && matchesStatus;
@@ -126,7 +135,6 @@ export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "
         metadata: {
           priority: "medium",
           references: {
-            kb_author_id: kbAuthorId.trim() || undefined,
             referenced_doc_ids: selectedDocId ? [selectedDocId] : [],
             reference_note: referenceNote.trim() || undefined,
           },
@@ -138,7 +146,6 @@ export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "
       setNewTitle("");
       setSelectedKbId("");
       setSelectedDocId("");
-      setKbAuthorId("");
       setReferenceNote("");
       navigate(`${basePath}/${thread.thread_id}`);
     } catch (err) {
@@ -192,11 +199,6 @@ export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "
               ))}
             </select>
             <Input
-              value={kbAuthorId}
-              onChange={(e) => setKbAuthorId(e.target.value)}
-              placeholder="Optional: KB author id reference"
-            />
-            <Input
               value={referenceNote}
               onChange={(e) => setReferenceNote(e.target.value)}
               placeholder="Optional: caveat / claim reference note"
@@ -230,7 +232,14 @@ export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "
         <EmptyState icon={MessageSquare} title="No threads found" description="Be the first to open a discussion thread." action={{ label: "Create Thread", onClick: () => setShowCreate(true) }} />
       ) : (
         <div className="space-y-3">
-          {filtered.map((t) => <ThreadCard key={t.thread_id} thread={t} onClick={() => navigate(`${basePath}/${t.thread_id}`)} />)}
+          {filtered.map((t) => (
+            <ThreadCard
+              key={t.thread_id}
+              thread={t}
+              kbNameMap={kbNameMap}
+              onClick={() => navigate(`${basePath}/${t.thread_id}`)}
+            />
+          ))}
         </div>
       )}
     </div>

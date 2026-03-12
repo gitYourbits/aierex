@@ -2,7 +2,7 @@ import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import {
-  LayoutDashboard, Database, Search, MessageSquare, Shield, Settings, ChevronLeft, ChevronRight, Zap,
+  LayoutDashboard, Database, MessageSquare, Shield, Settings, ChevronLeft, ChevronRight, Zap,
 } from "lucide-react";
 import { authService } from "@/services/authService";
 import { TrustBadge } from "@/components/shared/TrustBadge";
@@ -29,7 +29,6 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       : [
           { to: `${prefix}/feed`, icon: Database, label: "Knowledge Feed", end: true },
           { to: `${prefix}/dashboard`, icon: LayoutDashboard, label: "Dashboard" },
-          { to: `${prefix}/query`, icon: Search, label: "Query Studio" },
           { to: `${prefix}/community`, icon: MessageSquare, label: "Community" },
           { to: `${prefix}/settings`, icon: Settings, label: "Settings" },
         ];

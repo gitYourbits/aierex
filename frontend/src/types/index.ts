@@ -93,7 +93,7 @@ export interface QueryOptions {
   tone: "beginner" | "concise" | "expert";
   opposing_views: boolean;
   step_by_step: boolean;
-  assistant_mode?: "core-rag" | "reader-personal" | "author-ops" | "public-guide";
+  assistant_mode?: "core-rag" | "reader-personal" | "author-ops" | "public-guide" | "reader-guide" | "author-guide" | "thread-helper";
   scope_kb_ids?: string[];
   scope_doc_ids?: string[];
   scope_author_ids?: string[];
@@ -138,20 +138,31 @@ export interface QueryResponse {
   metadata: {
     model: string;
     kb_ids: string[];
+    doc_ids?: string[];
+    doc_titles?: string[];
     query_time_ms: number;
     generated_at: string;
     tone: string;
     tokens_used: number;
+    assistant_mode?: string;
+    llm_synthesis_used?: boolean;
+    llm_context_tokens_used?: number;
+    llm_context_budget_tokens?: number;
+    llm_context_recent_turns?: number;
+    llm_context_cross_chat_items?: number;
   };
 }
 
 export interface ChatRoom {
   chat_id: string;
   tenant_id: string;
+  owner_tenant_id?: string;
   user_id: string;
   kb_id?: string;
+  kb_name?: string;
   doc_scope?: "all" | "specific";
   doc_ids?: string[];
+  doc_titles?: string[];
   title: string;
   created_at: string;
   updated_at: string;
@@ -226,6 +237,10 @@ export interface Knowledgebase {
   query_count: number;
   tags: string[];
   is_public?: boolean;
+  is_subscribed?: boolean;
+  personalization_score?: number;
+  ranking_reason?: string;
+  ranking_reason_detail?: string;
   tenant_id: string;
   created_at: string;
   updated_at: string;
@@ -262,6 +277,8 @@ export interface Thread {
   validation_count: number;
   rejection_count: number;
   linked_claims: string[];
+  is_public?: boolean;
+  can_resolve?: boolean;
   resolution_note?: string;
   metadata: {
     confidence_impact?: number;
@@ -275,6 +292,14 @@ export interface Thread {
       reference_note?: string;
     };
   };
+}
+
+export interface Subscription {
+  tenant_id: string;
+  name: string;
+  domain: string;
+  plan: string;
+  subscribed_at: string;
 }
 
 // ---- Reputation ----
@@ -365,7 +390,16 @@ export interface ActivityItem {
   description: string;
   actor_name: string;
   created_at: string;
-  metadata?: Record<string, unknown>;
+  metadata?: {
+    path?: string;
+    label?: string;
+    chat_id?: string;
+    kb_id?: string;
+    thread_id?: string;
+    query_id?: string;
+    tenant_id?: string;
+    [key: string]: unknown;
+  };
 }
 
 // ---- Audit Log ----

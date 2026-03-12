@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
   Search, Zap, ChevronDown, ChevronUp, ThumbsUp, ThumbsDown, AlertTriangle,
-  Users, MessageSquare, CheckCircle, Clock, BookOpen, Layers, ArrowRight,
+  Users, MessageSquare, CheckCircle, Clock,
 } from "lucide-react";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { useToast } from "@/hooks/use-toast";
@@ -27,11 +27,13 @@ function QueryComposer({
   loading,
   kbs,
   initialKbIds,
+  lockedKbScope,
 }: {
   onSubmit: (q: string, opts: QueryOptions) => void;
   loading: boolean;
   kbs: { kb_id: string; name: string }[];
   initialKbIds: string[];
+  lockedKbScope: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [showOptions, setShowOptions] = useState(false);
@@ -53,7 +55,7 @@ function QueryComposer({
         <textarea
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Ask a question across your knowledge base... (e.g., 'What is the efficacy of pembrolizumab in stage III NSCLC?')"
+          placeholder={lockedKbScope ? "Ask a quick question about this selected KB..." : "Ask a question across your knowledge base..."}
           className="w-full pl-12 pr-4 py-3.5 rounded-lg bg-muted border-0 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring transition-shadow min-h-[80px]"
           rows={3}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) handleSubmit(e as any); }}
@@ -99,14 +101,21 @@ function QueryComposer({
             </div>
             {/* KB Scope */}
             <div className="sm:col-span-2">
-              <p className="text-xs font-medium mb-2 text-muted-foreground">Scope to KBs (leave empty for all)</p>
+              <p className="text-xs font-medium mb-2 text-muted-foreground">
+                {lockedKbScope ? "KB scope is locked from the selected KB." : "Scope to KBs (leave empty for all)"}
+              </p>
               <div className="flex flex-wrap gap-2">
                 {kbs.map((kb) => (
                   <button key={kb.kb_id} type="button"
-                    onClick={() => setSelectedKBs((prev) => prev.includes(kb.kb_id) ? prev.filter((id) => id !== kb.kb_id) : [...prev, kb.kb_id])}
+                    onClick={() => {
+                      if (lockedKbScope) return;
+                      setSelectedKBs((prev) => prev.includes(kb.kb_id) ? prev.filter((id) => id !== kb.kb_id) : [...prev, kb.kb_id]);
+                    }}
                     className={cn("text-xs px-2.5 py-1 rounded-full border transition-colors",
                       selectedKBs.includes(kb.kb_id) ? "bg-primary/10 text-primary border-primary/40" : "border-border text-muted-foreground hover:bg-muted"
-                    )}>
+                    )}
+                    disabled={lockedKbScope}
+                  >
                     {kb.name.split(" ").slice(0, 3).join(" ")}
                   </button>
                 ))}
@@ -261,6 +270,7 @@ export default function QueryStudioPage() {
   const initialQuery = searchParams.get("q") ?? "";
   const initialKb = searchParams.get("kb");
   const initialKbIds = initialKb ? [initialKb] : [];
+  const lockedKbScope = prefix === "/reader" && initialKbIds.length > 0;
 
   const handleSubmit = async (query: string, opts: QueryOptions) => {
     setLoading(true);
@@ -282,16 +292,33 @@ export default function QueryStudioPage() {
       .then((kbs) => setKbOptions(kbs.map((kb) => ({ kb_id: kb.kb_id, name: kb.name }))))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load KB scope options."));
 
-    if (initialQuery) handleSubmit(initialQuery, { tone: "expert", opposing_views: false, step_by_step: false });
+    if (initialQuery) {
+      void handleSubmit(initialQuery, {
+        tone: "expert",
+        opposing_views: false,
+        step_by_step: false,
+        scope_kb_ids: initialKbIds.length > 0 ? initialKbIds : undefined,
+      });
+    }
   }, []);
 
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">Query Studio</h1>
-        <p className="text-sm text-muted-foreground mt-1">Ask questions across your knowledge bases with evidence-first, cited answers.</p>
+        <h1 className="text-2xl font-bold text-foreground">{prefix === "/author" ? "Legacy KB Query" : "Query Studio"}</h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          {prefix === "/author"
+            ? "This author route remains available as a fallback during transition, but it is no longer the primary author workflow."
+            : "Ask questions across your knowledge bases with evidence-first, cited answers."}
+        </p>
       </div>
-      <QueryComposer onSubmit={handleSubmit} loading={loading} kbs={kbOptions} initialKbIds={initialKbIds} />
+      <QueryComposer
+        onSubmit={handleSubmit}
+        loading={loading}
+        kbs={kbOptions}
+        initialKbIds={initialKbIds}
+        lockedKbScope={lockedKbScope}
+      />
       {error && <p className="text-sm text-confidence-low">{error}</p>}
       {loading && (
         <div className="rounded-xl border bg-card p-8 flex flex-col items-center gap-4">
@@ -307,19 +334,10 @@ export default function QueryStudioPage() {
         <AnswerPanel response={response} onNavigateThread={(id) => navigate(`${prefix}/community/${id}`)} />
       )}
       {!response && !loading && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {[
-            { q: "What is the efficacy of pembrolizumab in stage III NSCLC?", icon: BookOpen },
-            { q: "What are the key risks in Basel III stress testing?", icon: Layers },
-            { q: "Is RLHF sufficient for alignment at GPT-4 scale?", icon: Zap },
-          ].map(({ q, icon: Icon }) => (
-            <button key={q} onClick={() => handleSubmit(q, { tone: "expert", opposing_views: false, step_by_step: false })}
-              className="text-left rounded-xl border bg-card p-4 hover:border-primary/40 hover:bg-primary/5 transition-colors card-hover group">
-              <Icon className="h-5 w-5 text-muted-foreground mb-3 group-hover:text-primary transition-colors" />
-              <p className="text-sm font-medium">{q}</p>
-              <ArrowRight className="h-4 w-4 text-muted-foreground mt-2 group-hover:text-primary transition-colors" />
-            </button>
-          ))}
+        <div className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">
+          {lockedKbScope
+            ? "This quick query is locked to the KB you selected from the reader feed."
+            : "Choose scope and ask a focused question to generate an evidence-first answer."}
         </div>
       )}
     </div>

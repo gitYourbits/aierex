@@ -16,6 +16,8 @@ import ChatListPage from "./pages/ChatListPage";
 import ChatRoomPage from "./pages/ChatRoomPage";
 import CommunityPage from "./pages/CommunityPage";
 import ThreadDetailPage from "./pages/ThreadDetailPage";
+import ReaderAssistantPage from "./pages/ReaderAssistantPage";
+import AuthorAssistantPage from "./pages/AuthorAssistantPage";
 import TrustPage from "./pages/TrustPage";
 import SettingsPage from "./pages/SettingsPage";
 import NotFound from "./pages/NotFound";
@@ -151,6 +153,14 @@ const App = () => {
                 }
               />
               <Route
+                path="/author/assistant"
+                element={
+                  <RequireRole role="author">
+                    <AuthorAssistantPage />
+                  </RequireRole>
+                }
+              />
+              <Route
                 path="/author/trust"
                 element={
                   <RequireRole role="author">
@@ -244,6 +254,14 @@ const App = () => {
                 element={
                   <RequireRole role="reader">
                     <ChatRoomPage />
+                  </RequireRole>
+                }
+              />
+              <Route
+                path="/reader/assistant"
+                element={
+                  <RequireRole role="reader">
+                    <ReaderAssistantPage />
                   </RequireRole>
                 }
               />

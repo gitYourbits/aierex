@@ -6,11 +6,11 @@ const TENANT_KEY = "expertease_tenant_id";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = localStorage.getItem(AUTH_TOKEN_KEY);
-  const tenantId = localStorage.getItem(TENANT_KEY) || "t-001";
+  const tenantId = localStorage.getItem(TENANT_KEY);
   const res = await fetch(`${API_BASE}${path}`, {
     headers: {
       "Content-Type": "application/json",
-      "x-tenant-id": tenantId,
+      ...(tenantId ? { "x-tenant-id": tenantId } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers || {}),
     },
@@ -50,11 +50,11 @@ export const apiClient = {
     }),
   postForm: async <T>(path: string, form: FormData): Promise<T> => {
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
-    const tenantId = localStorage.getItem(TENANT_KEY) || "t-001";
+    const tenantId = localStorage.getItem(TENANT_KEY);
     const res = await fetch(`${API_BASE}${path}`, {
       method: "POST",
       headers: {
-        "x-tenant-id": tenantId,
+        ...(tenantId ? { "x-tenant-id": tenantId } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: form,

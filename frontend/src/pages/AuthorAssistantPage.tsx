@@ -1,0 +1,210 @@
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowLeft, Compass, Send } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { knowledgebaseService } from "@/services/knowledgebaseService";
+import { queryService } from "@/services/queryService";
+import { threadService } from "@/services/threadService";
+import type { Knowledgebase, Thread } from "@/types";
+
+type GuideMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+};
+
+const SESSION_KEY = "expertease_author_guide_session";
+
+function getSessionId(): string {
+  const existing = sessionStorage.getItem(SESSION_KEY);
+  if (existing) {
+    return existing;
+  }
+  const created = `author-guide-${Math.random().toString(36).slice(2, 10)}`;
+  sessionStorage.setItem(SESSION_KEY, created);
+  return created;
+}
+
+export default function AuthorAssistantPage() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [messages, setMessages] = useState<GuideMessage[]>([]);
+  const [query, setQuery] = useState("");
+  const [sessionId, setSessionId] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [kbs, setKbs] = useState<Knowledgebase[]>([]);
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [suggestedKbIds, setSuggestedKbIds] = useState<string[]>([]);
+  const [suggestedThreadIds, setSuggestedThreadIds] = useState<string[]>([]);
+
+  const kbMap = useMemo(() => new Map(kbs.map((kb) => [kb.kb_id, kb])), [kbs]);
+  const threadMap = useMemo(() => new Map(threads.map((thread) => [thread.thread_id, thread])), [threads]);
+
+  useEffect(() => {
+    setSessionId(getSessionId());
+    knowledgebaseService.list().then(setKbs).catch(() => setKbs([]));
+    threadService.list().then(setThreads).catch(() => setThreads([]));
+  }, []);
+
+  const submit = async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || loading) {
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", content: trimmed }]);
+    setQuery("");
+    try {
+      const result = await queryService.askAuthorGuide(trimmed, sessionId || getSessionId());
+      if (result.session_id) {
+        sessionStorage.setItem(SESSION_KEY, result.session_id);
+        setSessionId(result.session_id);
+      }
+      setSuggestedKbIds(result.suggested_kb_ids ?? []);
+      setSuggestedThreadIds(result.suggested_thread_ids ?? []);
+      setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: "assistant", content: result.answer }]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Author assistant unavailable.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const initialQuery = searchParams.get("q");
+    if (initialQuery && messages.length === 0) {
+      void submit(initialQuery);
+      const next = new URLSearchParams(searchParams);
+      next.delete("q");
+      setSearchParams(next, { replace: true });
+    }
+  }, [messages.length, searchParams, setSearchParams]);
+
+  const suggestedKbs = suggestedKbIds.map((id) => kbMap.get(id)).filter(Boolean) as Knowledgebase[];
+  const suggestedThreads = suggestedThreadIds.map((id) => threadMap.get(id)).filter(Boolean) as Thread[];
+
+  return (
+    <div className="p-6 max-w-4xl mx-auto space-y-6">
+      <button
+        onClick={() => navigate("/author/dashboard")}
+        className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Back to dashboard
+      </button>
+
+      <div className="rounded-2xl border bg-card p-6 space-y-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+            <Compass className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold">Author Assistant</h1>
+            <p className="text-sm text-muted-foreground">
+              Personalized operations assistant for your authored KBs, discussions, trust queue, and platform rules. This is separate from legacy KB querying.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        {messages.length === 0 ? (
+          <div className="rounded-xl border bg-card p-6 space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Ask what needs attention, which KBs are slipping in trust, what discussions are active around your work, or how author-side platform rules work.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {[
+                "What needs my attention today?",
+                "Which of my KBs are most active?",
+                "Summarize open discussions around my work.",
+              ].map((prompt) => (
+                <Button key={prompt} variant="outline" size="sm" onClick={() => void submit(prompt)}>
+                  {prompt}
+                </Button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          messages.map((message) => (
+            <div
+              key={message.id}
+              className={`rounded-xl border p-4 whitespace-pre-wrap ${
+                message.role === "assistant" ? "bg-card" : "bg-muted"
+              }`}
+            >
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-2">{message.role}</p>
+              <p className="text-sm leading-6">{message.content}</p>
+            </div>
+          ))
+        )}
+      </div>
+
+      {(suggestedKbs.length > 0 || suggestedThreads.length > 0) && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-xl border bg-card p-5 space-y-3">
+            <h2 className="font-semibold">Relevant KBs</h2>
+            {suggestedKbs.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No KB suggestions yet.</p>
+            ) : (
+              suggestedKbs.map((kb) => (
+                <button
+                  key={kb.kb_id}
+                  onClick={() => navigate(`/author/knowledgebases/${kb.kb_id}`)}
+                  className="w-full rounded-lg border bg-background p-4 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
+                >
+                  <p className="font-medium">{kb.name}</p>
+                  <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{kb.description}</p>
+                </button>
+              ))
+            )}
+          </div>
+          <div className="rounded-xl border bg-card p-5 space-y-3">
+            <h2 className="font-semibold">Active Discussions</h2>
+            {suggestedThreads.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No discussion suggestions yet.</p>
+            ) : (
+              suggestedThreads.map((thread) => (
+                <button
+                  key={thread.thread_id}
+                  onClick={() => navigate(`/author/community/${thread.thread_id}`)}
+                  className="w-full rounded-lg border bg-background p-4 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
+                >
+                  <p className="font-medium">{thread.title}</p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {thread.status} · {thread.message_count} messages
+                  </p>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {error && <p className="text-sm text-confidence-low">{error}</p>}
+
+      <form
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          void submit(query);
+        }}
+        className="rounded-xl border bg-card p-4"
+      >
+        <div className="flex gap-2">
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Ask the author assistant..."
+          />
+          <Button type="submit" disabled={!query.trim() || loading} className="gap-2">
+            <Send className="h-4 w-4" />
+            {loading ? "Thinking..." : "Ask"}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}

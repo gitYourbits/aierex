@@ -163,6 +163,10 @@ class SqliteTrustStore:
             )
             """
         )
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_trust_events_tenant_entity ON trust_events (tenant_id, entity_type, entity_id)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_trust_events_tenant_created ON trust_events (tenant_id, created_at DESC)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_drift_alerts_tenant_kb ON drift_alerts (tenant_id, kb_id)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_disputes_tenant_thread ON disputes (tenant_id, thread_id)")
             self._conn.commit()
 
     def record_event(self, row: Dict[str, Any]) -> None:

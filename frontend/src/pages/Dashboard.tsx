@@ -58,22 +58,34 @@ function KPICard({ kpi }: { kpi: DashboardKPI }) {
   );
 }
 
-function ActivityFeed({ items }: { items: ActivityItem[] }) {
+function ActivityFeed({ items, onNavigate }: { items: ActivityItem[]; onNavigate: (path?: string) => void }) {
   return (
     <div className="space-y-1">
       {items.map((item) => {
         const Icon = ACTIVITY_ICONS[item.type] ?? Activity;
         const timeAgo = new Date(item.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const path = typeof item.metadata?.path === "string" ? item.metadata.path : undefined;
         return (
-          <div key={item.activity_id} className="flex items-start gap-3 py-2.5 border-b border-border/50 last:border-0">
+          <button
+            key={item.activity_id}
+            type="button"
+            onClick={() => onNavigate(path)}
+            className={cn(
+              "w-full flex items-start gap-3 py-2.5 border-b border-border/50 last:border-0 text-left rounded-lg",
+              path ? "hover:bg-muted/40 transition-colors" : "cursor-default",
+            )}
+          >
             <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-0.5">
               <Icon className="h-3.5 w-3.5 text-primary" />
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm text-foreground leading-snug">{item.description}</p>
-              <p className="text-xs text-muted-foreground mt-0.5">{item.actor_name} · {timeAgo}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {item.actor_name} · {timeAgo}
+                {path ? ` · ${item.metadata?.label ?? "Open"}` : ""}
+              </p>
             </div>
-          </div>
+          </button>
         );
       })}
     </div>
@@ -130,21 +142,27 @@ export default function Dashboard() {
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Good morning, {user.name.split(" ")[0]} 👋</h1>
-          <p className="text-sm text-muted-foreground mt-1">Here's what's happening in your knowledge workspace today.</p>
+          <p className="text-sm text-muted-foreground mt-1">
+            {prefix === "/author"
+              ? "Here is the current state of your authored knowledge, discussions, and trust queue."
+              : "Here's what's happening in your knowledge workspace today."}
+          </p>
         </div>
         <div className="flex gap-2 flex-wrap">
           <Button variant="outline" size="sm" onClick={() => navigate(`${prefix}/knowledgebases`)} className="gap-2">
             <Upload className="h-4 w-4" />
-            Upload Docs
-          </Button>
-          <Button size="sm" onClick={() => navigate(`${prefix}/query`)} className="gap-2">
-            <Zap className="h-4 w-4" />
-            Ask Question
+            {prefix === "/author" ? "Open KBs" : "Upload Docs"}
           </Button>
           <Button variant="outline" size="sm" onClick={() => navigate(`${prefix}/community`)} className="gap-2">
             <MessageSquare className="h-4 w-4" />
-            Open Thread
+            {prefix === "/author" ? "Review Discussions" : "Open Thread"}
           </Button>
+          {prefix === "/reader" && (
+            <Button size="sm" onClick={() => navigate(`${prefix}/query`)} className="gap-2">
+              <Zap className="h-4 w-4" />
+              Ask Question
+            </Button>
+          )}
         </div>
       </div>
       {error && <p className="text-sm text-confidence-low">{error}</p>}
@@ -178,7 +196,7 @@ export default function Dashboard() {
             {loading ? <SkeletonList count={4} /> : activity.length === 0 ? (
               <EmptyState icon={Activity} title="No activity yet" description="As users ingest, query, and validate, activity will show up here." />
             ) : (
-              <ActivityFeed items={activity} />
+              <ActivityFeed items={activity} onNavigate={(path) => path && navigate(path)} />
             )}
           </div>
         </div>
@@ -194,7 +212,10 @@ export default function Dashboard() {
               </Button>
             </div>
             <div className="p-4 space-y-3">
-              {reputation.slice(0, 3).map((r) => (
+              <p className="text-xs text-muted-foreground">
+                Benchmark of the strongest author trust records in this workspace so you can compare where your published work stands today.
+              </p>
+              {reputation.filter((r) => r.role === "author" || r.role === "admin").slice(0, 3).map((r) => (
                 <div key={r.user_id} className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-full bg-gradient-primary flex items-center justify-center shrink-0">
                     <span className="text-xs font-bold text-white">{r.name[0]}</span>
@@ -216,6 +237,9 @@ export default function Dashboard() {
           <div className="rounded-xl border bg-card">
             <div className="p-4 border-b border-border">
               <h2 className="font-semibold text-foreground text-sm">Needs Review</h2>
+              <p className="text-xs text-muted-foreground mt-1">
+                Your action queue across disputes, drift alerts, and contested discussions tied to your authored work.
+              </p>
             </div>
             <div className="p-4 space-y-2">
               <div className="flex items-center justify-between py-1.5">
@@ -232,6 +256,9 @@ export default function Dashboard() {
                 <span className="text-xs text-muted-foreground">Contested threads</span>
                 <span className="text-sm font-semibold text-trust-contested">{threads.filter((t) => t.status === "contested").length}</span>
               </div>
+              <Button className="w-full mt-1" size="sm" variant="ghost" onClick={() => navigate(`${prefix}/community`)}>
+                Open review queue
+              </Button>
             </div>
           </div>
 
@@ -239,6 +266,9 @@ export default function Dashboard() {
           <div className="rounded-xl border bg-card">
             <div className="p-4 border-b border-border">
               <h2 className="font-semibold text-foreground text-sm">Recently Resolved</h2>
+              <p className="text-xs text-muted-foreground mt-1">
+                Recent closures on discussions around your workspace, useful as a short memory of what was settled and by whom.
+              </p>
             </div>
             <div className="p-4 space-y-3">
               {threads

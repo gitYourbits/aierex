@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { chatService } from "@/services/chatService";
 import type { ChatMessage, ChatRoom } from "@/types";
@@ -19,6 +19,7 @@ export default function ChatRoomPage() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const load = async () => {
     if (!chat_id) {
@@ -44,6 +45,13 @@ export default function ChatRoomPage() {
   useEffect(() => {
     void load();
   }, [chat_id]);
+
+  useEffect(() => {
+    if (!messages.length) {
+      return;
+    }
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, sending]);
 
   const sendQuery = async () => {
     if (!chat || !query.trim() || sending) {
@@ -87,6 +95,10 @@ export default function ChatRoomPage() {
     }
     try {
       await chatService.remove(chat.chat_id);
+      if (prefix === "/reader" && chat.kb_id) {
+        navigate(`/reader/knowledgebases/${chat.kb_id}`);
+        return;
+      }
       navigate(`${prefix}/query`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete chat.");
@@ -129,9 +141,12 @@ export default function ChatRoomPage() {
 
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-4">
-      <button onClick={() => navigate(`${prefix}/query`)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+      <button
+        onClick={() => navigate(prefix === "/reader" && chat?.kb_id ? `/reader/knowledgebases/${chat.kb_id}` : `${prefix}/query`)}
+        className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+      >
         <ArrowLeft className="h-4 w-4" />
-        Back to chats
+        {prefix === "/reader" ? "Back to KB" : "Back to legacy chats"}
       </button>
 
       <div className="rounded-xl border bg-card p-4 space-y-3">
@@ -144,13 +159,13 @@ export default function ChatRoomPage() {
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          Scope: KB {chat.kb_id ?? "unscoped"} · {chat.doc_scope === "specific" ? `Docs ${((chat.doc_ids ?? []).join(", ") || "none")}` : "All docs (intelligent filtering)"} · Updated: {new Date(chat.updated_at).toLocaleString()}
+          Scope: KB {chat.kb_name ?? chat.kb_id ?? "unscoped"} · {chat.doc_scope === "specific" ? `Docs ${((chat.doc_titles ?? chat.doc_ids ?? []).join(", ") || "none")}` : "All docs (intelligent filtering)"} · Updated: {new Date(chat.updated_at).toLocaleString()}
         </p>
       </div>
 
       {error && <p className="text-sm text-confidence-low">{error}</p>}
 
-      <div className="rounded-xl border bg-card p-4 space-y-3 max-h-[60vh] overflow-y-auto">
+      <div className="rounded-xl border bg-card p-4 space-y-3">
         {messages.length === 0 ? (
           <p className="text-sm text-muted-foreground">No messages yet. Ask your first question.</p>
         ) : (
@@ -169,7 +184,7 @@ export default function ChatRoomPage() {
                     </Button>
                     {(message.related_thread_ids ?? []).map((threadId) => (
                       <Button key={threadId} size="sm" variant="ghost" onClick={() => navigate(`${prefix}/community/${threadId}`)}>
-                        View {threadId}
+                        View Thread
                       </Button>
                     ))}
                   </div>
@@ -178,6 +193,7 @@ export default function ChatRoomPage() {
             </div>
           ))
         )}
+        <div ref={bottomRef} />
       </div>
 
       <div className="rounded-xl border bg-card p-4">
@@ -186,7 +202,7 @@ export default function ChatRoomPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             rows={3}
-            placeholder="Ask about this knowledgebase..."
+            placeholder={prefix === "/author" ? "Legacy KB query..." : "Ask about this knowledgebase..."}
             className="w-full p-3 rounded-lg bg-muted border-0 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring"
           />
           <Button onClick={sendQuery} disabled={!query.trim() || sending} className="self-end gap-1.5">

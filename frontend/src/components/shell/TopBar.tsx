@@ -25,6 +25,10 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
   const tenants = authService.getTenants();
   const currentTenant = tenants.find((t) => t.tenant_id === activeTenantId) ?? authService.getCurrentTenant();
   const navigate = useNavigate();
+  const searchPlaceholder =
+    normalizedRole === "author"
+      ? "Search your KBs and related threads, or ask your assistant..."
+      : "Search knowledge, ask a question...";
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,12 +42,20 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
         { text },
       );
       if (routed.intent === "search") {
-        navigate(`${prefix}/knowledgebases?q=${encodeURIComponent(text)}`);
+        navigate(`${normalizedRole === "reader" ? "/reader/feed" : `${prefix}/knowledgebases`}?q=${encodeURIComponent(text)}`);
       } else {
-        navigate(`${prefix}/query/studio?q=${encodeURIComponent(text)}`);
+        navigate(
+          normalizedRole === "reader"
+            ? `/reader/assistant?q=${encodeURIComponent(text)}`
+            : `/author/assistant?q=${encodeURIComponent(text)}`,
+        );
       }
     } catch {
-      navigate(`${prefix}/query/studio?q=${encodeURIComponent(text)}`);
+      navigate(
+        normalizedRole === "reader"
+          ? `/reader/assistant?q=${encodeURIComponent(text)}`
+          : `/author/assistant?q=${encodeURIComponent(text)}`,
+      );
     }
   };
 
@@ -65,7 +77,7 @@ export function TopBar({ onMobileMenuToggle, darkMode, onToggleDark }: TopBarPro
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <input
             type="text"
-            placeholder="Search knowledge, ask a question..."
+            placeholder={searchPlaceholder}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-4 h-10 rounded-xl bg-background/70 border border-border/70 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/70 focus:border-primary/30 transition-all"

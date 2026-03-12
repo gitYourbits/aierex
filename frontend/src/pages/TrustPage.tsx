@@ -57,7 +57,11 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-foreground">Trust & Reputation</h1>
-        <p className="text-sm text-muted-foreground mt-1">Trust scores, trends, and reputation signals across authors, KBs, and users.</p>
+        <p className="text-sm text-muted-foreground mt-1">
+          {mode === "author"
+            ? "Dynamic trust state for your authored KBs, your standing relative to other authors, and the reputation signals driving those scores."
+            : "Trust scores, trends, and reputation signals across authors, KBs, and users."}
+        </p>
       </div>
 
       {loading ? <SkeletonList count={4} /> : error ? (
@@ -71,6 +75,9 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
           </TabsList>
 
           <TabsContent value="authors" className="mt-4">
+            <div className="rounded-xl border bg-muted/40 p-4 text-sm text-muted-foreground mb-4">
+              Author trust blends accepted vs rejected validations, authored KB footprint, and discussion pressure into a persisted score with trend history.
+            </div>
             <div className="rounded-xl border bg-card divide-y divide-border overflow-hidden">
               <div className="grid grid-cols-12 gap-4 px-5 py-3 text-xs font-medium text-muted-foreground bg-muted/50">
                 <span className="col-span-3">Author</span>
@@ -105,6 +112,9 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
           </TabsContent>
 
           <TabsContent value="kbs" className="mt-4">
+            <div className="rounded-xl border bg-muted/40 p-4 text-sm text-muted-foreground mb-4">
+              KB trust reacts to validation outcomes, disputes, drift alerts, and document coverage so the score reflects current operational quality rather than static seed values.
+            </div>
             <div className="space-y-3">
               {kbs.map((kb) => (
                 <div key={kb.kb_id} className="rounded-xl border bg-card p-5 space-y-3">
@@ -137,6 +147,9 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
           </TabsContent>
 
           <TabsContent value="users" className="mt-4">
+            <div className="rounded-xl border bg-muted/40 p-4 text-sm text-muted-foreground mb-4">
+              User reputation summarizes participation quality, validation record, and activity footprint across the workspace.
+            </div>
             <div className="space-y-3">
               {users.map((u) => (
                 <div key={u.user_id} className="rounded-xl border bg-card p-5 flex items-center gap-5 flex-wrap">

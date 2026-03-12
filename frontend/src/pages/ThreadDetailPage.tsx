@@ -52,8 +52,9 @@ export default function ThreadDetailPage() {
     if (!thread_id || !newMessage.trim() || posting) return;
     setPosting(true);
     try {
-      const msg = await threadService.postMessage(thread_id, newMessage);
-      setMessages((prev) => [...prev, msg]);
+      await threadService.postMessage(thread_id, newMessage);
+      const refreshed = await threadService.getMessages(thread_id);
+      setMessages(refreshed);
       setNewMessage("");
       toast({ title: "Message posted" });
     } catch (err) {
@@ -66,6 +67,7 @@ export default function ThreadDetailPage() {
   if (loading) return <div className="p-6"><SkeletonList count={4} /></div>;
   if (error) return <div className="p-6 text-confidence-low">{error}</div>;
   if (!thread) return <div className="p-6 text-muted-foreground">Thread not found.</div>;
+  const canResolve = Boolean(thread.can_resolve);
 
   return (
     <div className="p-6 max-w-3xl mx-auto space-y-6">
@@ -112,7 +114,7 @@ export default function ThreadDetailPage() {
             </div>
           </div>
         )}
-        {thread.status !== "resolved" && (
+        {thread.status !== "resolved" && canResolve && (
           <div className="flex gap-2 flex-wrap">
             <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setShowResolve((v) => !v)}>
               <GitMerge className="h-4 w-4" />Resolve
@@ -166,6 +168,9 @@ export default function ThreadDetailPage() {
       {thread.status !== "resolved" && thread.status !== "closed" && (
         <div className="rounded-xl border bg-card p-4 space-y-3">
           <h3 className="text-sm font-semibold">Add to Discussion</h3>
+          <p className="text-xs text-muted-foreground">
+            Mention <code>@expertease</code> in a message to trigger the bounded thread helper with thread and linked-KB context.
+          </p>
           <textarea
             value={newMessage}
             onChange={(e) => setNewMessage(e.target.value)}

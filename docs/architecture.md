@@ -109,7 +109,10 @@ User Query -> Query Understanding -> SQP
 
 ## Trust And Reputation Mechanics (Plain Language)
 
-- **Tenant-scoped trust:** trust/reputation is calculated inside a workspace boundary, never globally across tenants.
+- **Author workspace model:** the legacy `tenant` term maps to an internal author-owned workspace/subscription entity. It is not meant to be a reader access wall for published knowledge.
+- **Public reader access:** published KBs and their linked discussions are discoverable and queryable platform-wide by readers; owner actions such as document management, ingestion, and moderation remain private to the owning author workspace.
+- **Subscription-aware ranking:** reader personalization boosts subscribed authors/workspaces and prior interaction history, but never removes public KB access.
+- **Workspace-scoped trust attribution:** trust/reputation is still attributed to the owning author workspace for analytics and governance, even when readers from elsewhere query or discuss that published knowledge.
 - **Reputation source:** user reputation comes from validation outcomes (accepted/rejected contributions), not random scoring.
 - **Trust projections:** dashboard rows are read models derived from persisted events and domain state for fast UI reads.
 - **Drift alerts:** raised when contradictory or contested signals are persisted; no synthetic auto-created alerts/disputes in strict mode.

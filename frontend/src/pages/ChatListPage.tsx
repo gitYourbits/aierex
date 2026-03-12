@@ -94,9 +94,39 @@ export default function ChatListPage() {
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">Query Chats</h1>
-        <p className="text-sm text-muted-foreground mt-1">Create and continue persistent KB-focused AI chats.</p>
+        <h1 className="text-2xl font-bold text-foreground">{prefix === "/reader" ? "KB Chats" : "Legacy KB Query"}</h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          {prefix === "/reader"
+            ? "Persistent KB-focused chats are entered from a selected knowledgebase."
+            : "This fallback route is kept for transition safety. The primary author assistant now lives in the global top bar and authored-work discussions."}
+        </p>
       </div>
+      {prefix === "/author" && (
+        <div className="rounded-xl border bg-card p-5 flex items-start justify-between gap-4">
+          <div>
+            <h2 className="font-semibold">Primary author workflow moved</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Use the top bar for your personalized author assistant and open threads from community discussions around your owned KBs.
+            </p>
+          </div>
+          <Button variant="outline" onClick={() => navigate("/author/dashboard")}>
+            Back to dashboard
+          </Button>
+        </div>
+      )}
+      {prefix === "/reader" && !kbFromQuery && (
+        <div className="rounded-xl border bg-card p-5 flex items-start justify-between gap-4">
+          <div>
+            <h2 className="font-semibold">Open chats from a KB</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Reader chat history is organized by knowledgebase. Start from the feed, open a KB, then create or reopen chats there.
+            </p>
+          </div>
+          <Button variant="outline" onClick={() => navigate("/reader/feed")}>
+            Back to feed
+          </Button>
+        </div>
+      )}
       <div className="rounded-xl border bg-card p-4 space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div className="md:col-span-2">
@@ -161,9 +191,11 @@ export default function ChatListPage() {
             <Plus className="h-4 w-4" />
             New Chat
           </Button>
-          <Button variant="outline" onClick={() => navigate(`${prefix}/query/studio`)}>
-            Legacy Single Query View
-          </Button>
+          {prefix === "/reader" && (
+            <Button variant="outline" onClick={() => navigate(`${prefix}/query/studio${selectedKb ? `?kb=${selectedKb}` : ""}`)}>
+              Quick Single Query
+            </Button>
+          )}
         </div>
       </div>
       {error && <p className="text-sm text-confidence-low">{error}</p>}

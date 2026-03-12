@@ -959,6 +959,9 @@ class DeterministicQueryParser(QueryParser):
 
     def parse(self, query: Query) -> StructuredQueryPlan:
         raw_text = query.text
+        followup_context = self._metadata_followup_context(query)
+        if followup_context:
+            raw_text = f"{query.text} {followup_context}".strip()
         lowered = raw_text.lower()
         if "compare" in lowered:
             intent = Intent.COMPARISON
@@ -1006,6 +1009,26 @@ class DeterministicQueryParser(QueryParser):
             original_query=query,
             cache_key=cache_key,
         )
+
+    @staticmethod
+    def _metadata_followup_context(query: Query) -> str:
+        metadata = query.metadata if isinstance(query.metadata, dict) else {}
+        recent_turns = metadata.get("recent_turns") or []
+        if not isinstance(recent_turns, list):
+            return ""
+        lines: List[str] = []
+        for turn in recent_turns[-3:]:
+            if not isinstance(turn, dict):
+                continue
+            role = str(turn.get("role", "")).strip().lower() or "context"
+            content = str(turn.get("content", "")).strip()
+            if not content:
+                continue
+            compact = " ".join(content.split())
+            lines.append(f"{role}: {compact[:220]}")
+        if not lines:
+            return ""
+        return "[followup-context " + " | ".join(lines) + "]"
 
     def _subconscious_hints(self, query: Query) -> Dict[str, Any]:
         detector_hints: Dict[str, Any] = {}
@@ -1193,14 +1216,15 @@ class PlanDrivenRetrieval(RetrievalEngine):
         seed_evidence_ids = [item.evidence_id for item in evidence]
         if atom_ids:
             evidence = [e for e in evidence if e.evidence_id in atom_ids]
+        kb_scope = plan.scope.get("kbs")
+        doc_scope = plan.scope.get("docs")
         tenant_id = plan.scope.get("tenant")
-        if tenant_id and self.kb.metadata_store:
+        if tenant_id and self.kb.metadata_store and not kb_scope and not doc_scope:
             evidence = [
                 item
                 for item in evidence
                 if self._tenant_match(item.evidence_id, tenant_id)
             ]
-        kb_scope = plan.scope.get("kbs")
         if isinstance(kb_scope, list) and kb_scope:
             scoped_ids = {str(item).strip() for item in kb_scope if str(item).strip()}
             evidence = [
@@ -1208,7 +1232,6 @@ class PlanDrivenRetrieval(RetrievalEngine):
                 for item in evidence
                 if self._kb_match(item, scoped_ids)
             ]
-        doc_scope = plan.scope.get("docs")
         if isinstance(doc_scope, list) and doc_scope:
             scoped_doc_ids = {str(item).strip() for item in doc_scope if str(item).strip()}
             evidence = [
