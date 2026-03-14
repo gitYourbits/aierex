@@ -44,10 +44,15 @@ export default function KBDetailPage() {
 
   useEffect(() => {
     if (!kb_id) return;
+    const ingestionHistoryPromise =
+      prefix === "/author"
+        ? knowledgebaseService.getIngestionHistory(kb_id).catch(() => [])
+        : Promise.resolve<KBIngestionEvent[]>([]);
+
     Promise.all([
       knowledgebaseService.getById(kb_id),
       knowledgebaseService.getDocuments(kb_id),
-      knowledgebaseService.getIngestionHistory(kb_id),
+      ingestionHistoryPromise,
       knowledgebaseService.getLinkedAuthors(kb_id),
       knowledgebaseService.getTrustSignals(kb_id),
     ])
@@ -60,7 +65,7 @@ export default function KBDetailPage() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load knowledgebase details."))
       .finally(() => setLoading(false));
-  }, [kb_id]);
+  }, [kb_id, prefix]);
 
   useEffect(() => {
     if (!kb_id || prefix !== "/reader") {
@@ -107,7 +112,7 @@ export default function KBDetailPage() {
   if (error) return <div className="p-6 text-confidence-low">{error}</div>;
   if (!kb) return <div className="p-6 text-muted-foreground">Knowledgebase not found.</div>;
   const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
-  const canManage = normalizedRole === "admin" || ((normalizedRole === "author" || normalizedRole === "expert") && user.user_id === kb.owner_id);
+  const canManage = normalizedRole === "admin" || (normalizedRole === "author" && user.user_id === kb.owner_id);
   const canUpload = canManage && prefix === "/author";
   const toggleSubscription = async () => {
     if (normalizedRole !== "reader" || subscriptionBusy) {

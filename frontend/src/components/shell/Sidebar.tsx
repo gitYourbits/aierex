@@ -1,17 +1,15 @@
-import { LayoutDashboard, Database, MessageSquare, Shield, Settings, Rss, Zap, Compass } from "lucide-react";
+import { LayoutDashboard, Database, Users, Shield, Settings, Rss, ChevronDown, Compass } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { TrustBadge } from "@/components/shared/TrustBadge";
 import {
   Sidebar as SidebarPrimitive,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useAuth } from "@/hooks/useAuth";
@@ -20,7 +18,7 @@ const authorNav = [
   { title: "Dashboard", url: "/author/dashboard", icon: LayoutDashboard, end: true },
   { title: "Explore", url: "/author/explore", icon: Compass },
   { title: "Knowledgebases", url: "/author/knowledgebases", icon: Database },
-  { title: "Community", url: "/author/community", icon: MessageSquare },
+  { title: "Community", url: "/author/community", icon: Users },
   { title: "Trust & Reputation", url: "/author/trust", icon: Shield },
   { title: "Settings", url: "/author/settings", icon: Settings },
 ];
@@ -28,7 +26,7 @@ const authorNav = [
 const readerNav = [
   { title: "Knowledge Feed", url: "/reader/feed", icon: Rss, end: true },
   { title: "Dashboard", url: "/reader/dashboard", icon: LayoutDashboard },
-  { title: "Community", url: "/reader/community", icon: MessageSquare },
+  { title: "Community", url: "/reader/community", icon: Users },
   { title: "Settings", url: "/reader/settings", icon: Settings },
 ];
 
@@ -40,29 +38,17 @@ export function Sidebar() {
   const navItems = role === "reader" ? readerNav : authorNav;
 
   return (
-    <SidebarPrimitive collapsible="icon" className="border-r border-sidebar-border bg-sidebar/95 backdrop-blur-md">
+    <SidebarPrimitive collapsible="icon" className="border-r">
       <SidebarContent className="scrollbar-thin">
-        <SidebarGroup className="pt-3">
-          <div className="flex items-center gap-3 px-3 py-2">
-            <div className="w-9 h-9 rounded-xl bg-gradient-primary flex items-center justify-center shrink-0 shadow-primary">
-              <Zap className="h-4 w-4 text-white" />
-            </div>
-            {!collapsed && (
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-sidebar-foreground leading-none">Expertease</p>
-                <p className="text-xs text-muted-foreground mt-1">Knowledge Execution</p>
-              </div>
-            )}
-          </div>
-        </SidebarGroup>
-
         <SidebarGroup>
-          <SidebarGroupLabel>{!collapsed && <span>{role === "reader" ? "Reader" : "Author"}</span>}</SidebarGroupLabel>
+          <SidebarGroupLabel>
+            {!collapsed && <span>{role === "reader" ? "Reader" : "Author"}</span>}
+          </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {navItems.map((item) => (
                 <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton asChild tooltip={collapsed ? item.title : undefined}>
+                  <SidebarMenuButton asChild>
                     <NavLink
                       to={item.url}
                       end={item.end}
@@ -78,24 +64,22 @@ export function Sidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-      </SidebarContent>
 
-      <SidebarFooter>
-        <div className="mx-2 rounded-xl border border-sidebar-border/70 bg-background/40 p-3">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-gradient-primary flex items-center justify-center shrink-0 shadow-primary">
-              <span className="text-xs font-bold text-white">{user.name?.[0] ?? "U"}</span>
-            </div>
-            {!collapsed && (
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-sidebar-foreground truncate">{user.name}</p>
-                <TrustBadge tier={user.trust_tier} score={user.reputation_score} size="sm" showScore />
+        {!collapsed && user && (
+          <div className="mt-auto border-t p-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-foreground/10">
+                <span className="text-xs font-medium">{user.name?.charAt(0)?.toUpperCase() || "U"}</span>
               </div>
-            )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{user.name}</p>
+                <TrustBadge score={user.reputation_score} tier={user.trust_tier} />
+              </div>
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+            </div>
           </div>
-        </div>
-      </SidebarFooter>
-      <SidebarRail />
+        )}
+      </SidebarContent>
     </SidebarPrimitive>
   );
 }

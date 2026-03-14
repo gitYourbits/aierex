@@ -305,7 +305,7 @@ export default function QueryStudioPage() {
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">{prefix === "/author" ? "Legacy KB Query" : "Query Studio"}</h1>
+        <h1 className="text-2xl font-bold text-foreground">{prefix === "/author" ? "Author KB Query" : "Query Studio"}</h1>
         <p className="text-sm text-muted-foreground mt-1">
           {prefix === "/author"
             ? "This author route remains available as a fallback during transition, but it is no longer the primary author workflow."

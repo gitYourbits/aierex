@@ -94,7 +94,7 @@ export default function ChatListPage() {
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">{prefix === "/reader" ? "KB Chats" : "Legacy KB Query"}</h1>
+        <h1 className="text-2xl font-bold text-foreground">{prefix === "/reader" ? "KB Chats" : "Author KB Chats"}</h1>
         <p className="text-sm text-muted-foreground mt-1">
           {prefix === "/reader"
             ? "Persistent KB-focused chats are entered from a selected knowledgebase."

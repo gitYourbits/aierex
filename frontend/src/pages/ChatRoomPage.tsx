@@ -202,7 +202,7 @@ export default function ChatRoomPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             rows={3}
-            placeholder={prefix === "/author" ? "Legacy KB query..." : "Ask about this knowledgebase..."}
+            placeholder={prefix === "/author" ? "Ask about your knowledgebase..." : "Ask about this knowledgebase..."}
             className="w-full p-3 rounded-lg bg-muted border-0 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring"
           />
           <Button onClick={sendQuery} disabled={!query.trim() || sending} className="self-end gap-1.5">

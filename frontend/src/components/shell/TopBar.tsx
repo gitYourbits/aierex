@@ -1,15 +1,29 @@
 import { useState } from "react";
-import { Search, ChevronDown, Sun, Moon } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  Search,
+  Sun,
+  Moon,
+  LogOut,
+  Settings,
+  User,
+  ChevronDown,
+  BookOpen,
+  Building2,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useTheme } from "@/lib/theme";
+import { useAuth } from "@/hooks/useAuth";
 import { authService } from "@/services/authService";
 import { apiClient } from "@/services/apiClient";
-import { TrustBadge } from "@/components/shared/TrustBadge";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { useNavigate } from "react-router-dom";
-import { useAuth } from "@/hooks/useAuth";
-import { useTheme } from "@/lib/theme";
 
 export function TopBar() {
   const [searchQuery, setSearchQuery] = useState("");
@@ -56,86 +70,87 @@ export function TopBar() {
     navigate("/login");
   };
 
+  const handleSwitchTenant = async (tenantId: string) => {
+    await authService.switchTenant(tenantId);
+    navigate(prefix === "/author" ? "/author/dashboard" : "/reader/feed");
+  };
+
   return (
-    <header className="sticky top-0 z-30 h-16 border-b subtle-divider surface-panel flex items-center px-4 md:px-5 gap-4">
-      <form onSubmit={handleSearch} className="flex-1 max-w-2xl">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder={searchPlaceholder}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-4 h-10 rounded-xl bg-background/70 border border-border/70 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/70 focus:border-primary/30 transition-all"
-            aria-label="Global search"
-          />
-          <kbd className="absolute right-3 top-1/2 -translate-y-1/2 hidden sm:inline-flex h-5 items-center rounded border border-border px-1.5 font-mono text-[10px] text-muted-foreground">
-            ⌘K
-          </kbd>
-        </div>
-      </form>
+    <header className="sticky top-0 z-50 h-14 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+      <div className="flex h-full items-center gap-4 px-4">
+        <Link to={prefix === "/author" ? "/author/dashboard" : "/reader/feed"} className="flex items-center gap-2 font-semibold text-lg shrink-0">
+          <BookOpen className="h-5 w-5 text-foreground" />
+          <span>ExpertEase</span>
+        </Link>
 
-      <div className="flex items-center gap-2 ml-auto">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="h-9 gap-1.5 hidden sm:flex text-xs rounded-xl border-border/70 bg-background/70">
-              <span className="max-w-[100px] truncate">{tenant.name}</span>
-              <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuLabel className="text-xs text-muted-foreground">Switch Tenant</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            {tenants.map((t) => (
-              <DropdownMenuItem
-                key={t.tenant_id}
-                onClick={async () => {
-                  await authService.switchTenant(t.tenant_id);
-                }}
-                className={t.tenant_id === tenant.tenant_id ? "text-sm font-medium text-primary" : "text-sm"}
-              >
-                {t.name}
-                <span className="ml-auto text-xs text-muted-foreground">{t.plan}</span>
+        <form onSubmit={handleSearch} className="flex-1 max-w-xl mx-auto">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={searchPlaceholder}
+              className="pl-9 h-9 bg-secondary/50 border-0 focus-visible:ring-1"
+              aria-label="Global search"
+            />
+          </div>
+        </form>
+
+        <div className="flex items-center gap-1">
+          {tenants.length > 1 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="gap-1.5">
+                  <Building2 className="h-4 w-4" />
+                  <span className="hidden sm:inline text-xs truncate max-w-[100px]">{tenant?.name || "Tenant"}</span>
+                  <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                {tenants.map((t) => (
+                  <DropdownMenuItem
+                    key={t.tenant_id}
+                    onClick={() => handleSwitchTenant(t.tenant_id)}
+                    className={t.tenant_id === tenant?.tenant_id ? "font-medium bg-accent" : ""}
+                  >
+                    {t.name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+          >
+            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="gap-1.5 ml-1">
+                <div className="h-6 w-6 rounded-full bg-foreground/10 flex items-center justify-center">
+                  <User className="h-3.5 w-3.5" />
+                </div>
+                <ChevronDown className="h-3 w-3 text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <div className="px-2 py-1.5 text-sm font-medium">{user?.name || "User"}</div>
+              <div className="px-2 pb-1.5 text-xs text-muted-foreground">{user?.email}</div>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => navigate(`${prefix}/settings`)}>
+                <Settings className="mr-2 h-4 w-4" /> Settings
               </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-          className="h-9 w-9 rounded-xl border border-transparent hover:border-border/70"
-        >
-          {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </Button>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button className="flex items-center gap-2 rounded-xl p-1.5 hover:bg-muted/70 transition-colors border border-transparent hover:border-border/70">
-              <div className="w-8 h-8 rounded-full bg-gradient-primary flex items-center justify-center ring-2 ring-primary/15">
-                <span className="text-xs font-bold text-white">{user.name[0]}</span>
-              </div>
-              <div className="hidden sm:block text-left">
-                <p className="text-xs font-medium leading-none">{user.name.split(" ")[0]}</p>
-                <p className="text-[10px] text-muted-foreground">{role}</p>
-              </div>
-              <ChevronDown className="h-3 w-3 text-muted-foreground hidden sm:block" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuLabel>
-              <p className="font-medium">{user.name}</p>
-              <p className="text-xs text-muted-foreground font-normal">{user.email}</p>
-              <div className="mt-1.5">
-                <TrustBadge tier={user.trust_tier} score={user.reputation_score} size="sm" showScore />
-              </div>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => navigate(`${prefix}/settings`)} className="text-sm">Settings</DropdownMenuItem>
-            <DropdownMenuItem onClick={handleLogout} className="text-sm text-red-500">Logout</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={handleLogout}>
+                <LogOut className="mr-2 h-4 w-4" /> Sign Out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
     </header>
   );
