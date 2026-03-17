@@ -1,4 +1,5 @@
 import io
+import os
 import unittest
 
 from fastapi.testclient import TestClient
@@ -88,6 +89,63 @@ class WebApiAcceptanceTests(unittest.TestCase):
         ]:
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200, msg=f"endpoint failed: {path}")
+
+    def test_pageindex_hybrid_query_contract(self) -> None:
+        previous = os.environ.get("EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE")
+        os.environ["EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE"] = "hybrid"
+        try:
+            client = TestClient(create_app())
+            create_kb = client.post(
+                "/api/knowledgebases",
+                json={
+                    "name": "Hybrid Contract KB",
+                    "description": "PageIndex hybrid retrieval contract",
+                    "domain": "QA",
+                    "tags": ["hybrid"],
+                    "tenant_id": "t-001",
+                },
+            )
+            self.assertEqual(create_kb.status_code, 200)
+            kb_id = create_kb.json()["kb_id"]
+
+            upload = client.post(
+                f"/api/knowledgebases/{kb_id}/documents",
+                files={
+                    "file": (
+                        "hybrid.txt",
+                        io.BytesIO(
+                            b"Risk register controls must be reviewed weekly.\n\nEscalation policy requires incident owner acknowledgement."
+                        ),
+                        "text/plain",
+                    )
+                },
+            )
+            self.assertEqual(upload.status_code, 200)
+            self.assertIn("pageindex", upload.json())
+            self.assertEqual(upload.json().get("extraction_status"), "ok")
+            self.assertGreater(upload.json().get("extracted_char_count", 0), 0)
+
+            ask = client.post(
+                "/api/query/ask",
+                json={
+                    "query": "what does the escalation policy require",
+                    "tenant_id": "t-001",
+                    "options": {"assistant_mode": "core-rag"},
+                },
+            )
+            self.assertEqual(ask.status_code, 200)
+            payload = ask.json()
+            metadata = payload.get("metadata", {})
+            self.assertIn("retrieval_mode", metadata)
+            self.assertIn("pageindex_selected_docs", metadata)
+            self.assertIn("pageindex_selected_sections", metadata)
+            self.assertIn("pageindex_debug", metadata)
+            self.assertIn("reason", metadata.get("pageindex_debug", {}))
+        finally:
+            if previous is None:
+                os.environ.pop("EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE", None)
+            else:
+                os.environ["EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE"] = previous
 
 
 if __name__ == "__main__":

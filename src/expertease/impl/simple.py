@@ -671,12 +671,13 @@ class IndexedKnowledgeBase(KnowledgeBase):
             "drift_lifecycle": [],
         }
     )
+    _doc_counter: int = 0
 
     def ingest(self, documents: Iterable[str], *, source: Optional[str] = None) -> None:
         distilled = self.ingestion.ingest(documents, source=source)
         tenant_id = self._tenant_from_source(source)
         for idx, doc in enumerate(distilled):
-            doc_id = f"doc-{idx}"
+            doc_id = self._doc_from_source(source) or f"doc-{self._doc_counter + idx}"
             if self.metadata_store:
                 self.metadata_store.put_document(
                     doc_id,
@@ -718,6 +719,7 @@ class IndexedKnowledgeBase(KnowledgeBase):
                             author,
                             {"name": author, "source": atom.source},
                         )
+        self._doc_counter += len(distilled)
         if self.plan_invalidator:
             self.plan_invalidator.invalidate_for_kb_update()
 
@@ -729,6 +731,16 @@ class IndexedKnowledgeBase(KnowledgeBase):
         if marker not in source:
             return None
         return source.split(marker, 1)[1].split("|", 1)[0].strip() or None
+
+    @staticmethod
+    def _doc_from_source(source: Optional[str]) -> Optional[str]:
+        if not source:
+            return None
+        match = re.search(r"doc:([A-Za-z0-9\-_]+)", source)
+        if not match:
+            return None
+        value = match.group(1).strip()
+        return value or None
 
     def search(self, query: Query, *, limit: int = 8) -> List[Evidence]:
         return self.vector_index.search(query, limit=limit)
@@ -1005,6 +1017,7 @@ class DeterministicQueryParser(QueryParser):
                 "subquestions": subquestions,
                 "dependencies": dependencies,
                 "subconscious_hints": detector_hints,
+                "pageindex": query.metadata.get("pageindex", {}) if isinstance(query.metadata, dict) else {},
             },
             original_query=query,
             cache_key=cache_key,
@@ -1212,12 +1225,18 @@ class PlanDrivenRetrieval(RetrievalEngine):
     def retrieve(self, plan: StructuredQueryPlan) -> RetrievalResult:
         category_targets = plan.scope.get("categories", [])
         atom_ids = self.kb.category_index.filter(category_targets) if category_targets else []
+        pageindex_meta = plan.plan_metadata.get("pageindex", {}) if isinstance(plan.plan_metadata, dict) else {}
+        pageindex_selected_docs = pageindex_meta.get("selected_docs", [])
+        pageindex_selected_sections = pageindex_meta.get("selected_sections", [])
         evidence = self.kb.vector_index.search(plan.original_query, limit=8)
         seed_evidence_ids = [item.evidence_id for item in evidence]
         if atom_ids:
             evidence = [e for e in evidence if e.evidence_id in atom_ids]
         kb_scope = plan.scope.get("kbs")
         doc_scope = plan.scope.get("docs")
+        if (not doc_scope) and isinstance(pageindex_selected_docs, list) and pageindex_selected_docs:
+            doc_scope = [str(item) for item in pageindex_selected_docs if str(item).strip()]
+            plan.scope["docs"] = doc_scope
         tenant_id = plan.scope.get("tenant")
         if tenant_id and self.kb.metadata_store and not kb_scope and not doc_scope:
             evidence = [
@@ -1305,6 +1324,7 @@ class PlanDrivenRetrieval(RetrievalEngine):
             evidence,
             superseding_ids=superseding_ids,
             graph_neighbors=graph_neighbors,
+            section_hints=pageindex_selected_sections if isinstance(pageindex_selected_sections, list) else [],
         )
         clusters = self._cluster_conflicts(contradictions)
         confidence = self._compute_confidence(
@@ -1330,6 +1350,11 @@ class PlanDrivenRetrieval(RetrievalEngine):
                     "seed_ids": seed_evidence_ids,
                     "graph_neighbors": len(graph_neighbors),
                 },
+                "pageindex": {
+                    "mode": pageindex_meta.get("mode", "off"),
+                    "selected_docs": doc_scope if isinstance(doc_scope, list) else [],
+                    "selected_sections": pageindex_selected_sections if isinstance(pageindex_selected_sections, list) else [],
+                },
             },
         )
         plan.plan_metadata["last_evidence_ids"] = evidence_ids
@@ -1346,9 +1371,27 @@ class PlanDrivenRetrieval(RetrievalEngine):
         *,
         superseding_ids: Optional[set[str]] = None,
         graph_neighbors: Optional[set[str]] = None,
+        section_hints: Optional[List[Dict[str, Any]]] = None,
     ) -> List[Evidence]:
         superseding_ids = superseding_ids or set()
         graph_neighbors = graph_neighbors or set()
+        section_hints = section_hints or []
+        hint_tokens_by_doc: Dict[str, set[str]] = {}
+        for hint in section_hints:
+            if not isinstance(hint, dict):
+                continue
+            doc_id = str(hint.get("doc_id", "")).strip()
+            if not doc_id:
+                continue
+            hint_text = " ".join(
+                [
+                    str(hint.get("title", "")),
+                    str(hint.get("summary", "")),
+                ]
+            )
+            hint_tokens = {tok for tok in re.findall(r"[a-zA-Z0-9]+", hint_text.lower()) if tok}
+            if hint_tokens:
+                hint_tokens_by_doc.setdefault(doc_id, set()).update(hint_tokens)
 
         def score(item: Evidence) -> float:
             atom = self.kb.atom_store.get(item.evidence_id)
@@ -1361,9 +1404,28 @@ class PlanDrivenRetrieval(RetrievalEngine):
             recency = timestamp or 0.0
             supersession_boost = 0.1 if item.evidence_id in superseding_ids else 0.0
             graph_boost = 0.08 if item.evidence_id in graph_neighbors else 0.0
-            return item.score + trust + supersession_boost + graph_boost + (recency / 1_000_000_000.0)
+            section_boost = 0.0
+            doc_id = self._doc_id_from_source(item.source or "")
+            if doc_id and doc_id in hint_tokens_by_doc:
+                section_boost += 0.05
+                content_tokens = {
+                    tok for tok in re.findall(r"[a-zA-Z0-9]+", (item.content or "").lower()) if tok
+                }
+                if content_tokens:
+                    overlap = len(content_tokens.intersection(hint_tokens_by_doc[doc_id]))
+                    section_boost += min(0.2, overlap / max(1, len(content_tokens)))
+            return item.score + trust + supersession_boost + graph_boost + section_boost + (recency / 1_000_000_000.0)
 
         return sorted(evidence, key=score, reverse=True)
+
+    @staticmethod
+    def _doc_id_from_source(source: str) -> Optional[str]:
+        if not source:
+            return None
+        match = re.search(r"doc:([A-Za-z0-9\-_]+)", source)
+        if not match:
+            return None
+        return match.group(1).strip() or None
 
     @staticmethod
     def _dedupe_evidence(evidence: List[Evidence]) -> List[Evidence]:

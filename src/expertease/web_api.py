@@ -17,6 +17,7 @@ from uuid import uuid4
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from expertease.adapters.pageindex_adapter import PageIndexAdapter
 
 from expertease.api import (
     ExperteaseService,
@@ -37,6 +38,8 @@ from expertease.impl import (
 )
 from expertease.document_extract import extract_upload_text
 from expertease.trust_store import SqliteTrustStore
+
+_PAGEINDEX_ADAPTER = PageIndexAdapter()
 
 
 def _now_iso() -> str:
@@ -638,6 +641,177 @@ def _auto_scope_docs(
                 ranked.append((overlap, str(doc.get("doc_id", ""))))
     ranked.sort(key=lambda item: item[0], reverse=True)
     return [doc_id for _, doc_id in ranked[:limit] if doc_id]
+
+
+def _pageindex_retrieval_enabled() -> bool:
+    mode = os.getenv("EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE", "off").strip().lower()
+    return mode in {"hybrid", "pageindex"}
+
+
+def _pageindex_mode() -> str:
+    return os.getenv("EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE", "off").strip().lower()
+
+
+def _ensure_pageindex_artifact(kb_id: str, doc: Dict[str, Any]) -> Dict[str, Any]:
+    artifact = doc.get("pageindex")
+    if isinstance(artifact, dict):
+        return artifact
+    doc_id = str(doc.get("doc_id", "")).strip() or f"d-{uuid4().hex[:8]}"
+    title = str(doc.get("title", doc_id)).strip() or doc_id
+    extracted_text = str(doc.get("extracted_text", "")).strip()
+    if not extracted_text:
+        extracted_text = title
+    source = f"kb:{kb_id};doc:{doc_id}"
+    artifact = _PAGEINDEX_ADAPTER.build_artifact(
+        doc_id=doc_id,
+        title=title,
+        text=extracted_text,
+        source=source,
+    )
+    doc["pageindex"] = artifact
+    return artifact
+
+
+def _pageindex_stage1_rank_docs(
+    state: WebApiState,
+    *,
+    kb_ids: List[str],
+    query_text: str,
+    limit: int = 3,
+) -> List[Dict[str, Any]]:
+    if not _pageindex_retrieval_enabled():
+        return []
+    query_tokens = set(_tokenize(query_text))
+    if not query_tokens:
+        return []
+    scored: List[Dict[str, Any]] = []
+    for kb_id in kb_ids:
+        for doc in state.documents.get(kb_id, []):
+            doc_id = str(doc.get("doc_id", "")).strip()
+            if not doc_id:
+                continue
+            artifact = _ensure_pageindex_artifact(kb_id, doc)
+            catalog = str(artifact.get("catalog_text", "")).strip()
+            if not catalog:
+                catalog = " ".join(
+                    [
+                        str(doc.get("title", "")),
+                        str(doc.get("file_type", "")),
+                        str(doc.get("extracted_text", ""))[:600],
+                    ]
+                )
+            catalog_tokens = set(_tokenize(catalog))
+            overlap = len(query_tokens.intersection(catalog_tokens))
+            if overlap <= 0:
+                continue
+            overlap_ratio = overlap / max(1, len(query_tokens))
+            score = float(overlap) + overlap_ratio
+            scored.append(
+                {
+                    "doc_id": doc_id,
+                    "kb_id": kb_id,
+                    "title": str(doc.get("title", doc_id)),
+                    "score": score,
+                    "overlap": overlap,
+                    "overlap_ratio": overlap_ratio,
+                    "catalog_length": len(catalog),
+                    "extracted_char_count": len(str(doc.get("extracted_text", "") or "")),
+                    "extraction_status": str(doc.get("extraction_status", "unknown")),
+                }
+            )
+    scored.sort(key=lambda item: float(item.get("score", 0.0)), reverse=True)
+    return scored[: max(1, min(limit, 8))]
+
+
+def _pageindex_stage1_select_docs(
+    state: WebApiState,
+    *,
+    kb_ids: List[str],
+    query_text: str,
+    limit: int = 3,
+) -> List[str]:
+    ranked = _pageindex_stage1_rank_docs(
+        state,
+        kb_ids=kb_ids,
+        query_text=query_text,
+        limit=limit,
+    )
+    return [str(item.get("doc_id", "")).strip() for item in ranked if str(item.get("doc_id", "")).strip()]
+
+
+def _pageindex_stage2_select_sections(
+    state: WebApiState,
+    *,
+    kb_ids: List[str],
+    doc_ids: List[str],
+    query_text: str,
+    per_doc_limit: int = 2,
+) -> List[Dict[str, Any]]:
+    if not _pageindex_retrieval_enabled():
+        return []
+    query_tokens = set(_tokenize(query_text))
+    if not query_tokens:
+        return []
+    selected: List[Dict[str, Any]] = []
+    target_docs = {doc_id for doc_id in doc_ids if doc_id}
+    if not target_docs:
+        return []
+    for kb_id in kb_ids:
+        for doc in state.documents.get(kb_id, []):
+            doc_id = str(doc.get("doc_id", "")).strip()
+            if doc_id not in target_docs:
+                continue
+            artifact = _ensure_pageindex_artifact(kb_id, doc)
+            sections = artifact.get("sections", [])
+            if not isinstance(sections, list):
+                continue
+            scored_sections: List[tuple[float, Dict[str, Any]]] = []
+            for section in sections:
+                if not isinstance(section, dict):
+                    continue
+                haystack = " ".join(
+                    [
+                        str(section.get("title", "")),
+                        str(section.get("summary", "")),
+                    ]
+                )
+                tokens = set(_tokenize(haystack))
+                overlap = len(query_tokens.intersection(tokens))
+                if overlap <= 0:
+                    continue
+                score = float(overlap) / max(1, len(query_tokens))
+                scored_sections.append((score, section))
+            scored_sections.sort(key=lambda item: item[0], reverse=True)
+            for score, section in scored_sections[: max(1, per_doc_limit)]:
+                selected.append(
+                    {
+                        "doc_id": doc_id,
+                        "node_id": section.get("node_id"),
+                        "title": section.get("title"),
+                        "summary": section.get("summary"),
+                        "start_index": section.get("start_index"),
+                        "end_index": section.get("end_index"),
+                        "score": score,
+                    }
+                )
+    selected.sort(key=lambda item: float(item.get("score", 0.0)), reverse=True)
+    return selected[:12]
+
+
+def _inject_pageindex_hints(text: str, sections: List[Dict[str, Any]]) -> str:
+    if not sections:
+        return text
+    hints: List[str] = []
+    for section in sections[:4]:
+        title = str(section.get("title", "")).strip()
+        summary = str(section.get("summary", "")).strip()
+        if title:
+            hints.append(title)
+        if summary:
+            hints.append(summary[:160])
+    if not hints:
+        return text
+    return f"{text} [pageindex-hints: {' | '.join(hints)}]"
 
 
 def _extract_interests_from_usage(usage_events: List[Dict[str, Any]], *, user_id: str, tenant_id: str) -> Dict[str, int]:
@@ -2211,6 +2385,48 @@ def create_app() -> FastAPI:
             result.append(clone)
         return result
 
+    @app.get("/api/knowledgebases/{kb_id}/documents/{doc_id}/diagnostics")
+    def get_kb_doc_diagnostics(kb_id: str, doc_id: str, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
+        _ = _get_visible_kb(runtime, principal, kb_id)
+        doc = next((item for item in runtime.documents.get(kb_id, []) if str(item.get("doc_id")) == doc_id), None)
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found")
+        extracted_text = str(doc.get("extracted_text", "") or "")
+        fallback_marker = "text extraction unavailable"
+        contains_fallback_marker = fallback_marker in extracted_text.lower()
+        extraction_status = str(doc.get("extraction_status", "")).strip()
+        if not extraction_status:
+            extraction_status = "fallback_no_text" if contains_fallback_marker else ("ok" if extracted_text.strip() else "empty")
+        extracted_char_count = int(doc.get("extracted_char_count") or len(extracted_text))
+        pageindex = _ensure_pageindex_artifact(doc)
+        sections = list(pageindex.get("sections", []) or [])
+        retrieval_readiness = (
+            "low"
+            if extraction_status == "fallback_no_text" or contains_fallback_marker or extracted_char_count < 200
+            else "ready"
+        )
+        return {
+            "kb_id": kb_id,
+            "doc_id": doc_id,
+            "title": doc.get("title", doc_id),
+            "status": doc.get("status", "indexed"),
+            "extraction_status": extraction_status,
+            "extracted_char_count": extracted_char_count,
+            "index_warning": doc.get("index_warning"),
+            "retrieval_readiness": retrieval_readiness,
+            "contains_fallback_marker": contains_fallback_marker,
+            "pageindex_available": bool(pageindex),
+            "pageindex_doc_summary": str(pageindex.get("doc_summary", "")),
+            "pageindex_doc_description": str(pageindex.get("doc_description", "")),
+            "pageindex_catalog_char_count": len(str(pageindex.get("catalog_text", ""))),
+            "pageindex_section_count": len(sections),
+            "pageindex_section_preview": sections[:3],
+            "text_preview": extracted_text[:500],
+        }
+
     @app.get("/api/knowledgebases/{kb_id}/ingestion")
     def get_kb_ingestion(kb_id: str, request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
@@ -2288,8 +2504,12 @@ def create_app() -> FastAPI:
         _apply_rate_limit(runtime, request, bucket="kb.write")
         raw = await file.read()
         text = extract_upload_text(file.filename, raw)
+        extraction_status = "ok"
+        extracted_char_count = len(text or "")
         if not text.strip():
             text = f"Uploaded file {file.filename} (text extraction unavailable)."
+            extraction_status = "fallback_no_text"
+            extracted_char_count = 0
         doc_id = f"d-{uuid4().hex[:8]}"
         runtime.service.ingest(
             IngestRequest(
@@ -2304,9 +2524,15 @@ def create_app() -> FastAPI:
                 "kb_id": kb_id,
                 "doc_id": doc_id,
                 "event_type": "indexing",
-                "message": f"Indexing {file.filename}",
+                "message": f"Indexing {file.filename} ({extraction_status}, chars={extracted_char_count})",
                 "created_at": _now_iso(),
             }
+        )
+        pageindex_artifact = _PAGEINDEX_ADAPTER.build_artifact(
+            doc_id=doc_id,
+            title=(file.filename or "uploaded").rsplit(".", 1)[0],
+            text=text,
+            source=f"kb:{kb_id};doc:{doc_id}",
         )
         payload = {
             "doc_id": doc_id,
@@ -2318,15 +2544,41 @@ def create_app() -> FastAPI:
             "tags": [],
             "ingested_at": _now_iso(),
             "extracted_text": text,
+            "extraction_status": extraction_status,
+            "extracted_char_count": extracted_char_count,
+            "index_warning": (
+                "No extractable text found in uploaded file. Retrieval quality will be low until OCR/text source is provided."
+                if extraction_status == "fallback_no_text"
+                else None
+            ),
+            "pageindex": pageindex_artifact,
         }
         runtime.documents[kb_id].append(payload)
+        metadata_store = getattr(runtime.service.kb, "metadata_store", None)
+        if metadata_store:
+            metadata_store.put_document(
+                doc_id,
+                {
+                    "kb_id": kb_id,
+                    "source": f"kb:{kb_id};doc:{doc_id}",
+                    "title": payload["title"],
+                    "file_type": payload["file_type"],
+                    "tenant_id": runtime.kb_records[kb_id]["tenant_id"],
+                    "metadata": {
+                        "pageindex": pageindex_artifact,
+                        "extraction_status": extraction_status,
+                        "extracted_char_count": extracted_char_count,
+                        "uploaded_at": payload["ingested_at"],
+                    },
+                },
+            )
         runtime.ingestion_events[kb_id].append(
             {
                 "event_id": f"e-{uuid4().hex[:8]}",
                 "kb_id": kb_id,
                 "doc_id": doc_id,
                 "event_type": "completed",
-                "message": f"Indexed {file.filename}",
+                "message": f"Indexed {file.filename} ({extraction_status}, chars={extracted_char_count})",
                 "created_at": _now_iso(),
             }
         )
@@ -2551,6 +2803,45 @@ def create_app() -> FastAPI:
             body.query,
             requested_kb_ids=scoped_kbs,
         )
+        pageindex_selected_docs: List[str] = []
+        pageindex_selected_sections: List[Dict[str, Any]] = []
+        pageindex_ranked_docs: List[Dict[str, Any]] = []
+        pageindex_reason = "mode_off_or_not_core_rag"
+        if assistant_mode == "core-rag" and _pageindex_retrieval_enabled() and scoped_kbs:
+            pageindex_reason = "enabled"
+            if not scoped_docs:
+                pageindex_ranked_docs = _pageindex_stage1_rank_docs(
+                    runtime,
+                    kb_ids=scoped_kbs,
+                    query_text=body.query,
+                    limit=3,
+                )
+                pageindex_selected_docs = [
+                    str(item.get("doc_id", "")).strip()
+                    for item in pageindex_ranked_docs
+                    if str(item.get("doc_id", "")).strip()
+                ]
+                if pageindex_selected_docs:
+                    scoped_docs = pageindex_selected_docs
+                    pageindex_reason = "stage1_selected_docs"
+                else:
+                    pageindex_reason = "stage1_no_overlap"
+            else:
+                pageindex_selected_docs = [str(item) for item in scoped_docs if str(item).strip()]
+                pageindex_reason = "using_existing_doc_scope"
+            if pageindex_selected_docs:
+                pageindex_selected_sections = _pageindex_stage2_select_sections(
+                    runtime,
+                    kb_ids=scoped_kbs,
+                    doc_ids=pageindex_selected_docs,
+                    query_text=body.query,
+                    per_doc_limit=2,
+                )
+                text = _inject_pageindex_hints(text, pageindex_selected_sections)
+                if not pageindex_selected_sections:
+                    pageindex_reason = "stage2_no_section_overlap"
+                else:
+                    pageindex_reason = "stage2_selected_sections"
         if not scoped_docs and chat and chat.get("doc_scope") == "all" and scoped_kbs:
             scoped_docs = _auto_scope_docs(runtime, kb_ids=scoped_kbs, query_text=body.query)
         allowed_doc_ids = {
@@ -2577,7 +2868,14 @@ def create_app() -> FastAPI:
             user_id=body.user_id or principal.get("user_id") or "u-001",
             session_id=resolved_session_id,
             tenant_id=None,
-            metadata={"recent_turns": recent_turns},
+            metadata={
+                "recent_turns": recent_turns,
+                "pageindex": {
+                    "mode": _pageindex_mode(),
+                    "selected_docs": pageindex_selected_docs,
+                    "selected_sections": pageindex_selected_sections,
+                },
+            },
         )
         query_id = f"q-{uuid4().hex[:10]}"
         plan = runtime.service.plan(query_request).plan
@@ -2588,6 +2886,11 @@ def create_app() -> FastAPI:
             "owner_tenant_ids": owner_tenant_ids,
             "kb_ids": scoped_kbs,
             "doc_ids": scoped_docs,
+            "pageindex": {
+                "mode": _pageindex_mode(),
+                "selected_docs": pageindex_selected_docs,
+                "selected_sections": pageindex_selected_sections,
+            },
             "created_at": _now_iso(),
         }
         bundle = runtime.service.retrieve(query_request).bundle
@@ -2750,6 +3053,20 @@ def create_app() -> FastAPI:
                 "tokens_used": max(120, len(text.split()) * 4),
                 "assistant_mode": assistant_mode,
                 "doc_titles": [doc_titles.get(doc_id, doc_id) for doc_id in scoped_docs],
+                "retrieval_mode": _pageindex_mode() if pageindex_selected_docs else "baseline",
+                "pageindex_selected_docs": pageindex_selected_docs,
+                "pageindex_selected_sections": pageindex_selected_sections,
+                "pageindex_debug": {
+                    "enabled": _pageindex_retrieval_enabled(),
+                    "mode": _pageindex_mode(),
+                    "reason": pageindex_reason,
+                    "ranked_docs": pageindex_ranked_docs,
+                    "selected_docs_count": len(pageindex_selected_docs),
+                    "selected_sections_count": len(pageindex_selected_sections),
+                    "chat_doc_scope": str(chat.get("doc_scope", "")) if chat else None,
+                    "requested_scope_doc_ids": list(options.get("scope_doc_ids", []) or []),
+                    "resolved_scope_doc_ids": list(scoped_docs),
+                },
             },
         }
         context_block = _build_chat_context_block(

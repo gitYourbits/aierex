@@ -11,10 +11,10 @@ interface TrustBadgeProps {
 }
 
 const tierConfig: Record<TrustTier, { label: string; icon: React.ElementType; classes: string }> = {
-  verified: { label: "Verified", icon: ShieldCheck, classes: "bg-confidence-high text-confidence-high border-confidence-high/30" },
-  trusted: { label: "Trusted", icon: Shield, classes: "bg-blue-50 text-blue-600 border-blue-200 dark:bg-blue-950 dark:text-blue-400 dark:border-blue-800" },
-  provisional: { label: "Provisional", icon: AlertTriangle, classes: "bg-confidence-med text-confidence-med border-confidence-med/30" },
-  contested: { label: "Contested", icon: XCircle, classes: "bg-trust-contested text-trust-contested border-trust-contested/30" },
+  verified: { label: "Verified", icon: ShieldCheck, classes: "text-confidence-high" },
+  trusted: { label: "Trusted", icon: Shield, classes: "text-blue-600 dark:text-blue-400" },
+  provisional: { label: "Provisional", icon: AlertTriangle, classes: "text-confidence-med" },
+  contested: { label: "Contested", icon: XCircle, classes: "text-trust-contested" },
 };
 
 const sizeConfig = {
@@ -31,7 +31,7 @@ export function TrustBadge({ tier, score, size = "md", showScore = false, classN
   return (
     <span
       className={cn(
-        "inline-flex items-center font-medium rounded-full border",
+        "inline-flex items-center font-medium",
         sizeClasses.badge,
         config.classes,
         className
