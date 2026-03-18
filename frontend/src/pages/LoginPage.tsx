@@ -19,8 +19,7 @@ export default function LoginPage() {
     setError(null);
     try {
       const user = await authService.login(email, password);
-      const defaultPath = user.role === "author" || user.role === "expert" ? "/author/dashboard" : "/reader/feed";
-      const nextPath = (location.state as { from?: string } | null)?.from || defaultPath;
+      const nextPath = (location.state as { from?: string } | null)?.from || "/home";
       navigate(nextPath, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");

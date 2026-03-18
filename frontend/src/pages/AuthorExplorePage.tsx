@@ -116,10 +116,10 @@ export default function AuthorExplorePage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => navigate("/author/community")}>
+            <Button variant="outline" size="sm" onClick={() => navigate("/community")}>
               Open community
             </Button>
-            <Button variant="outline" size="sm" onClick={() => navigate("/author/trust")}>
+            <Button variant="outline" size="sm" onClick={() => navigate("/trust")}>
               Trust view
             </Button>
           </div>
@@ -160,7 +160,7 @@ export default function AuthorExplorePage() {
                 <button
                   key={kb.kb_id}
                   type="button"
-                  onClick={() => navigate(`/author/knowledgebases/${kb.kb_id}`)}
+                  onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)}
                   className="w-full rounded-xl border bg-background p-4 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -236,7 +236,7 @@ export default function AuthorExplorePage() {
                 <button
                   key={thread.thread_id}
                   type="button"
-                  onClick={() => navigate(`/author/community/${thread.thread_id}`)}
+                  onClick={() => navigate(`/community/${thread.thread_id}`)}
                   className="w-full rounded-xl border bg-background p-4 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -301,7 +301,7 @@ export default function AuthorExplorePage() {
               <p className="text-xs text-muted-foreground mt-1">
                 This page is intentionally broader than the author dashboard: it helps you understand where platform attention, trust, and discussion energy are moving overall.
               </p>
-              <Button variant="ghost" size="sm" className="mt-3 px-0" onClick={() => navigate("/author/dashboard")}>
+              <Button variant="ghost" size="sm" className="mt-3 px-0" onClick={() => navigate("/home")}>
                 Back to your dashboard
                 <ArrowRight className="h-4 w-4 ml-1" />
               </Button>

@@ -37,6 +37,7 @@ from expertease.impl import (
     build_indexed_pipeline,
 )
 from expertease.document_extract import extract_upload_text
+from expertease.public_guide import get_public_guide_context, public_guide_answer
 from expertease.trust_store import SqliteTrustStore
 
 _PAGEINDEX_ADAPTER = PageIndexAdapter()
@@ -235,6 +236,13 @@ class ChatUpdateBody(BaseModel):
 
 class IntentRouteBody(BaseModel):
     text: str
+
+
+class ContactBody(BaseModel):
+    name: str
+    email: str
+    subject: str
+    content: str
 
 
 @dataclass
@@ -2136,9 +2144,7 @@ def create_app() -> FastAPI:
     def health() -> Dict[str, str]:
         return {"status": "ok"}
 
-    @app.get("/api/public/landing")
-    def public_landing() -> Dict[str, Any]:
-        runtime: WebApiState = app.state.runtime
+    def _get_public_landing_data(runtime: WebApiState) -> Dict[str, Any]:
         public_kbs = [kb for kb in runtime.kb_records.values() if _kb_is_public(kb)]
         hot_kbs = sorted(public_kbs, key=lambda item: int(item.get("query_count", 0)), reverse=True)[:8]
         hot_authors: List[Dict[str, Any]] = []
@@ -2165,6 +2171,11 @@ def create_app() -> FastAPI:
             "hot_authors": list({item["author_id"]: item for item in hot_authors}.values())[:8],
             "discussion_topics": [{"topic": k, "score": v} for k, v in sorted(topics.items(), key=lambda item: item[1], reverse=True)[:12]],
         }
+
+    @app.get("/api/public/landing")
+    def public_landing() -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        return _get_public_landing_data(runtime)
 
     @app.get("/api/public/tenants")
     def public_tenants() -> List[Dict[str, Any]]:
@@ -2204,19 +2215,22 @@ def create_app() -> FastAPI:
         return rows[: max(1, min(limit, 100))]
 
     @app.post("/api/public/assistant/ask")
-    def public_assistant_ask(body: AskBody) -> Dict[str, Any]:
-        intent = _classify_intent(body.query)
-        if intent["intent"] == "search":
-            return {
-                "answer": "You can explore trending tenants and knowledgebases from this page. Sign in to personalize your feed and chats.",
-                "confidence": 0.78,
-                "assistant_mode": "public-guide",
-            }
+    def public_assistant_ask(body: AskBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = request.app.state.runtime
+        landing_data = _get_public_landing_data(runtime)
+        context = get_public_guide_context(landing_data)
+        result = public_guide_answer(body.query, context)
         return {
-            "answer": "Expertease is a reliability-first knowledge platform. Ask a concrete question or sign in to run tenant-scoped deep RAG queries.",
-            "confidence": 0.75,
-            "assistant_mode": "public-guide",
+            "answer": result["answer"],
+            "confidence": result["confidence"],
+            "assistant_mode": result["assistant_mode"],
         }
+
+    @app.post("/api/public/contact")
+    def public_contact(body: ContactBody) -> Dict[str, Any]:
+        # Stub: backend for sending email to dev team is planned; for now accept and return success.
+        # TODO: validate email format, rate-limit, send to EXPERTEASE_CONTACT_EMAIL, optionally persist.
+        return {"ok": True, "message": "Thanks, we'll get back to you."}
 
     @app.post("/api/assistant/reader/ask")
     def reader_assistant_ask(body: AskBody, request: Request) -> Dict[str, Any]:

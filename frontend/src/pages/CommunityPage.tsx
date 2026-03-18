@@ -83,7 +83,7 @@ export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "
   const [selectedDocId, setSelectedDocId] = useState("");
   const [referenceNote, setReferenceNote] = useState("");
   const navigate = useNavigate();
-  const basePath = mode === "author" ? "/author/community" : "/reader/community";
+  const basePath = "/community";
 
   const user = authService.getCurrentUser();
   const kbNameMap = useMemo(() => new Map(kbs.map((kb) => [kb.kb_id, kb.name])), [kbs]);

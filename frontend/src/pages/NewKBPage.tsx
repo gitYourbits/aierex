@@ -14,7 +14,6 @@ const DOMAINS = ["Oncology", "Finance / Risk", "AI Safety", "Pharmacology", "Cli
 export default function NewKBPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
   const { toast } = useToast();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -44,7 +43,7 @@ export default function NewKBPage() {
         tags,
       });
       toast({ title: "Knowledgebase created", description: `"${kb.name}" is ready for documents.` });
-      navigate(`${prefix}/knowledgebases/${kb.kb_id}`);
+      navigate(`/knowledgebases/${kb.kb_id}`);
     } catch (err) {
       toast({
         title: "Create failed",
@@ -59,7 +58,7 @@ export default function NewKBPage() {
   return (
     <div className="max-w-2xl mx-auto px-4 py-6 space-y-6">
       <div>
-        <button onClick={() => navigate(`${prefix}/knowledgebases`)} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-6 transition-colors">
+        <button onClick={() => navigate("/knowledgebases")} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-6 transition-colors">
           <ArrowLeft className="h-4 w-4" />
           Back to Knowledgebases
         </button>
@@ -153,7 +152,7 @@ export default function NewKBPage() {
             )}
             {creating ? "Creating..." : "Create Knowledgebase"}
           </Button>
-          <Button type="button" variant="outline" onClick={() => navigate(`${prefix}/knowledgebases`)}>
+          <Button type="button" variant="outline" onClick={() => navigate("/knowledgebases")}>
             Cancel
           </Button>
         </div>

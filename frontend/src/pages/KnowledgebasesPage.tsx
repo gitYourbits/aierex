@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { threadService } from "@/services/threadService";
 import { authService } from "@/services/authService";
@@ -88,8 +88,6 @@ export default function KnowledgebasesPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const navigate = useNavigate();
-  const location = useLocation();
-  const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
   const [searchParams] = useSearchParams();
   const queryParam = searchParams.get("q") ?? "";
   const user = authService.getCurrentUser();
@@ -107,32 +105,24 @@ export default function KnowledgebasesPage() {
     const load = async () => {
       setLoading(true);
       try {
-        const data = await knowledgebaseService.list();
-        if (!cancelled) {
-          setKbs(data);
-          setError(null);
-        }
-        if (prefix === "/author") {
+        if (canCreate) {
+          const data = await knowledgebaseService.list();
+          if (!cancelled) {
+            setKbs(data);
+            setError(null);
+          }
           const threadRows = await threadService.list().catch(() => []);
           if (!cancelled) {
             setThreads(threadRows);
           }
-        } else if (!cancelled) {
-          setThreads([]);
-        }
-      } catch (err) {
-        if (prefix === "/reader") {
-          try {
-            const data = await knowledgebaseService.getPublicKnowledgebases(queryParam);
-            if (!cancelled) {
-              setKbs(data);
-              setError(null);
-            }
-            return;
-          } catch {
-            // Fall through to surface the original authenticated call error.
+        } else {
+          const data = await knowledgebaseService.getPublicKnowledgebases(queryParam);
+          if (!cancelled) {
+            setKbs(data);
+            setError(null);
           }
         }
+      } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Failed to load knowledgebases.");
         }
@@ -146,7 +136,7 @@ export default function KnowledgebasesPage() {
     return () => {
       cancelled = true;
     };
-  }, [prefix, queryParam]);
+  }, [canCreate, queryParam]);
 
   const filtered = kbs.filter((kb) => {
     const matchesSearch = kb.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -155,7 +145,7 @@ export default function KnowledgebasesPage() {
     const matchesStatus = statusFilter === "all" || kb.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
-  const threadMatches = prefix === "/author" && search.trim()
+  const threadMatches = canCreate && search.trim()
     ? threads.filter((thread) => {
         const needle = search.toLowerCase();
         return (
@@ -172,13 +162,13 @@ export default function KnowledgebasesPage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Knowledgebases</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {prefix === "/author"
+            {canCreate
               ? "Manage your published knowledge repositories and document collections."
               : "Explore published knowledgebases, search by topic, and jump into queries."}
           </p>
         </div>
-        {canCreate && prefix === "/author" && (
-          <Button onClick={() => navigate(`${prefix}/knowledgebases/new`)} className="gap-2">
+        {canCreate && (
+          <Button onClick={() => navigate("/knowledgebases/new")} className="gap-2">
             <Plus className="h-4 w-4" />
             New Knowledgebase
           </Button>
@@ -222,17 +212,17 @@ export default function KnowledgebasesPage() {
         <EmptyState
           icon={Database}
           title="No knowledgebases found"
-          description={prefix === "/author" ? "Try adjusting your search or filters, or create a new knowledgebase." : "Try adjusting your search or browse trending published knowledge."}
-          action={canCreate && prefix === "/author" ? { label: "Create Knowledgebase", onClick: () => navigate(`${prefix}/knowledgebases/new`) } : undefined}
+          description={canCreate ? "Try adjusting your search or filters, or create a new knowledgebase." : "Try adjusting your search or browse trending published knowledge."}
+          action={canCreate ? { label: "Create Knowledgebase", onClick: () => navigate("/knowledgebases/new") } : undefined}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filtered.map((kb) => (
-            <KBCard key={kb.kb_id} kb={kb} onClick={() => navigate(`${prefix}/knowledgebases/${kb.kb_id}`)} />
+            <KBCard key={kb.kb_id} kb={kb} onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)} />
           ))}
         </div>
       )}
-      {prefix === "/author" && search.trim() && (
+      {canCreate && search.trim() && (
         <div className="rounded-xl border bg-card p-5 space-y-3">
           <div>
             <h2 className="font-semibold text-foreground">Matching Discussions</h2>
@@ -248,7 +238,7 @@ export default function KnowledgebasesPage() {
                 <button
                   key={thread.thread_id}
                   type="button"
-                  onClick={() => navigate(`/author/community/${thread.thread_id}`)}
+                  onClick={() => navigate(`/community/${thread.thread_id}`)}
                   className="w-full rounded-lg border bg-background p-4 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
                 >
                   <div className="flex items-start justify-between gap-3">

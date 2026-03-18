@@ -9,6 +9,8 @@ import {
   User,
   ChevronDown,
   BookOpen,
+  Bell,
+  MessageCircle,
   Building2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,42 +27,31 @@ import { useAuth } from "@/hooks/useAuth";
 import { authService } from "@/services/authService";
 import { apiClient } from "@/services/apiClient";
 
+const NOTIFICATION_COUNT = 0; // TBS: backend notification count
+
 export function TopBar() {
   const [searchQuery, setSearchQuery] = useState("");
-  const { user, tenant, tenants, role, prefix } = useAuth();
+  const { user, tenant, tenants } = useAuth();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
-  const searchPlaceholder =
-    role === "author" || role === "admin"
-      ? "Search your KBs and related threads, or ask your assistant..."
-      : "Search knowledge, ask a question...";
+  const searchPlaceholder = "Search experiences, communities, people...";
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = searchQuery.trim();
-    if (!text) {
-      return;
-    }
+    if (!text) return;
     try {
       const routed = await apiClient.post<{ intent: "search" | "question"; confidence: number; reason: string }>(
         "/router/intent",
         { text },
       );
       if (routed.intent === "search") {
-        navigate(`${role === "reader" ? "/reader/feed" : `${prefix}/knowledgebases`}?q=${encodeURIComponent(text)}`);
+        navigate(`/home?q=${encodeURIComponent(text)}`);
       } else {
-        navigate(
-          role === "reader"
-            ? `/reader/assistant?q=${encodeURIComponent(text)}`
-            : `/author/assistant?q=${encodeURIComponent(text)}`,
-        );
+        navigate(`/assistant?q=${encodeURIComponent(text)}`);
       }
     } catch {
-      navigate(
-        role === "reader"
-          ? `/reader/assistant?q=${encodeURIComponent(text)}`
-          : `/author/assistant?q=${encodeURIComponent(text)}`,
-      );
+      navigate(`/assistant?q=${encodeURIComponent(text)}`);
     }
     setSearchQuery("");
   };
@@ -72,13 +63,13 @@ export function TopBar() {
 
   const handleSwitchTenant = async (tenantId: string) => {
     await authService.switchTenant(tenantId);
-    navigate(prefix === "/author" ? "/author/dashboard" : "/reader/feed");
+    navigate("/home");
   };
 
   return (
     <header className="sticky top-0 z-50 h-14 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <div className="flex h-full items-center gap-4 px-4">
-        <Link to={prefix === "/author" ? "/author/dashboard" : "/reader/feed"} className="flex items-center gap-2 font-semibold text-lg shrink-0">
+        <Link to="/home" className="flex items-center gap-2 font-semibold text-lg shrink-0">
           <BookOpen className="h-5 w-5 text-foreground" />
           <span>ExpertEase</span>
         </Link>
@@ -120,6 +111,19 @@ export function TopBar() {
             </DropdownMenu>
           )}
 
+          <Button variant="ghost" size="icon" className="relative" onClick={() => { /* TBS: notifications */ }}>
+            <Bell className="h-4 w-4" />
+            {NOTIFICATION_COUNT > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-medium text-destructive-foreground">
+                {NOTIFICATION_COUNT}
+              </span>
+            )}
+            <span className="sr-only">Notifications</span>
+          </Button>
+          <Button variant="ghost" size="icon" onClick={() => navigate("/chats")}>
+            <MessageCircle className="h-4 w-4" />
+            <span className="sr-only">Chat</span>
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -141,7 +145,10 @@ export function TopBar() {
               <div className="px-2 py-1.5 text-sm font-medium">{user?.name || "User"}</div>
               <div className="px-2 pb-1.5 text-xs text-muted-foreground">{user?.email}</div>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => navigate(`${prefix}/settings`)}>
+              <DropdownMenuItem onClick={() => navigate("/settings")}>
+                <User className="mr-2 h-4 w-4" /> Profile
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => navigate("/settings")}>
                 <Settings className="mr-2 h-4 w-4" /> Settings
               </DropdownMenuItem>
               <DropdownMenuSeparator />

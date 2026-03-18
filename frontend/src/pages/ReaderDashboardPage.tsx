@@ -42,11 +42,11 @@ export default function ReaderDashboardPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => navigate("/reader/feed")}>
+          <Button variant="outline" size="sm" onClick={() => navigate("/home")}>
             <Rss className="h-4 w-4 mr-1.5" />
             Open Feed
           </Button>
-          <Button variant="outline" size="sm" onClick={() => navigate("/reader/community")}>
+          <Button variant="outline" size="sm" onClick={() => navigate("/community")}>
             <MessageSquare className="h-4 w-4 mr-1.5" />
             Community
           </Button>
@@ -63,7 +63,7 @@ export default function ReaderDashboardPage() {
             <button
               key={item.tenant_id}
               className="block text-left w-full rounded-xl border bg-background px-4 py-3 text-sm text-muted-foreground hover:border-primary/30 hover:bg-primary/5 hover:text-foreground transition-colors"
-              onClick={() => navigate("/reader/feed")}
+              onClick={() => navigate("/home")}
             >
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -86,7 +86,7 @@ export default function ReaderDashboardPage() {
           {chats.slice(0, 8).map((chat) => (
             <button
               key={chat.chat_id}
-              onClick={() => navigate(`/reader/query/chats/${chat.chat_id}`)}
+              onClick={() => navigate(`/chats/${chat.chat_id}`)}
               className="block w-full rounded-xl border bg-background px-4 py-3 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
             >
               <p className="text-sm font-medium">{chat.title}</p>

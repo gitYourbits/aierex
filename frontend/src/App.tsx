@@ -11,6 +11,7 @@ import AuthorDashboardPage from "./pages/AuthorDashboardPage";
 import AuthorExplorePage from "./pages/AuthorExplorePage";
 import ReaderDashboardPage from "./pages/ReaderDashboardPage";
 import ReaderFeedPage from "./pages/ReaderFeedPage";
+import HomeFeedPage from "./pages/HomeFeedPage";
 import KnowledgebasesPage from "./pages/KnowledgebasesPage";
 import KBDetailPage from "./pages/KBDetailPage";
 import NewKBPage from "./pages/NewKBPage";
@@ -28,6 +29,8 @@ import LoginPage from "./pages/LoginPage";
 import SignupPage from "./pages/SignupPage";
 import LandingPage from "./pages/LandingPage";
 import ExploreTenantsPage from "./pages/ExploreTenantsPage";
+import PublicAuthorPage from "./pages/PublicAuthorPage";
+import PublicTenantPage from "./pages/PublicTenantPage";
 import { authService } from "@/services/authService";
 
 const queryClient = new QueryClient();
@@ -40,29 +43,12 @@ const RequireAuth = ({ children }: { children: unknown }) => {
   return children as any;
 };
 
-const RequireRole = ({ role, children }: { role: "author" | "reader"; children: unknown }) => {
-  const user = authService.getCurrentUser();
-  const normalized = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
-  if (normalized !== role && normalized !== "admin") {
-    return <Navigate to={normalized === "author" ? "/author/dashboard" : "/reader/feed"} replace />;
-  }
-  return children as any;
-};
-
-const LegacyQueryRedirect = () => {
-  const location = useLocation();
-  const user = authService.getCurrentUser();
-  const normalized = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
-  const prefix = normalized === "author" || normalized === "admin" ? "/author" : "/reader";
-  return <Navigate to={`${prefix}/query/studio${location.search || ""}`} replace />;
-};
-
-const LegacyCommunityRedirect = () => {
-  const { thread_id } = useParams<{ thread_id: string }>();
-  const user = authService.getCurrentUser();
-  const normalized = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
-  const prefix = normalized === "author" || normalized === "admin" ? "/author" : "/reader";
-  return <Navigate to={`${prefix}/community/${thread_id ?? ""}`} replace />;
+/** Legacy: redirect to unified path so bookmarks keep working. */
+const LegacyRedirect = ({ to }: { to: string }) => <Navigate to={to} replace />;
+const LegacyRedirectWithParam = ({ to, param }: { to: string; param: string }) => {
+  const p = useParams<Record<string, string>>();
+  const value = p[param] ?? "";
+  return <Navigate to={to.replace(`:${param}`, value)} replace />;
 };
 
 const App = () => {
@@ -96,6 +82,8 @@ const App = () => {
               <Routes>
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/explore/tenants" element={<ExploreTenantsPage />} />
+                <Route path="/public/authors/:author_id" element={<PublicAuthorPage />} />
+                <Route path="/public/tenants/:tenant_id" element={<PublicTenantPage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/signup" element={<SignupPage />} />
                 <Route
@@ -105,203 +93,49 @@ const App = () => {
                     </RequireAuth>
                   }
                 >
-                  <Route path="/dashboard" element={<Navigate to="/author/dashboard" replace />} />
-                  <Route path="/query" element={<LegacyQueryRedirect />} />
-                  <Route path="/community/:thread_id" element={<LegacyCommunityRedirect />} />
+                  <Route path="/dashboard" element={<Navigate to="/home" replace />} />
 
-                  <Route
-                    path="/author/dashboard"
-                    element={
-                      <RequireRole role="author">
-                        <AuthorDashboardPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/author/explore"
-                    element={
-                      <RequireRole role="author">
-                        <AuthorExplorePage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/author/knowledgebases"
-                    element={
-                      <RequireRole role="author">
-                        <KnowledgebasesPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/author/knowledgebases/new"
-                    element={
-                      <RequireRole role="author">
-                        <NewKBPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/author/knowledgebases/:kb_id"
-                    element={
-                      <RequireRole role="author">
-                        <KBDetailPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/author/community"
-                    element={
-                      <RequireRole role="author">
-                        <CommunityPage mode="author" />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/author/community/:thread_id"
-                    element={
-                      <RequireRole role="author">
-                        <ThreadDetailPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/author/assistant"
-                    element={
-                      <RequireRole role="author">
-                        <AuthorAssistantPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/author/trust"
-                    element={
-                      <RequireRole role="author">
-                        <TrustPage mode="author" />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/author/settings"
-                    element={
-                      <RequireRole role="author">
-                        <SettingsPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/author/query"
-                    element={
-                      <RequireRole role="author">
-                        <ChatListPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/author/query/studio"
-                    element={
-                      <RequireRole role="author">
-                        <QueryStudioPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/author/query/chats/:chat_id"
-                    element={
-                      <RequireRole role="author">
-                        <ChatRoomPage />
-                      </RequireRole>
-                    }
-                  />
+                  {/* Unified routes (no role gate) */}
+                  <Route path="/home" element={<HomeFeedPage />} />
+                  <Route path="/knowledgebases" element={<KnowledgebasesPage />} />
+                  <Route path="/knowledgebases/new" element={<NewKBPage />} />
+                  <Route path="/knowledgebases/:kb_id" element={<KBDetailPage />} />
+                  <Route path="/community" element={<CommunityPage mode="reader" />} />
+                  <Route path="/community/:thread_id" element={<ThreadDetailPage />} />
+                  <Route path="/chats" element={<ChatListPage />} />
+                  <Route path="/chats/studio" element={<QueryStudioPage />} />
+                  <Route path="/chats/:chat_id" element={<ChatRoomPage />} />
+                  <Route path="/assistant" element={<ReaderAssistantPage />} />
+                  <Route path="/trust" element={<TrustPage mode="author" />} />
+                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/explore" element={<AuthorExplorePage />} />
 
-                  <Route
-                    path="/reader/feed"
-                    element={
-                      <RequireRole role="reader">
-                        <ReaderFeedPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/reader/dashboard"
-                    element={
-                      <RequireRole role="reader">
-                        <ReaderDashboardPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/reader/knowledgebases"
-                    element={
-                      <RequireRole role="reader">
-                        <KnowledgebasesPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/reader/knowledgebases/:kb_id"
-                    element={
-                      <RequireRole role="reader">
-                        <KBDetailPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/reader/query"
-                    element={
-                      <RequireRole role="reader">
-                        <ChatListPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/reader/query/studio"
-                    element={
-                      <RequireRole role="reader">
-                        <QueryStudioPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/reader/query/chats/:chat_id"
-                    element={
-                      <RequireRole role="reader">
-                        <ChatRoomPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/reader/assistant"
-                    element={
-                      <RequireRole role="reader">
-                        <ReaderAssistantPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/reader/community"
-                    element={
-                      <RequireRole role="reader">
-                        <CommunityPage mode="reader" />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/reader/community/:thread_id"
-                    element={
-                      <RequireRole role="reader">
-                        <ThreadDetailPage />
-                      </RequireRole>
-                    }
-                  />
-                  <Route
-                    path="/reader/settings"
-                    element={
-                      <RequireRole role="reader">
-                        <SettingsPage />
-                      </RequireRole>
-                    }
-                  />
+                  {/* Legacy redirects (reader/author → unified) */}
+                  <Route path="/reader/feed" element={<LegacyRedirect to="/home" />} />
+                  <Route path="/reader/dashboard" element={<LegacyRedirect to="/home" />} />
+                  <Route path="/reader/knowledgebases" element={<LegacyRedirect to="/knowledgebases" />} />
+                  <Route path="/reader/knowledgebases/:kb_id" element={<LegacyRedirectWithParam to="/knowledgebases/:kb_id" param="kb_id" />} />
+                  <Route path="/reader/query" element={<LegacyRedirect to="/chats" />} />
+                  <Route path="/reader/query/studio" element={<LegacyRedirect to="/chats/studio" />} />
+                  <Route path="/reader/query/chats/:chat_id" element={<LegacyRedirectWithParam to="/chats/:chat_id" param="chat_id" />} />
+                  <Route path="/reader/assistant" element={<LegacyRedirect to="/assistant" />} />
+                  <Route path="/reader/community" element={<LegacyRedirect to="/community" />} />
+                  <Route path="/reader/community/:thread_id" element={<LegacyRedirectWithParam to="/community/:thread_id" param="thread_id" />} />
+                  <Route path="/reader/settings" element={<LegacyRedirect to="/settings" />} />
+                  <Route path="/author/dashboard" element={<LegacyRedirect to="/home" />} />
+                  <Route path="/author/explore" element={<LegacyRedirect to="/explore" />} />
+                  <Route path="/author/knowledgebases" element={<LegacyRedirect to="/knowledgebases" />} />
+                  <Route path="/author/knowledgebases/new" element={<LegacyRedirect to="/knowledgebases/new" />} />
+                  <Route path="/author/knowledgebases/:kb_id" element={<LegacyRedirectWithParam to="/knowledgebases/:kb_id" param="kb_id" />} />
+                  <Route path="/author/community" element={<LegacyRedirect to="/community" />} />
+                  <Route path="/author/community/:thread_id" element={<LegacyRedirectWithParam to="/community/:thread_id" param="thread_id" />} />
+                  <Route path="/author/assistant" element={<LegacyRedirect to="/assistant" />} />
+                  <Route path="/author/trust" element={<LegacyRedirect to="/trust" />} />
+                  <Route path="/author/settings" element={<LegacyRedirect to="/settings" />} />
+                  <Route path="/author/query" element={<LegacyRedirect to="/chats" />} />
+                  <Route path="/author/query/studio" element={<LegacyRedirect to="/chats/studio" />} />
+                  <Route path="/author/query/chats/:chat_id" element={<LegacyRedirectWithParam to="/chats/:chat_id" param="chat_id" />} />
+                  <Route path="/query" element={<LegacyRedirect to="/chats/studio" />} />
                 </Route>
                 <Route path="*" element={<NotFound />} />
               </Routes>

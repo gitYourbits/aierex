@@ -1,6 +1,24 @@
-import { LayoutDashboard, Database, Users, Shield, Settings, Rss, ChevronDown, Compass } from "lucide-react";
+import { useState } from "react";
+import { useLocation } from "react-router-dom";
+import {
+  Home,
+  TrendingUp,
+  History,
+  Compass,
+  Users,
+  UserPlus,
+  MessageSquare,
+  Bookmark,
+  Heart,
+  MessageCircle,
+  FileText,
+  Database,
+  BarChart3,
+  Shield,
+  ChevronDown,
+  ChevronRight,
+} from "lucide-react";
 import { NavLink } from "@/components/NavLink";
-import { TrustBadge } from "@/components/shared/TrustBadge";
 import {
   Sidebar as SidebarPrimitive,
   SidebarContent,
@@ -13,69 +31,192 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useAuth } from "@/hooks/useAuth";
+import { cn } from "@/lib/utils";
 
-const authorNav = [
-  { title: "Dashboard", url: "/author/dashboard", icon: LayoutDashboard, end: true },
-  { title: "Explore", url: "/author/explore", icon: Compass },
-  { title: "Knowledgebases", url: "/author/knowledgebases", icon: Database },
-  { title: "Community", url: "/author/community", icon: Users },
-  { title: "Trust & Reputation", url: "/author/trust", icon: Shield },
-  { title: "Settings", url: "/author/settings", icon: Settings },
-];
+type SectionKey = "browse" | "social" | "personal" | "author" | "categories";
 
-const readerNav = [
-  { title: "Knowledge Feed", url: "/reader/feed", icon: Rss, end: true },
-  { title: "Dashboard", url: "/reader/dashboard", icon: LayoutDashboard },
-  { title: "Community", url: "/reader/community", icon: Users },
-  { title: "Settings", url: "/reader/settings", icon: Settings },
-];
+const sectionStateKey = "sidebar-sections";
+
+function getStoredSections(): Record<SectionKey, boolean> {
+  try {
+    const raw = localStorage.getItem(sectionStateKey);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, boolean>;
+      return { browse: true, social: true, personal: true, author: true, categories: true, ...parsed };
+    }
+  } catch {
+    /* ignore */
+  }
+  return { browse: true, social: true, personal: true, author: true, categories: true };
+}
+
+function setStoredSections(sections: Record<SectionKey, boolean>) {
+  try {
+    localStorage.setItem(sectionStateKey, JSON.stringify(sections));
+  } catch {
+    /* ignore */
+  }
+}
+
+function CollapsibleSection({
+  id,
+  label,
+  open,
+  onToggle,
+  children,
+}: {
+  id: SectionKey;
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <SidebarGroup>
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground outline-none"
+        aria-expanded={open}
+      >
+        {open ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
+        <SidebarGroupLabel className="mb-0 p-0 font-medium">{label}</SidebarGroupLabel>
+      </button>
+      {open && <SidebarGroupContent>{children}</SidebarGroupContent>}
+    </SidebarGroup>
+  );
+}
 
 export function Sidebar() {
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
-  const { user, role } = useAuth();
+  const { user } = useAuth();
+  const location = useLocation();
+  const [sections, setSections] = useState<Record<SectionKey, boolean>>(getStoredSections);
+  const searchParams = new URLSearchParams(location.search);
 
-  const navItems = role === "reader" ? readerNav : authorNav;
+  const toggle = (key: SectionKey) => {
+    const next = { ...sections, [key]: !sections[key] };
+    setSections(next);
+    setStoredSections(next);
+  };
+
+  const reputation = Math.min(1, Math.max(0, (user?.reputation_score ?? 0) / 100));
+
+  // Single source of truth: exactly one active id for the whole sidebar.
+  const path = location.pathname;
+  const sort = searchParams.get("sort") ?? null;
+  const activeId =
+    path === "/home"
+      ? sort === "popular"
+        ? "home:popular"
+        : sort === "history"
+          ? "home:history"
+          : !sort
+            ? "home"
+            : null
+      : path === "/explore"
+        ? "explore"
+        : path.startsWith("/community")
+          ? "community"
+          : path.startsWith("/chats")
+            ? "chats"
+            : path.startsWith("/knowledgebases")
+              ? "knowledgebases"
+              : path === "/trust"
+                ? "trust"
+                : null;
+
+  const link = (
+    to: string,
+    linkId: string | null,
+    Icon: React.ElementType,
+    label: string,
+  ) => {
+    const isActive = linkId !== null && activeId === linkId;
+    return (
+      <SidebarMenuItem>
+        <SidebarMenuButton asChild>
+          <NavLink
+            to={to}
+            end={false}
+            isActive={() => false}
+            className={cn(
+              "transition-colors rounded-md",
+              isActive
+                ? "bg-sidebar-accent/60 border-l-2 border-sidebar-accent-foreground/50 text-sidebar-foreground font-medium"
+                : "hover:!bg-sidebar-accent/40",
+            )}
+          >
+            <Icon className="h-4 w-4 shrink-0" />
+            {!collapsed && <span>{label}</span>}
+          </NavLink>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
+  };
 
   return (
     <SidebarPrimitive collapsible="icon" className="border-r">
       <SidebarContent className="scrollbar-thin">
-        <SidebarGroup>
-          <SidebarGroupLabel>
-            {!collapsed && <span>{role === "reader" ? "Reader" : "Author"}</span>}
-          </SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {navItems.map((item) => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton asChild>
-                    <NavLink
-                      to={item.url}
-                      end={item.end}
-                      className="hover:bg-sidebar-accent/50 transition-colors"
-                      activeClassName="bg-sidebar-accent text-foreground font-medium"
-                    >
-                      <item.icon className="h-4 w-4 shrink-0" />
-                      {!collapsed && <span>{item.title}</span>}
-                    </NavLink>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        <CollapsibleSection id="browse" label="Browse" open={sections.browse} onToggle={() => toggle("browse")}>
+          <SidebarMenu>
+            {link("/home", "home", Home, "Home")}
+            {link("/home?sort=popular", "home:popular", TrendingUp, "Popular")}
+            {link("/home?sort=history", "home:history", History, "History")}
+            {link("/explore", "explore", Compass, "Explore")}
+          </SidebarMenu>
+        </CollapsibleSection>
 
-        {!collapsed && user && (
-          <div className="mt-auto border-t p-4">
+        <CollapsibleSection id="social" label="Social" open={sections.social} onToggle={() => toggle("social")}>
+          <SidebarMenu>
+            {link("#", null, Users, "Communities")}
+            {link("#", null, UserPlus, "Following")}
+            {link("/community", "community", MessageSquare, "Discussions")}
+          </SidebarMenu>
+        </CollapsibleSection>
+
+        <CollapsibleSection id="personal" label="Personal" open={sections.personal} onToggle={() => toggle("personal")}>
+          <SidebarMenu>
+            {link("#", null, Bookmark, "Subscriptions")}
+            {link("#", null, Heart, "Likes")}
+            {link("#", null, Bookmark, "Saved")}
+            {link("/chats", "chats", MessageCircle, "Chats")}
+            {link("#", null, FileText, "Posts")}
+          </SidebarMenu>
+        </CollapsibleSection>
+
+        <CollapsibleSection id="author" label="Author Studio" open={sections.author} onToggle={() => toggle("author")}>
+          <SidebarMenu>
+            {link("/knowledgebases", "knowledgebases", Database, "KBs")}
+            {link("#", null, Users, "Communities")}
+            {link("#", null, BarChart3, "Stats")}
+            {link("/trust", "trust", Shield, "Trust and reputation")}
+          </SidebarMenu>
+        </CollapsibleSection>
+
+        <CollapsibleSection id="categories" label="Categories" open={sections.categories} onToggle={() => toggle("categories")}>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton className="text-muted-foreground cursor-default" disabled>
+                {!collapsed && <span className="text-xs">Top trending (dynamic)</span>}
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </CollapsibleSection>
+
+        {user && (
+          <div className={cn("mt-auto border-t p-3", collapsed && "flex flex-col items-center")}>
             <div className="flex items-center gap-3">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-foreground/10">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground/10">
                 <span className="text-xs font-medium">{user.name?.charAt(0)?.toUpperCase() || "U"}</span>
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{user.name}</p>
-                <TrustBadge score={user.reputation_score} tier={user.trust_tier} />
-              </div>
-              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+              {!collapsed && (
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{user.name}</p>
+                  <p className="text-xs text-muted-foreground">Reputation: {reputation.toFixed(2)}</p>
+                </div>
+              )}
             </div>
           </div>
         )}

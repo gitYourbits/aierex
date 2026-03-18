@@ -1,0 +1,101 @@
+# Authenticated UX — Unified User Model & Layout
+
+This document describes the unified authenticated experience: a single user type (no reader vs author role in the UX), one default landing after login, and a three-panel layout with header and footer. Legacy `/reader/*` and `/author/*` routes are deprecated in favor of unified paths; backend flows remain unchanged until wired progressively.
+
+---
+
+## 1. Unified user model
+
+- **Concept:** There is no separate "reader" vs "author" type in the UI. Any user can read and author; the same shell and navigation apply to everyone.
+- **Backend:** Role and tenant still exist in auth/API for permissions and tenant-scoped operations. No backend contract change required for this UX unification.
+- **Post-login/signup:** Always navigate to **`/home`** (unified home feed). No role-based redirect to `/author/dashboard` or `/reader/feed`.
+
+---
+
+## 2. Route map (new vs legacy)
+
+| Purpose | New route | Legacy (redirect target) |
+|--------|------------|---------------------------|
+| Default authenticated home | `/home` | `/reader/feed`, `/author/dashboard` → `/home` |
+| KB list | `/knowledgebases` | `/reader/knowledgebases`, `/author/knowledgebases` → `/knowledgebases` |
+| KB detail | `/knowledgebases/:kb_id` | `/reader/knowledgebases/:id`, `/author/knowledgebases/:id` → `/knowledgebases/:id` |
+| Community / discussions | `/community` | `/reader/community`, `/author/community` → `/community` |
+| Thread detail | `/community/:thread_id` | `/reader/community/:id`, `/author/community/:id` → `/community/:id` |
+| Chats / query studio | `/chats` | `/reader/query`, `/author/query` → `/chats` |
+| Chat room | `/chats/:chat_id` | `/reader/query/chats/:id`, `/author/query/chats/:id` → `/chats/:id` |
+| Assistant | `/assistant` | `/reader/assistant`, `/author/assistant` → `/assistant` |
+| Trust & reputation | `/trust` | `/author/trust` → `/trust` |
+| Settings | `/settings` | `/reader/settings`, `/author/settings` → `/settings` |
+| Author KB management | `/knowledgebases` (same list; create/edit via actions) | `/author/knowledgebases`, `/author/knowledgebases/new` → handled in unified KB UX |
+| Explore | `/explore` | `/author/explore` → `/explore` |
+
+Legacy URLs should redirect to the new route (same path minus `/reader` or `/author` prefix) so bookmarks and links continue to work.
+
+---
+
+## 3. Layout structure
+
+- **Header (top bar):** Logo + "ExpertEase", global search bar, notification icon (badge count TBS), chat icon, theme toggler, profile button. **No "Create" button.** Profile dropdown: Profile (TBS), Settings, Sign Out.
+- **Left panel:** Collapsible sections with arrow toggles (expand/collapse). Sections:
+  - **Browse:** Home (`/home`), Popular (TBS), History (TBS), Explore (`/explore`)
+  - **Social:** Communities (TBS — "drastic change" per product), Following (TBS), Discussions (`/community`)
+  - **Personal:** Subscriptions (TBS), Likes (TBS), Saved (TBS), Chats (`/chats`), Posts (TBS)
+  - **Author Studio:** KBs (`/knowledgebases`), Communities (TBS), Stats (TBS), Trust and reputation (`/trust`)
+  - **Categories:** Top trending categories (dynamic; source TBS)
+  - **Bottom:** Whoami — avatar, name, **reputation 0–1** (replaces trusted/provisional; calculation TBS)
+- **Main panel:** Content for current route. Default = Home Feed (tabs: Top, Recent, Most Helpful, Trending; category filters; KB cards).
+- **Right panel:** Ask AI (Start a Chat → `/chats` or assistant), Featured Communities (subscriptions/tenants; Join/Joined), Trending Categories.
+- **Footer:** Detailed footer similar to unauth landing (Product, For Readers, For Authors, Company, anchors).
+
+---
+
+## 4. Home feed (middle panel)
+
+- Title: "Home Feed".
+- Tabs: Top, Recent, Most Helpful, Trending (sort/filter behavior TBS; use existing feed API where applicable).
+- Category filters: horizontal pills (All, then dynamic categories). Source: TBS (e.g. from landing or feed API).
+- Content: **KB cards only**, in "experience card" style:
+  - Left: upvote/downvote style score (or engagement metric; backend TBS).
+  - Header: community/topic, author name, date.
+  - Title, tags (pills), short description, optional timeline pills (TBS).
+  - Footer: comment/chat count, Chat, Save, Share; Trust score (e.g. 0–1 or 0–100; display TBS).
+- Clicking a card opens **KB detail** at `/knowledgebases/:kb_id`.
+- Data: reuse existing feed/KB APIs (e.g. `/api/feed/knowledgebases`, subscriptions); no backend change required for initial wiring.
+
+---
+
+## 5. To-be-specified (TBS) / later
+
+- **Notifications:** Backend flows and badge count; icon and dropdown behavior.
+- **Global search:** Exact behavior (e.g. search experiences, communities, people) and routing.
+- **Communities:** "Drastic change" in UX and backend; new flows to be specified.
+- **Following:** Backend and UI.
+- **Subscriptions, Likes, Saved:** Backend and UI (subscriptions partially exist).
+- **Posts:** New workflow; backend and UI to be specified.
+- **Author Studio — Stats:** High-level trust, reputation, and graphical stats; calculation and APIs TBS.
+- **Author Studio — Trust and reputation:** Detail view; reuse/extend existing trust APIs.
+- **Reputation 0–1:** How it is calculated and stored; display in whoami and on cards.
+- **Categories:** Source of "top trending broad categories" (e.g. from discussion_topics or new API).
+- **Featured Communities (right panel):** Join/Joined state and backend (subscriptions/tenants used for now).
+- **Timeline pills on KB cards:** Source (e.g. document metadata or new API).
+
+---
+
+## 6. Legacy removal notes
+
+- **Remove from UX:** Role-based navigation (reader vs author sidebar), separate reader/author entry points. All users see the same shell and same default home.
+- **Keep for now:** Backend auth role and tenant; existing APIs (feed, KBs, community, trust, etc.). Redirect legacy routes to new paths so existing links keep working.
+- **Future:** Remove `/reader/*` and `/author/*` route definitions once all deep links and backend callbacks are updated to unified paths.
+
+---
+
+## 7. Files touched (reference)
+
+- **Routes:** `frontend/src/App.tsx` — new routes under single namespace, legacy redirects, post-login → `/home`.
+- **Layout:** `frontend/src/components/shell/AppShell.tsx` — add right sidebar, footer.
+- **Left sidebar:** `frontend/src/components/shell/Sidebar.tsx` — replace with collapsible sections (Browse, Social, Personal, Author Studio, Categories), whoami with reputation 0–1.
+- **Header:** `frontend/src/components/shell/TopBar.tsx` — notification icon, chat icon, profile dropdown (Profile, Settings, Sign Out); no Create; search placeholder unified.
+- **Home:** `frontend/src/pages/HomeFeedPage.tsx` (new) — Home Feed with tabs, filters, KB cards linking to `/knowledgebases/:id`.
+- **Right sidebar:** `frontend/src/components/shell/RightSidebar.tsx` (new) — Ask AI, Featured Communities, Trending Categories.
+- **Auth redirect:** `frontend/src/pages/LandingPage.tsx`, `LoginPage.tsx`, `SignupPage.tsx` — redirect to `/home`.
+- **useAuth:** Keep `role` and `prefix` for backward compatibility; use single home URL in nav.

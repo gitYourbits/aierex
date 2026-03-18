@@ -85,7 +85,7 @@ export default function ReaderAssistantPage() {
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-6">
       <button
-        onClick={() => navigate("/reader/feed")}
+        onClick={() => navigate("/home")}
         className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" />
@@ -152,7 +152,7 @@ export default function ReaderAssistantPage() {
             {suggestedKbs.map((kb) => (
               <button
                 key={kb.kb_id}
-                onClick={() => navigate(`/reader/knowledgebases/${kb.kb_id}`)}
+                onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)}
                 className="rounded-lg border bg-background p-4 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
               >
                 <div className="flex items-center gap-2 text-xs text-muted-foreground mb-2">

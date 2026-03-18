@@ -20,4 +20,7 @@ $env:EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE = "hybrid"
 $env:EXPERTEASE_OPENAI_MODEL = "gpt-4.1-mini"
 $env:OPENAI_API_KEY = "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"
 
+$env:EXPERTEASE_ENABLE_PUBLIC_GUIDE_LLM = "true"
+$env:EXPERTEASE_PUBLIC_GUIDE_LLM_MODEL = "gpt-4.1-mini"
+
 python -m uvicorn expertease.web_api:app --host 127.0.0.1 --port 8000

@@ -25,7 +25,7 @@ export default function KBDetailPage() {
   const { kb_id } = useParams<{ kb_id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
+  const isAuthorContext = location.pathname.startsWith("/author");
   const { toast } = useToast();
   const user = authService.getCurrentUser();
   const [kb, setKb] = useState<Knowledgebase | null>(null);
@@ -45,7 +45,7 @@ export default function KBDetailPage() {
   useEffect(() => {
     if (!kb_id) return;
     const ingestionHistoryPromise =
-      prefix === "/author"
+      isAuthorContext
         ? knowledgebaseService.getIngestionHistory(kb_id).catch(() => [])
         : Promise.resolve<KBIngestionEvent[]>([]);
 
@@ -65,15 +65,15 @@ export default function KBDetailPage() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load knowledgebase details."))
       .finally(() => setLoading(false));
-  }, [kb_id, prefix]);
+  }, [kb_id, isAuthorContext]);
 
   useEffect(() => {
-    if (!kb_id || prefix !== "/reader") {
+    if (!kb_id || !location.pathname.includes("/knowledgebases")) {
       setKbChats([]);
       return;
     }
     chatService.list(kb_id).then(setKbChats).catch(() => setKbChats([]));
-  }, [kb_id, prefix]);
+  }, [kb_id, isAuthorContext]);
 
   useEffect(() => {
     const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
@@ -113,7 +113,7 @@ export default function KBDetailPage() {
   if (!kb) return <div className="p-6 text-muted-foreground">Knowledgebase not found.</div>;
   const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
   const canManage = normalizedRole === "admin" || (normalizedRole === "author" && user.user_id === kb.owner_id);
-  const canUpload = canManage && prefix === "/author";
+  const canUpload = canManage && isAuthorContext;
   const toggleSubscription = async () => {
     if (normalizedRole !== "reader" || subscriptionBusy) {
       return;
@@ -147,7 +147,7 @@ export default function KBDetailPage() {
     setCreatingChat(true);
     try {
       const chat = await chatService.create({ kb_id, title: `Chat for ${kb?.name ?? "KB"}` });
-      navigate(`/reader/query/chats/${chat.chat_id}`);
+      navigate(`/chats/${chat.chat_id}`);
     } catch (err) {
       toast({
         title: "Could not create chat",
@@ -163,9 +163,9 @@ export default function KBDetailPage() {
     <div className="p-6 space-y-6 max-w-5xl mx-auto">
       {/* Header */}
       <div>
-        <button onClick={() => navigate(prefix === "/reader" ? "/reader/feed" : `${prefix}/knowledgebases`)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
+        <button onClick={() => navigate("/home")} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
           <ArrowLeft className="h-4 w-4" />
-          {prefix === "/reader" ? "Back to Feed" : "Back to Knowledgebases"}
+          Back to Home
         </button>
         <div className="flex items-start justify-between flex-wrap gap-4">
           <div>
@@ -186,16 +186,16 @@ export default function KBDetailPage() {
                 {subscribed ? "Subscribed" : "Subscribe"}
               </Button>
             )}
-            {prefix === "/reader" && (
+            {!isAuthorContext && (
               <Button variant="outline" className="gap-2" onClick={createReaderChat} disabled={creatingChat}>
                 <MessageSquare className="h-4 w-4" />
                 {creatingChat ? "Creating..." : "Start New Chat"}
               </Button>
             )}
-            {prefix === "/reader" && (
+            {!isAuthorContext && (
               <Button
                 className="gap-2"
-                onClick={() => navigate(`/reader/query/studio?kb=${kb_id}`)}
+                onClick={() => navigate(`/chats/studio?kb=${kb_id}`)}
               >
                 <Upload className="h-4 w-4" />
                 Query this KB
@@ -230,7 +230,7 @@ export default function KBDetailPage() {
         </TabsList>
 
         <TabsContent value="overview" className="space-y-4 mt-4">
-          {prefix === "/reader" && (
+          {!isAuthorContext && (
             <div className="rounded-xl border bg-card p-5 space-y-4">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>
@@ -244,7 +244,7 @@ export default function KBDetailPage() {
                     <Plus className="h-4 w-4" />
                     New Chat
                   </Button>
-                  <Button onClick={() => navigate(`/reader/query/studio?kb=${kb_id}`)}>Quick Query</Button>
+                  <Button onClick={() => navigate(`/chats/studio?kb=${kb_id}`)}>Quick Query</Button>
                 </div>
               </div>
               <div className="space-y-2">
@@ -254,7 +254,7 @@ export default function KBDetailPage() {
                   kbChats.slice(0, 6).map((chat) => (
                     <button
                       key={chat.chat_id}
-                      onClick={() => navigate(`/reader/query/chats/${chat.chat_id}`)}
+                      onClick={() => navigate(`/chats/${chat.chat_id}`)}
                       className="w-full rounded-lg border bg-background px-4 py-3 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
                     >
                       <p className="font-medium">{chat.title}</p>

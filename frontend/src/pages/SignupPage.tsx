@@ -20,9 +20,7 @@ export default function SignupPage() {
     setError(null);
     try {
       const user = await authService.signup(name, email, password, accountType);
-      navigate(user.role === "author" || user.role === "expert" ? "/author/dashboard" : "/reader/feed", {
-        replace: true,
-      });
+      navigate("/home", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
     } finally {

@@ -88,7 +88,7 @@ export default function ReaderFeedPage() {
           {trending.map((kb) => (
             <button
               key={kb.kb_id}
-              onClick={() => navigate(`/reader/knowledgebases/${kb.kb_id}`)}
+              onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)}
               className="rounded-2xl border bg-card text-left p-5 card-hover space-y-3"
             >
               <div className="flex items-center justify-between gap-3">
@@ -119,7 +119,7 @@ export default function ReaderFeedPage() {
           {personalized.map((kb) => (
             <button
               key={kb.kb_id}
-              onClick={() => navigate(`/reader/knowledgebases/${kb.kb_id}`)}
+              onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)}
               className="rounded-xl border bg-card text-left p-5 card-hover space-y-3"
             >
               <div className="flex items-start justify-between gap-3">
@@ -161,7 +161,7 @@ export default function ReaderFeedPage() {
               Subscribing to an author workspace boosts its public KBs in your feed and dashboard, but the broader public feed still remains open for discovery.
             </p>
           </div>
-          <Button variant="outline" onClick={() => navigate("/reader/knowledgebases")}>
+          <Button variant="outline" onClick={() => navigate("/knowledgebases")}>
             Explore all KBs
           </Button>
         </div>

@@ -19,6 +19,12 @@ This project uses environment variables to configure adapters and embeddings.
 - `EXPERTEASE_LOCAL_EMBED_MODEL`: Local sentence-transformers model name.
 - `EXPERTEASE_LOCAL_EMBED_DEFAULT`: Default local model name.
 
+## Public guide (unauth landing assistant)
+
+- `EXPERTEASE_ENABLE_PUBLIC_GUIDE_LLM`: If `true` (or `1`/`yes`/`on`), the public guide uses the configured LLM to answer visitor questions; otherwise returns canned responses.
+- `EXPERTEASE_PUBLIC_GUIDE_LLM_MODEL`: Model name for the public guide (e.g. `gpt-4.1-mini`). Falls back to `EXPERTEASE_OPENAI_MODEL` if unset.
+- `EXPERTEASE_OPENAI_MODEL`: Default OpenAI model for synthesis and, when applicable, public guide.
+
 ## Notes
 
 - If OpenAI values are not provided, the system falls back to local embeddings.

@@ -10,7 +10,7 @@ import { ArrowLeft, Send, Trash2 } from "lucide-react";
 export default function ChatRoomPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
+  const isAuthorContext = location.pathname.startsWith("/author");
   const { chat_id } = useParams<{ chat_id: string }>();
   const [chat, setChat] = useState<ChatRoom | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -64,7 +64,7 @@ export default function ChatRoomPage() {
         tone: "expert",
         opposing_views: false,
         step_by_step: false,
-        assistant_mode: prefix === "/author" ? "author-ops" : "reader-personal",
+        assistant_mode: isAuthorContext ? "author-ops" : "reader-personal",
         scope_kb_ids: chat.kb_id ? [chat.kb_id] : undefined,
         scope_doc_ids: chat.doc_scope === "specific" ? chat.doc_ids ?? [] : undefined,
       });
@@ -95,11 +95,11 @@ export default function ChatRoomPage() {
     }
     try {
       await chatService.remove(chat.chat_id);
-      if (prefix === "/reader" && chat.kb_id) {
-        navigate(`/reader/knowledgebases/${chat.kb_id}`);
+      if (chat.kb_id) {
+        navigate(`/knowledgebases/${chat.kb_id}`);
         return;
       }
-      navigate(`${prefix}/query`);
+      navigate("/chats");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete chat.");
     }
@@ -125,7 +125,7 @@ export default function ChatRoomPage() {
           },
         },
       });
-      navigate(`${prefix}/community/${thread.thread_id}`);
+      navigate(`/community/${thread.thread_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create thread from message.");
     }
@@ -142,11 +142,11 @@ export default function ChatRoomPage() {
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-4">
       <button
-        onClick={() => navigate(prefix === "/reader" && chat?.kb_id ? `/reader/knowledgebases/${chat.kb_id}` : `${prefix}/query`)}
+        onClick={() => navigate(chat?.kb_id ? `/knowledgebases/${chat.kb_id}` : "/chats")}
         className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" />
-        {prefix === "/reader" ? "Back to KB" : "Back to legacy chats"}
+        {chat?.kb_id ? "Back to KB" : "Back to Chats"}
       </button>
 
       <div className="rounded-xl border bg-card p-4 space-y-3">
@@ -183,7 +183,7 @@ export default function ChatRoomPage() {
                       Open Community Thread
                     </Button>
                     {(message.related_thread_ids ?? []).map((threadId) => (
-                      <Button key={threadId} size="sm" variant="ghost" onClick={() => navigate(`${prefix}/community/${threadId}`)}>
+                      <Button key={threadId} size="sm" variant="ghost" onClick={() => navigate(`/community/${threadId}`)}>
                         View Thread
                       </Button>
                     ))}
@@ -202,7 +202,7 @@ export default function ChatRoomPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             rows={3}
-            placeholder={prefix === "/author" ? "Ask about your knowledgebase..." : "Ask about this knowledgebase..."}
+            placeholder={isAuthorContext ? "Ask about your knowledgebase..." : "Ask about this knowledgebase..."}
             className="w-full p-3 rounded-lg bg-muted border-0 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring"
           />
           <Button onClick={sendQuery} disabled={!query.trim() || sending} className="self-end gap-1.5">

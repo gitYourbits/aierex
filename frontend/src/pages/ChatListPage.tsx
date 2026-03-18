@@ -10,7 +10,7 @@ import { MessageSquare, Plus, Trash2 } from "lucide-react";
 export default function ChatListPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const prefix = location.pathname.startsWith("/author") ? "/author" : "/reader";
+  const isAuthorContext = location.pathname.startsWith("/author");
   const [searchParams] = useSearchParams();
   const [kbs, setKbs] = useState<Knowledgebase[]>([]);
   const [chats, setChats] = useState<ChatRoom[]>([]);
@@ -76,7 +76,7 @@ export default function ChatListPage() {
         doc_scope: docScope,
         doc_ids: docScope === "specific" && selectedDocId ? [selectedDocId] : [],
       });
-      navigate(`${prefix}/query/chats/${chat.chat_id}`);
+      navigate(`/chats/${chat.chat_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create chat.");
     }
@@ -94,14 +94,14 @@ export default function ChatListPage() {
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">{prefix === "/reader" ? "KB Chats" : "Author KB Chats"}</h1>
+        <h1 className="text-2xl font-bold text-foreground">KB Chats</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          {prefix === "/reader"
+          {!isAuthorContext
             ? "Persistent KB-focused chats are entered from a selected knowledgebase."
             : "This fallback route is kept for transition safety. The primary author assistant now lives in the global top bar and authored-work discussions."}
         </p>
       </div>
-      {prefix === "/author" && (
+      {isAuthorContext && (
         <div className="rounded-xl border bg-card p-5 flex items-start justify-between gap-4">
           <div>
             <h2 className="font-semibold">Primary author workflow moved</h2>
@@ -109,12 +109,12 @@ export default function ChatListPage() {
               Use the top bar for your personalized author assistant and open threads from community discussions around your owned KBs.
             </p>
           </div>
-          <Button variant="outline" onClick={() => navigate("/author/dashboard")}>
+          <Button variant="outline" onClick={() => navigate("/home")}>
             Back to dashboard
           </Button>
         </div>
       )}
-      {prefix === "/reader" && !kbFromQuery && (
+      {!isAuthorContext && !kbFromQuery && (
         <div className="rounded-xl border bg-card p-5 flex items-start justify-between gap-4">
           <div>
             <h2 className="font-semibold">Open chats from a KB</h2>
@@ -122,7 +122,7 @@ export default function ChatListPage() {
               Reader chat history is organized by knowledgebase. Start from the feed, open a KB, then create or reopen chats there.
             </p>
           </div>
-          <Button variant="outline" onClick={() => navigate("/reader/feed")}>
+          <Button variant="outline" onClick={() => navigate("/home")}>
             Back to feed
           </Button>
         </div>
@@ -191,8 +191,8 @@ export default function ChatListPage() {
             <Plus className="h-4 w-4" />
             New Chat
           </Button>
-          {prefix === "/reader" && (
-            <Button variant="outline" onClick={() => navigate(`${prefix}/query/studio${selectedKb ? `?kb=${selectedKb}` : ""}`)}>
+          {!isAuthorContext && (
+            <Button variant="outline" onClick={() => navigate(`/chats/studio${selectedKb ? `?kb=${selectedKb}` : ""}`)}>
               Quick Single Query
             </Button>
           )}
@@ -212,7 +212,7 @@ export default function ChatListPage() {
             <div key={chat.chat_id} className="rounded-lg border bg-card p-4 flex items-center gap-3">
               <button
                 className="text-left flex-1 min-w-0"
-                onClick={() => navigate(`${prefix}/query/chats/${chat.chat_id}`)}
+                onClick={() => navigate(`/chats/${chat.chat_id}`)}
               >
                 <p className="font-medium truncate">{chat.title}</p>
                 <p className="text-xs text-muted-foreground">
