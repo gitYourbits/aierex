@@ -238,6 +238,8 @@ export interface Knowledgebase {
   tags: string[];
   is_public?: boolean;
   is_subscribed?: boolean;
+  is_liked?: boolean;
+  is_saved?: boolean;
   personalization_score?: number;
   ranking_reason?: string;
   ranking_reason_detail?: string;

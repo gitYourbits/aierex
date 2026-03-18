@@ -2,74 +2,21 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { threadService } from "@/services/threadService";
 import { apiClient } from "@/services/apiClient";
-import { authService } from "@/services/authService";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import type { Thread, Knowledgebase, KBDocument } from "@/types";
-import { ThreadStatusPill } from "@/components/shared/ThreadStatusPill";
+import { DiscussionThreadCard } from "@/components/shared/DiscussionThreadCard";
 import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { MessageSquare, Plus, Search, CheckCircle, XCircle, Clock, Tag } from "lucide-react";
+import { MessageSquare, Plus, Search } from "lucide-react";
 
-function ThreadCard({
-  thread,
-  onClick,
-  kbNameMap,
-}: {
-  thread: Thread;
-  onClick: () => void;
-  kbNameMap: Map<string, string>;
-}) {
-  const priorityColor = {
-    low: "bg-muted text-muted-foreground",
-    medium: "bg-confidence-med-bg text-confidence-med",
-    high: "bg-drift-warning-bg text-drift-warning",
-    critical: "bg-confidence-low-bg text-confidence-low",
-  }[thread.metadata.priority];
-
-  return (
-    <div onClick={onClick} className="rounded-xl border bg-card p-5 cursor-pointer card-hover space-y-3">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <h3 className="font-semibold text-foreground leading-snug flex-1">{thread.title}</h3>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium capitalize", priorityColor)}>
-            {thread.metadata.priority}
-          </span>
-          <ThreadStatusPill status={thread.status} />
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-1">
-        {thread.tags.slice(0, 5).map((tag) => (
-          <span key={tag} className="flex items-center gap-1 text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
-            <Tag className="h-2.5 w-2.5" />{tag}
-          </span>
-        ))}
-      </div>
-      {(thread.kb_ids.length > 0 || thread.metadata.references?.chat_id) && (
-        <p className="text-xs text-muted-foreground">
-          Linked: {thread.kb_ids.length > 0 ? `KBs (${thread.kb_ids.map((kbId) => kbNameMap.get(kbId) ?? kbId).join(", ")})` : "No KB"}
-          {thread.metadata.references?.chat_id ? ` · Chat ${thread.metadata.references.chat_id}` : ""}
-          {(thread.metadata.references?.referenced_doc_ids ?? []).length > 0 ? ` · ${thread.metadata.references?.referenced_doc_ids?.length} linked document(s)` : ""}
-        </p>
-      )}
-      <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap">
-        <span className="flex items-center gap-1"><MessageSquare className="h-3.5 w-3.5" />{thread.message_count} messages</span>
-        <span className="flex items-center gap-1"><CheckCircle className="h-3.5 w-3.5 text-confidence-high" />{thread.validation_count} validated</span>
-        <span className="flex items-center gap-1"><XCircle className="h-3.5 w-3.5 text-confidence-low" />{thread.rejection_count} rejected</span>
-        <span className="flex items-center gap-1 ml-auto"><Clock className="h-3.5 w-3.5" />{new Date(thread.updated_at).toLocaleDateString()}</span>
-        <span>by {thread.created_by_name}</span>
-      </div>
-      {thread.resolution_note && (
-        <div className="bg-confidence-high-bg text-confidence-high text-xs p-2.5 rounded-lg">
-          ✓ {thread.resolution_note}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "reader" }) {
+/**
+ * Combined public discussions/threads page. Same view as the Discussions section
+ * on the Home feed: platform-wide threads for the current tenant. Accessible from
+ * Social → Discussions in the sidebar.
+ */
+export default function CommunityPage() {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -85,11 +32,9 @@ export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "
   const navigate = useNavigate();
   const basePath = "/community";
 
-  const user = authService.getCurrentUser();
-  const kbNameMap = useMemo(() => new Map(kbs.map((kb) => [kb.kb_id, kb.name])), [kbs]);
   useEffect(() => {
-    const loader = mode === "reader" ? apiClient.get<Thread[]>("/feed/threads") : threadService.list();
-    loader
+    apiClient
+      .get<Thread[]>("/feed/threads")
       .then((data) => setThreads(data))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load threads."))
       .finally(() => setLoading(false));
@@ -97,7 +42,7 @@ export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "
       .list()
       .then((items) => setKbs(items))
       .catch(() => setKbs([]));
-  }, [mode, user.user_id]);
+  }, []);
 
   useEffect(() => {
     if (!selectedKbId) {
@@ -111,15 +56,7 @@ export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "
       .catch(() => setDocs([]));
   }, [selectedKbId]);
 
-  const visibleThreads = useMemo(() => {
-    if (mode !== "author") {
-      return threads;
-    }
-    const manageableKbIds = new Set(kbs.map((kb) => kb.kb_id));
-    return threads.filter((item) => item.created_by === user.user_id || item.kb_ids.some((kbId) => manageableKbIds.has(kbId)));
-  }, [kbs, mode, threads, user.user_id]);
-
-  const filtered = visibleThreads.filter((t) => {
+  const filtered = threads.filter((t) => {
     const matchesSearch = t.title.toLowerCase().includes(search.toLowerCase()) || t.tags.some((tag) => tag.toLowerCase().includes(search.toLowerCase()));
     const matchesStatus = statusFilter === "all" || t.status === statusFilter;
     return matchesSearch && matchesStatus;
@@ -154,14 +91,12 @@ export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "
   };
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl mx-auto">
+    <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-4">
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">{mode === "author" ? "Author Community" : "Community Threads"}</h1>
+          <h1 className="text-xl font-bold text-foreground">Discussions</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {mode === "author"
-              ? "Discussions connected to your authored knowledge and contested claims."
-              : "Personalized and trending discussions across knowledge threads."}
+            Platform-wide discussions and threads. Same view as the Discussions section on your Home feed.
           </p>
         </div>
         <Button onClick={() => setShowCreate(true)} className="gap-2"><Plus className="h-4 w-4" />New Thread</Button>
@@ -233,10 +168,9 @@ export default function CommunityPage({ mode = "reader" }: { mode?: "author" | "
       ) : (
         <div className="space-y-3">
           {filtered.map((t) => (
-            <ThreadCard
+            <DiscussionThreadCard
               key={t.thread_id}
               thread={t}
-              kbNameMap={kbNameMap}
               onClick={() => navigate(`${basePath}/${t.thread_id}`)}
             />
           ))}

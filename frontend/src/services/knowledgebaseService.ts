@@ -25,9 +25,11 @@ export const knowledgebaseService = {
     const search = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
     return apiClient.get<Knowledgebase[]>(`/public/knowledgebases${search}`);
   },
-  list: async (): Promise<Knowledgebase[]> => {
+  /** List KBs. For Author Studio pass { scope: "owned" } to get only KBs owned by the current user. */
+  list: async (params?: { scope?: "owned" }): Promise<Knowledgebase[]> => {
     ensureBackend();
-    return apiClient.get<Knowledgebase[]>("/knowledgebases");
+    const query = params?.scope ? `?scope=${encodeURIComponent(params.scope)}` : "";
+    return apiClient.get<Knowledgebase[]>(`/knowledgebases${query}`);
   },
   getById: async (kb_id: string): Promise<Knowledgebase | undefined> => {
     ensureBackend();

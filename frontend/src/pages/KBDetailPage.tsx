@@ -4,6 +4,8 @@ import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { authService } from "@/services/authService";
 import { chatService } from "@/services/chatService";
 import { subscriptionService } from "@/services/subscriptionService";
+import { likesService } from "@/services/likesService";
+import { savedService } from "@/services/savedService";
 import type { ChatRoom, Knowledgebase, KBDocument, KBIngestionEvent, LinkedAuthor, TrustSignal } from "@/types";
 import { TrustBadge } from "@/components/shared/TrustBadge";
 import { ConfidenceMeter } from "@/components/shared/ConfidenceMeter";
@@ -11,9 +13,14 @@ import { SkeletonList } from "@/components/shared/StateComponents";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare } from "lucide-react";
+import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare, Heart, Bookmark } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
+/**
+ * KB detail: one component, two views by URL.
+ * - /knowledgebases/:kb_id        → Reader view (chats, subscribe, like, save). Used from Home feed, Likes, Saved, etc.
+ * - /knowledgebases/:kb_id/manage → Author management view (documents, upload, ingestion). Used from Author Studio → KBs.
+ */
 const docStatusConfig = {
   indexed: { icon: CheckCircle, color: "text-confidence-high", label: "Indexed" },
   indexing: { icon: Loader2, color: "text-confidence-med animate-spin", label: "Indexing" },
@@ -25,7 +32,6 @@ export default function KBDetailPage() {
   const { kb_id } = useParams<{ kb_id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const isAuthorContext = location.pathname.startsWith("/author");
   const { toast } = useToast();
   const user = authService.getCurrentUser();
   const [kb, setKb] = useState<Knowledgebase | null>(null);
@@ -40,32 +46,41 @@ export default function KBDetailPage() {
   const [uploading, setUploading] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
   const [subscriptionBusy, setSubscriptionBusy] = useState(false);
+  const [isLiked, setIsLiked] = useState(false);
+  const [isSaved, setIsSaved] = useState(false);
+  const [likeBusy, setLikeBusy] = useState(false);
+  const [saveBusy, setSaveBusy] = useState(false);
   const [creatingChat, setCreatingChat] = useState(false);
 
   useEffect(() => {
     if (!kb_id) return;
-    const ingestionHistoryPromise =
-      isAuthorContext
-        ? knowledgebaseService.getIngestionHistory(kb_id).catch(() => [])
-        : Promise.resolve<KBIngestionEvent[]>([]);
-
     Promise.all([
       knowledgebaseService.getById(kb_id),
       knowledgebaseService.getDocuments(kb_id),
-      ingestionHistoryPromise,
       knowledgebaseService.getLinkedAuthors(kb_id),
       knowledgebaseService.getTrustSignals(kb_id),
     ])
-      .then(([kb, docs, events, authors, signals]) => {
-        setKb(kb ?? null);
+      .then(async ([kbData, docs, authors, signals]) => {
+        const kbRes = kbData ?? null;
+        setKb(kbRes);
+        if (kbRes) {
+          setIsLiked(Boolean(kbRes.is_liked));
+          setIsSaved(Boolean(kbRes.is_saved));
+        }
         setDocs(docs);
-        setEvents(events);
         setAuthors(authors);
         setSignals(signals);
+        const isOwner = kbRes && user.user_id === kbRes.owner_id;
+        const roleCanManage = user.role === "admin" || user.role === "author" || user.role === "expert";
+        if (isOwner && roleCanManage) {
+          knowledgebaseService.getIngestionHistory(kb_id!).then(setEvents).catch(() => setEvents([]));
+        } else {
+          setEvents([]);
+        }
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load knowledgebase details."))
       .finally(() => setLoading(false));
-  }, [kb_id, isAuthorContext]);
+  }, [kb_id, user.user_id, user.role]);
 
   useEffect(() => {
     if (!kb_id || !location.pathname.includes("/knowledgebases")) {
@@ -73,7 +88,7 @@ export default function KBDetailPage() {
       return;
     }
     chatService.list(kb_id).then(setKbChats).catch(() => setKbChats([]));
-  }, [kb_id, isAuthorContext]);
+  }, [kb_id]);
 
   useEffect(() => {
     const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
@@ -86,6 +101,46 @@ export default function KBDetailPage() {
       .then((rows) => setSubscribed(rows.some((row) => row.tenant_id === kb.tenant_id)))
       .catch(() => setSubscribed(false));
   }, [kb, user.role]);
+
+  const toggleLike = async () => {
+    if (!kb_id || likeBusy) return;
+    setLikeBusy(true);
+    try {
+      if (isLiked) {
+        await likesService.unlike(kb_id);
+        setIsLiked(false);
+        setKb((prev) => (prev ? { ...prev, is_liked: false } : null));
+      } else {
+        await likesService.like(kb_id);
+        setIsLiked(true);
+        setKb((prev) => (prev ? { ...prev, is_liked: true } : null));
+      }
+    } catch {
+      toast({ title: "Error", description: isLiked ? "Could not remove like." : "Could not like.", variant: "destructive" });
+    } finally {
+      setLikeBusy(false);
+    }
+  };
+
+  const toggleSave = async () => {
+    if (!kb_id || saveBusy) return;
+    setSaveBusy(true);
+    try {
+      if (isSaved) {
+        await savedService.unsave(kb_id);
+        setIsSaved(false);
+        setKb((prev) => (prev ? { ...prev, is_saved: false } : null));
+      } else {
+        await savedService.save(kb_id);
+        setIsSaved(true);
+        setKb((prev) => (prev ? { ...prev, is_saved: true } : null));
+      }
+    } catch {
+      toast({ title: "Error", description: isSaved ? "Could not remove from saved." : "Could not save.", variant: "destructive" });
+    } finally {
+      setSaveBusy(false);
+    }
+  };
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
@@ -108,12 +163,22 @@ export default function KBDetailPage() {
     }
   };
 
+  const isManageRoute = location.pathname.endsWith("/manage");
+
   if (loading) return <div className="p-6"><SkeletonList count={4} /></div>;
   if (error) return <div className="p-6 text-confidence-low">{error}</div>;
   if (!kb) return <div className="p-6 text-muted-foreground">Knowledgebase not found.</div>;
   const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
-  const canManage = normalizedRole === "admin" || (normalizedRole === "author" && user.user_id === kb.owner_id);
-  const canUpload = canManage && isAuthorContext;
+  const ownerId = String(kb.owner_id ?? "").trim();
+  const userId = String(user.user_id ?? "").trim();
+  const isOwner = ownerId !== "" && ownerId === userId;
+  const canManage = normalizedRole === "admin" || (normalizedRole === "author" && isOwner);
+  const authorView = isManageRoute && canManage;
+  const canUpload = authorView;
+  if (isManageRoute && !canManage && kb_id) {
+    navigate(`/knowledgebases/${kb_id}`, { replace: true });
+    return null;
+  }
   const toggleSubscription = async () => {
     if (normalizedRole !== "reader" || subscriptionBusy) {
       return;
@@ -163,9 +228,9 @@ export default function KBDetailPage() {
     <div className="p-6 space-y-6 max-w-5xl mx-auto">
       {/* Header */}
       <div>
-        <button onClick={() => navigate("/home")} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
+        <button onClick={() => navigate(authorView ? "/knowledgebases" : "/home")} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
           <ArrowLeft className="h-4 w-4" />
-          Back to Home
+          {authorView ? "Back to Knowledgebases" : "Back to Home"}
         </button>
         <div className="flex items-start justify-between flex-wrap gap-4">
           <div>
@@ -186,13 +251,23 @@ export default function KBDetailPage() {
                 {subscribed ? "Subscribed" : "Subscribe"}
               </Button>
             )}
-            {!isAuthorContext && (
+            {!authorView && (
+              <Button variant={isLiked ? "outline" : "secondary"} size="icon" onClick={toggleLike} disabled={likeBusy} title={isLiked ? "Unlike" : "Like"}>
+                <Heart className={cn("h-4 w-4", isLiked && "fill-destructive text-destructive")} />
+              </Button>
+            )}
+            {!authorView && (
+              <Button variant={isSaved ? "outline" : "secondary"} size="icon" onClick={toggleSave} disabled={saveBusy} title={isSaved ? "Remove from saved" : "Save"}>
+                <Bookmark className={cn("h-4 w-4", isSaved && "fill-primary text-primary")} />
+              </Button>
+            )}
+            {!authorView && (
               <Button variant="outline" className="gap-2" onClick={createReaderChat} disabled={creatingChat}>
                 <MessageSquare className="h-4 w-4" />
                 {creatingChat ? "Creating..." : "Start New Chat"}
               </Button>
             )}
-            {!isAuthorContext && (
+            {!authorView && (
               <Button
                 className="gap-2"
                 onClick={() => navigate(`/chats/studio?kb=${kb_id}`)}
@@ -224,13 +299,13 @@ export default function KBDetailPage() {
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="documents">Documents ({docs.length})</TabsTrigger>
-          {canManage && <TabsTrigger value="ingestion">Ingestion Log</TabsTrigger>}
+          {authorView && <TabsTrigger value="ingestion">Ingestion Log</TabsTrigger>}
           <TabsTrigger value="authors">Authors ({authors.length})</TabsTrigger>
           <TabsTrigger value="trust">Trust Signals</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-4 mt-4">
-          {!isAuthorContext && (
+          {!authorView && (
             <div className="rounded-xl border bg-card p-5 space-y-4">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>
@@ -336,7 +411,7 @@ export default function KBDetailPage() {
           </div>
         </TabsContent>
 
-        {canManage && (
+        {authorView && (
           <TabsContent value="ingestion" className="mt-4">
             <div className="rounded-xl border bg-card divide-y divide-border">
               {events.map((ev) => (

@@ -1,4 +1,4 @@
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { RightSidebar } from "./RightSidebar";
@@ -6,6 +6,10 @@ import { AuthenticatedFooter } from "./AuthenticatedFooter";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 
 export function AppShell() {
+  const location = useLocation();
+  const sort = new URLSearchParams(location.search).get("sort");
+  const showRightSidebar = location.pathname === "/home" && sort !== "history";
+
   return (
     <SidebarProvider>
       <div className="min-h-screen flex w-full">
@@ -21,7 +25,12 @@ export function AppShell() {
                 <Outlet />
               </div>
             </main>
-            <RightSidebar />
+            {showRightSidebar ? (
+              <RightSidebar />
+            ) : (
+              // Keep the layout stable: reserve the right-rail space on large screens.
+              <div className="hidden lg:block w-72 shrink-0" aria-hidden />
+            )}
           </div>
           <AuthenticatedFooter />
         </SidebarInset>

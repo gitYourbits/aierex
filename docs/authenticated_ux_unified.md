@@ -18,7 +18,8 @@ This document describes the unified authenticated experience: a single user type
 |--------|------------|---------------------------|
 | Default authenticated home | `/home` | `/reader/feed`, `/author/dashboard` → `/home` |
 | KB list | `/knowledgebases` | `/reader/knowledgebases`, `/author/knowledgebases` → `/knowledgebases` |
-| KB detail | `/knowledgebases/:kb_id` | `/reader/knowledgebases/:id`, `/author/knowledgebases/:id` → `/knowledgebases/:id` |
+| KB detail (reader view: chats, subscribe, like, save) | `/knowledgebases/:kb_id` | `/reader/knowledgebases/:id` → `/knowledgebases/:id` |
+| KB management (author view: documents, upload, ingestion) | `/knowledgebases/:kb_id/manage` | `/author/knowledgebases/:id` → `/knowledgebases/:id/manage` |
 | Community / discussions | `/community` | `/reader/community`, `/author/community` → `/community` |
 | Thread detail | `/community/:thread_id` | `/reader/community/:id`, `/author/community/:id` → `/community/:id` |
 | Chats / query studio | `/chats` | `/reader/query`, `/author/query` → `/chats` |
@@ -26,7 +27,7 @@ This document describes the unified authenticated experience: a single user type
 | Assistant | `/assistant` | `/reader/assistant`, `/author/assistant` → `/assistant` |
 | Trust & reputation | `/trust` | `/author/trust` → `/trust` |
 | Settings | `/settings` | `/reader/settings`, `/author/settings` → `/settings` |
-| Author KB management | `/knowledgebases` (same list; create/edit via actions) | `/author/knowledgebases`, `/author/knowledgebases/new` → handled in unified KB UX |
+| Author KB list & create | `/knowledgebases`, `/knowledgebases/new` | `/author/knowledgebases`, `/author/knowledgebases/new` → same paths |
 | Explore | `/explore` | `/author/explore` → `/explore` |
 
 Legacy URLs should redirect to the new route (same path minus `/reader` or `/author` prefix) so bookmarks and links continue to work.
@@ -64,7 +65,24 @@ Legacy URLs should redirect to the new route (same path minus `/reader` or `/aut
 
 ---
 
-## 5. To-be-specified (TBS) / later
+## 5. Where the “old” KB management page is
+
+The **older UX author KB management page** (documents, upload, ingestion log, manage) is **not a separate component**. It is the **same** `KBDetailPage` used for the reader KB view; the **URL** decides which UI is shown:
+
+- **`/knowledgebases/:kb_id`** → **Reader view**: chats, Subscribe, Like, Save, “Start New Chat”, “Query this KB”. This is what you get when opening a KB from the **Home feed**, Likes, Saved, or Chat “Back to KB”.
+- **`/knowledgebases/:kb_id/manage`** → **Author management view**: documents list, **upload**, **Ingestion log** tab, Trust, and other manage actions. This is what you get when:
+  - You open a KB from **Author Studio → KBs** (sidebar “KBs” under Author Studio), or
+  - You **create a new KB** (redirect after create), or
+  - You use the legacy URL **`/author/knowledgebases/:kb_id`** (redirects to `.../manage`).
+
+So the “old” management page is still there; it’s the **author view** of `KBDetailPage` when the path **ends with `/manage`**. Entry points:
+
+- **Author Studio → KBs** lists only **owned** KBs and each card links to **`/knowledgebases/:kb_id/manage`**.
+- **Home feed** (and other reader flows) link to **`/knowledgebases/:kb_id`** (no `/manage`), so you always get the reader view there.
+
+---
+
+## 7. To-be-specified (TBS) / later
 
 - **Notifications:** Backend flows and badge count; icon and dropdown behavior.
 - **Global search:** Exact behavior (e.g. search experiences, communities, people) and routing.
@@ -81,7 +99,7 @@ Legacy URLs should redirect to the new route (same path minus `/reader` or `/aut
 
 ---
 
-## 6. Legacy removal notes
+## 8. Legacy removal notes
 
 - **Remove from UX:** Role-based navigation (reader vs author sidebar), separate reader/author entry points. All users see the same shell and same default home.
 - **Keep for now:** Backend auth role and tenant; existing APIs (feed, KBs, community, trust, etc.). Redirect legacy routes to new paths so existing links keep working.
@@ -89,7 +107,7 @@ Legacy URLs should redirect to the new route (same path minus `/reader` or `/aut
 
 ---
 
-## 7. Files touched (reference)
+## 9. Files touched (reference)
 
 - **Routes:** `frontend/src/App.tsx` — new routes under single namespace, legacy redirects, post-login → `/home`.
 - **Layout:** `frontend/src/components/shell/AppShell.tsx` — add right sidebar, footer.

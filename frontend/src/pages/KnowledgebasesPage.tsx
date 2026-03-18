@@ -106,9 +106,10 @@ export default function KnowledgebasesPage() {
       setLoading(true);
       try {
         if (canCreate) {
-          const data = await knowledgebaseService.list();
+          const data = await knowledgebaseService.list({ scope: "owned" });
           if (!cancelled) {
-            setKbs(data);
+            const ownedOnly = (data ?? []).filter((kb) => kb.owner_id === user.user_id);
+            setKbs(ownedOnly);
             setError(null);
           }
           const threadRows = await threadService.list().catch(() => []);
@@ -136,7 +137,7 @@ export default function KnowledgebasesPage() {
     return () => {
       cancelled = true;
     };
-  }, [canCreate, queryParam]);
+  }, [canCreate, queryParam, user.user_id]);
 
   const filtered = kbs.filter((kb) => {
     const matchesSearch = kb.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -218,7 +219,7 @@ export default function KnowledgebasesPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filtered.map((kb) => (
-            <KBCard key={kb.kb_id} kb={kb} onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)} />
+            <KBCard key={kb.kb_id} kb={kb} onClick={() => navigate(`/knowledgebases/${kb.kb_id}/manage`)} />
           ))}
         </div>
       )}

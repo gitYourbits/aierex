@@ -43,7 +43,7 @@ export default function NewKBPage() {
         tags,
       });
       toast({ title: "Knowledgebase created", description: `"${kb.name}" is ready for documents.` });
-      navigate(`/knowledgebases/${kb.kb_id}`);
+      navigate(`/knowledgebases/${kb.kb_id}/manage`);
     } catch (err) {
       toast({
         title: "Create failed",

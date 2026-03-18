@@ -19,10 +19,15 @@ import QueryStudioPage from "./pages/QueryStudioPage";
 import ChatListPage from "./pages/ChatListPage";
 import ChatRoomPage from "./pages/ChatRoomPage";
 import CommunityPage from "./pages/CommunityPage";
+import MyThreadsPage from "./pages/MyThreadsPage";
+import AuthorDiscussionsPage from "./pages/AuthorDiscussionsPage";
 import ThreadDetailPage from "./pages/ThreadDetailPage";
 import ReaderAssistantPage from "./pages/ReaderAssistantPage";
 import AuthorAssistantPage from "./pages/AuthorAssistantPage";
 import TrustPage from "./pages/TrustPage";
+import SubscriptionsPage from "./pages/SubscriptionsPage";
+import LikesPage from "./pages/LikesPage";
+import SavedPage from "./pages/SavedPage";
 import SettingsPage from "./pages/SettingsPage";
 import NotFound from "./pages/NotFound";
 import LoginPage from "./pages/LoginPage";
@@ -99,14 +104,20 @@ const App = () => {
                   <Route path="/home" element={<HomeFeedPage />} />
                   <Route path="/knowledgebases" element={<KnowledgebasesPage />} />
                   <Route path="/knowledgebases/new" element={<NewKBPage />} />
+                  <Route path="/knowledgebases/:kb_id/manage" element={<KBDetailPage />} />
                   <Route path="/knowledgebases/:kb_id" element={<KBDetailPage />} />
-                  <Route path="/community" element={<CommunityPage mode="reader" />} />
+                  <Route path="/community" element={<CommunityPage />} />
                   <Route path="/community/:thread_id" element={<ThreadDetailPage />} />
+                  <Route path="/threads" element={<MyThreadsPage />} />
+                  <Route path="/discussions" element={<AuthorDiscussionsPage />} />
                   <Route path="/chats" element={<ChatListPage />} />
                   <Route path="/chats/studio" element={<QueryStudioPage />} />
                   <Route path="/chats/:chat_id" element={<ChatRoomPage />} />
                   <Route path="/assistant" element={<ReaderAssistantPage />} />
                   <Route path="/trust" element={<TrustPage mode="author" />} />
+                  <Route path="/subscriptions" element={<SubscriptionsPage />} />
+                  <Route path="/likes" element={<LikesPage />} />
+                  <Route path="/saved" element={<SavedPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="/explore" element={<AuthorExplorePage />} />
 
@@ -119,15 +130,14 @@ const App = () => {
                   <Route path="/reader/query/studio" element={<LegacyRedirect to="/chats/studio" />} />
                   <Route path="/reader/query/chats/:chat_id" element={<LegacyRedirectWithParam to="/chats/:chat_id" param="chat_id" />} />
                   <Route path="/reader/assistant" element={<LegacyRedirect to="/assistant" />} />
-                  <Route path="/reader/community" element={<LegacyRedirect to="/community" />} />
+                  <Route path="/reader/community" element={<LegacyRedirect to="/threads" />} />
                   <Route path="/reader/community/:thread_id" element={<LegacyRedirectWithParam to="/community/:thread_id" param="thread_id" />} />
                   <Route path="/reader/settings" element={<LegacyRedirect to="/settings" />} />
                   <Route path="/author/dashboard" element={<LegacyRedirect to="/home" />} />
-                  <Route path="/author/explore" element={<LegacyRedirect to="/explore" />} />
                   <Route path="/author/knowledgebases" element={<LegacyRedirect to="/knowledgebases" />} />
                   <Route path="/author/knowledgebases/new" element={<LegacyRedirect to="/knowledgebases/new" />} />
-                  <Route path="/author/knowledgebases/:kb_id" element={<LegacyRedirectWithParam to="/knowledgebases/:kb_id" param="kb_id" />} />
-                  <Route path="/author/community" element={<LegacyRedirect to="/community" />} />
+                  <Route path="/author/knowledgebases/:kb_id" element={<LegacyRedirectWithParam to="/knowledgebases/:kb_id/manage" param="kb_id" />} />
+                  <Route path="/author/community" element={<LegacyRedirect to="/discussions" />} />
                   <Route path="/author/community/:thread_id" element={<LegacyRedirectWithParam to="/community/:thread_id" param="thread_id" />} />
                   <Route path="/author/assistant" element={<LegacyRedirect to="/assistant" />} />
                   <Route path="/author/trust" element={<LegacyRedirect to="/trust" />} />

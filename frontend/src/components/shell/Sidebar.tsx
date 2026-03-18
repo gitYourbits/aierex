@@ -2,11 +2,7 @@ import { useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
   Home,
-  TrendingUp,
   History,
-  Compass,
-  Users,
-  UserPlus,
   MessageSquare,
   Bookmark,
   Heart,
@@ -17,7 +13,9 @@ import {
   Shield,
   ChevronDown,
   ChevronRight,
+  BookOpen,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { NavLink } from "@/components/NavLink";
 import {
   Sidebar as SidebarPrimitive,
@@ -108,24 +106,28 @@ export function Sidebar() {
   const sort = searchParams.get("sort") ?? null;
   const activeId =
     path === "/home"
-      ? sort === "popular"
-        ? "home:popular"
-        : sort === "history"
-          ? "home:history"
-          : !sort
-            ? "home"
-            : null
-      : path === "/explore"
-        ? "explore"
-        : path.startsWith("/community")
-          ? "community"
-          : path.startsWith("/chats")
-            ? "chats"
-            : path.startsWith("/knowledgebases")
-              ? "knowledgebases"
-              : path === "/trust"
-                ? "trust"
-                : null;
+      ? sort === "history"
+        ? "home:history"
+        : "home"
+      : path === "/threads"
+        ? "threads"
+        : path === "/discussions"
+          ? "discussions"
+          : path.startsWith("/community")
+            ? "community"
+            : path === "/subscriptions"
+              ? "subscriptions"
+              : path === "/likes"
+                ? "likes"
+                : path === "/saved"
+                  ? "saved"
+                  : path.startsWith("/chats")
+                ? "chats"
+                : path.startsWith("/knowledgebases")
+                  ? "knowledgebases"
+                  : path === "/trust"
+                    ? "trust"
+                    : null;
 
   const link = (
     to: string,
@@ -140,7 +142,6 @@ export function Sidebar() {
           <NavLink
             to={to}
             end={false}
-            isActive={() => false}
             className={cn(
               "transition-colors rounded-md",
               isActive
@@ -159,28 +160,38 @@ export function Sidebar() {
   return (
     <SidebarPrimitive collapsible="icon" className="border-r">
       <SidebarContent className="scrollbar-thin">
+        <div className={cn("flex items-center gap-2 p-3 border-b border-sidebar-border", collapsed ? "justify-center px-0" : "px-3")}>
+          <Link
+            to="/home"
+            className={cn(
+              "flex items-center gap-2 font-semibold text-sidebar-foreground hover:text-sidebar-foreground/90 transition-colors",
+              collapsed ? "p-2" : "min-w-0"
+            )}
+            aria-label="ExpertEase Home"
+          >
+            <BookOpen className="h-5 w-5 shrink-0 text-primary" />
+            {!collapsed && <span className="truncate text-base">ExpertEase</span>}
+          </Link>
+        </div>
         <CollapsibleSection id="browse" label="Browse" open={sections.browse} onToggle={() => toggle("browse")}>
           <SidebarMenu>
             {link("/home", "home", Home, "Home")}
-            {link("/home?sort=popular", "home:popular", TrendingUp, "Popular")}
             {link("/home?sort=history", "home:history", History, "History")}
-            {link("/explore", "explore", Compass, "Explore")}
           </SidebarMenu>
         </CollapsibleSection>
 
         <CollapsibleSection id="social" label="Social" open={sections.social} onToggle={() => toggle("social")}>
           <SidebarMenu>
-            {link("#", null, Users, "Communities")}
-            {link("#", null, UserPlus, "Following")}
-            {link("/community", "community", MessageSquare, "Discussions")}
+            {link("/threads", "threads", MessageSquare, "Threads")}
+            {link("/community", "community", MessageCircle, "Discussions")}
           </SidebarMenu>
         </CollapsibleSection>
 
         <CollapsibleSection id="personal" label="Personal" open={sections.personal} onToggle={() => toggle("personal")}>
           <SidebarMenu>
-            {link("#", null, Bookmark, "Subscriptions")}
-            {link("#", null, Heart, "Likes")}
-            {link("#", null, Bookmark, "Saved")}
+            {link("/subscriptions", "subscriptions", Bookmark, "Subscriptions")}
+            {link("/likes", "likes", Heart, "Likes")}
+            {link("/saved", "saved", Bookmark, "Saved")}
             {link("/chats", "chats", MessageCircle, "Chats")}
             {link("#", null, FileText, "Posts")}
           </SidebarMenu>
@@ -189,7 +200,7 @@ export function Sidebar() {
         <CollapsibleSection id="author" label="Author Studio" open={sections.author} onToggle={() => toggle("author")}>
           <SidebarMenu>
             {link("/knowledgebases", "knowledgebases", Database, "KBs")}
-            {link("#", null, Users, "Communities")}
+            {link("/discussions", "discussions", MessageCircle, "Discussions")}
             {link("#", null, BarChart3, "Stats")}
             {link("/trust", "trust", Shield, "Trust and reputation")}
           </SidebarMenu>

@@ -151,6 +151,13 @@ This document tracks backend endpoints that are intentionally not implemented ye
 - UI can render large logs without loading everything.
 - Contract is tested and documented.
 
+## Subscription model (current behavior; documentation)
+
+- **Who can subscribe:** Any authenticated user (reader or author).
+- **What is subscribed to:** Author workspaces only. In the backend, a “tenant” is the virtual author workspace (channel); tenants are not subscribed to as separate entities—only author workspaces are. Subscribing to a tenant_id means subscribing to that author’s workspace.
+- **APIs:** `GET /api/subscriptions`, `POST /api/subscriptions/{tenant_id}`, `DELETE /api/subscriptions/{tenant_id}` are implemented. Response includes `tenant_id`, `name`, `domain`, `plan`, `subscribed_at` from the tenant record.
+- **Optional future:** Enrich subscription payload with `author_id` / `author_name` when tenant is 1:1 with author; or add `GET /api/feed/knowledgebases?tenant_id=` so the Subscriptions page can link to “View knowledge bases” for a given workspace.
+
 ## Suggested Implementation Order
 
 1. Dispute mutation endpoints (unblocks moderation completeness).

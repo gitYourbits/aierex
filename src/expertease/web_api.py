@@ -266,6 +266,8 @@ class WebApiState:
     sessions: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     tenants: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     subscriptions: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    user_likes: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    user_saved: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     trust_store: Optional[SqliteTrustStore] = None
     chat_rooms: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     chat_messages: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
@@ -938,6 +940,18 @@ def _kb_subscription_score(state: "WebApiState", user_id: str, kb: Dict[str, Any
     return 0.3 if tenant_id and tenant_id in set(_subscribed_workspace_ids(state, user_id)) else 0.0
 
 
+def _user_liked_kb_ids(state: "WebApiState", user_id: str) -> List[str]:
+    rows = list(state.user_likes.get(user_id, []))
+    rows.sort(key=lambda item: str(item.get("created_at", "")), reverse=True)
+    return [str(item.get("kb_id", "")).strip() for item in rows if str(item.get("kb_id", "")).strip()]
+
+
+def _user_saved_kb_ids(state: "WebApiState", user_id: str) -> List[str]:
+    rows = list(state.user_saved.get(user_id, []))
+    rows.sort(key=lambda item: str(item.get("created_at", "")), reverse=True)
+    return [str(item.get("kb_id", "")).strip() for item in rows if str(item.get("kb_id", "")).strip()]
+
+
 def _reader_ranking_reason(
     runtime: "WebApiState",
     *,
@@ -971,6 +985,9 @@ def _annotate_kb_for_reader(
     if principal and principal.get("user_id"):
         subscribed = str(kb.get("tenant_id", "")) in set(_subscribed_workspace_ids(runtime, principal["user_id"]))
         row["is_subscribed"] = subscribed
+        kb_id = str(kb.get("kb_id", ""))
+        row["is_liked"] = kb_id in set(_user_liked_kb_ids(runtime, principal["user_id"]))
+        row["is_saved"] = kb_id in set(_user_saved_kb_ids(runtime, principal["user_id"]))
     reason, reason_detail = _reader_ranking_reason(runtime, principal=principal, kb=kb, interests=interests)
     row["ranking_reason"] = reason
     row["ranking_reason_detail"] = reason_detail
@@ -1540,6 +1557,8 @@ def _persist_runtime_state(state: WebApiState) -> None:
         "users": state.users,
         "memberships": state.memberships,
         "subscriptions": state.subscriptions,
+        "user_likes": state.user_likes,
+        "user_saved": state.user_saved,
         "tenants": state.tenants,
         "kb_records": state.kb_records,
         "documents": state.documents,
@@ -1572,6 +1591,8 @@ def _load_runtime_state(state: WebApiState) -> bool:
     state.users = dict(payload.get("users", {}))
     state.memberships = dict(payload.get("memberships", {}))
     state.subscriptions = dict(payload.get("subscriptions", {}))
+    state.user_likes = dict(payload.get("user_likes", {}))
+    state.user_saved = dict(payload.get("user_saved", {}))
     state.tenants = dict(payload.get("tenants", {}))
     state.kb_records = dict(payload.get("kb_records", {}))
     state.documents = dict(payload.get("documents", {}))
@@ -2140,6 +2161,96 @@ def create_app() -> FastAPI:
         _persist_runtime_state(runtime)
         return {"status": "unsubscribed"}
 
+    def _list_liked_or_saved_kbs(
+        runtime: "WebApiState",
+        principal: Dict[str, str],
+        kb_id_created_list: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        result = []
+        for item in kb_id_created_list:
+            kb_id = str(item.get("kb_id", "")).strip()
+            if not kb_id:
+                continue
+            kb = runtime.kb_records.get(kb_id)
+            if not kb or not _kb_visible_to(principal, kb):
+                continue
+            result.append(_annotate_kb_for_reader(runtime, principal, kb))
+        return result
+
+    @app.get("/api/likes")
+    def list_likes(request: Request) -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
+        rows = list(runtime.user_likes.get(principal["user_id"], []))
+        rows.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
+        return _list_liked_or_saved_kbs(runtime, principal, rows)
+
+    @app.post("/api/likes/{kb_id}")
+    def add_like(kb_id: str, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.write")
+        kb = runtime.kb_records.get(kb_id)
+        if not kb:
+            raise HTTPException(status_code=404, detail="Knowledge base not found")
+        if not _kb_visible_to(principal, kb):
+            raise HTTPException(status_code=403, detail="Not allowed to like this knowledge base")
+        rows = runtime.user_likes.setdefault(principal["user_id"], [])
+        if not any(str(item.get("kb_id", "")) == kb_id for item in rows):
+            rows.append({"kb_id": kb_id, "created_at": _now_iso()})
+        _persist_runtime_state(runtime)
+        return {"status": "liked", "kb_id": kb_id}
+
+    @app.delete("/api/likes/{kb_id}")
+    def remove_like(kb_id: str, request: Request) -> Dict[str, str]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.write")
+        rows = runtime.user_likes.setdefault(principal["user_id"], [])
+        runtime.user_likes[principal["user_id"]] = [
+            item for item in rows if str(item.get("kb_id", "")) != kb_id
+        ]
+        _persist_runtime_state(runtime)
+        return {"status": "unliked"}
+
+    @app.get("/api/saved")
+    def list_saved(request: Request) -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
+        rows = list(runtime.user_saved.get(principal["user_id"], []))
+        rows.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
+        return _list_liked_or_saved_kbs(runtime, principal, rows)
+
+    @app.post("/api/saved/{kb_id}")
+    def add_saved(kb_id: str, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.write")
+        kb = runtime.kb_records.get(kb_id)
+        if not kb:
+            raise HTTPException(status_code=404, detail="Knowledge base not found")
+        if not _kb_visible_to(principal, kb):
+            raise HTTPException(status_code=403, detail="Not allowed to save this knowledge base")
+        rows = runtime.user_saved.setdefault(principal["user_id"], [])
+        if not any(str(item.get("kb_id", "")) == kb_id for item in rows):
+            rows.append({"kb_id": kb_id, "created_at": _now_iso()})
+        _persist_runtime_state(runtime)
+        return {"status": "saved", "kb_id": kb_id}
+
+    @app.delete("/api/saved/{kb_id}")
+    def remove_saved(kb_id: str, request: Request) -> Dict[str, str]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.write")
+        rows = runtime.user_saved.setdefault(principal["user_id"], [])
+        runtime.user_saved[principal["user_id"]] = [
+            item for item in rows if str(item.get("kb_id", "")) != kb_id
+        ]
+        _persist_runtime_state(runtime)
+        return {"status": "removed"}
+
     @app.get("/api/health")
     def health() -> Dict[str, str]:
         return {"status": "ok"}
@@ -2298,10 +2409,27 @@ def create_app() -> FastAPI:
         return rows[: max(1, min(limit, 100))]
 
     @app.get("/api/knowledgebases")
-    def list_kbs(request: Request) -> List[Dict[str, Any]]:
+    def list_kbs(request: Request, scope: str = "") -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="kb.read")
+        # scope=owned: only KBs owned by the authenticated user (for Author Studio).
+        if (scope or "").strip().lower() == "owned":
+            principal_user_id = str(principal.get("user_id", "")).strip()
+            if not principal_user_id:
+                return []
+            rows = [
+                item
+                for item in runtime.kb_records.values()
+                if str(item.get("owner_id", "")) == principal_user_id
+            ]
+            rows.sort(key=lambda kb: (kb.get("updated_at") or "", kb.get("kb_id", "")), reverse=True)
+            interests = _extract_interests_from_usage(
+                runtime.usage_events,
+                user_id=principal_user_id,
+                tenant_id=principal["tenant_id"],
+            )
+            return [_annotate_kb_for_reader(runtime, principal, item, interests=interests) for item in rows]
         tenant_rows = [item for item in runtime.kb_records.values() if item.get("tenant_id") == principal["tenant_id"]]
         if _role_can_write(principal["role"]):
             return tenant_rows
@@ -2384,7 +2512,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="Knowledgebase not found")
         if not _kb_visible_to(principal, kb):
             raise HTTPException(status_code=403, detail="Tenant mismatch")
-        return kb
+        return _annotate_kb_for_reader(runtime, principal, kb)
 
     @app.get("/api/knowledgebases/{kb_id}/documents")
     def get_kb_docs(kb_id: str, request: Request) -> List[Dict[str, Any]]:

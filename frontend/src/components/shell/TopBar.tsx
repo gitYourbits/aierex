@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   Search,
   Sun,
@@ -8,7 +8,6 @@ import {
   Settings,
   User,
   ChevronDown,
-  BookOpen,
   Bell,
   MessageCircle,
   Building2,
@@ -69,32 +68,27 @@ export function TopBar() {
   return (
     <header className="sticky top-0 z-50 h-14 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <div className="flex h-full items-center gap-4 px-4">
-        <Link to="/home" className="flex items-center gap-2 font-semibold text-lg shrink-0">
-          <BookOpen className="h-5 w-5 text-foreground" />
-          <span>ExpertEase</span>
-        </Link>
-
-        <form onSubmit={handleSearch} className="flex-1 max-w-xl mx-auto">
+        <form onSubmit={handleSearch} className="flex-1 min-w-0 max-w-2xl">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={searchPlaceholder}
-              className="pl-9 h-9 bg-secondary/50 border-0 focus-visible:ring-1"
+              className="pl-9 h-9 bg-secondary/50 border-0 focus-visible:ring-1 w-full"
               aria-label="Global search"
             />
           </div>
         </form>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5 shrink-0 ml-auto">
           {tenants.length > 1 && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="gap-1.5">
-                  <Building2 className="h-4 w-4" />
+                <Button variant="ghost" size="sm" className="gap-1.5 h-9 px-2.5">
+                  <Building2 className="h-4 w-4 shrink-0" />
                   <span className="hidden sm:inline text-xs truncate max-w-[100px]">{tenant?.name || "Tenant"}</span>
-                  <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                  <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
@@ -111,7 +105,7 @@ export function TopBar() {
             </DropdownMenu>
           )}
 
-          <Button variant="ghost" size="icon" className="relative" onClick={() => { /* TBS: notifications */ }}>
+          <Button variant="ghost" size="icon" className="relative h-9 w-9 shrink-0" onClick={() => { /* TBS: notifications */ }}>
             <Bell className="h-4 w-4" />
             {NOTIFICATION_COUNT > 0 && (
               <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-medium text-destructive-foreground">
@@ -120,25 +114,29 @@ export function TopBar() {
             )}
             <span className="sr-only">Notifications</span>
           </Button>
-          <Button variant="ghost" size="icon" onClick={() => navigate("/chats")}>
+          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => navigate("/chats")}>
             <MessageCircle className="h-4 w-4" />
             <span className="sr-only">Chat</span>
           </Button>
+
+          <div className="w-px h-6 bg-border mx-1 shrink-0" aria-hidden />
+
           <Button
             variant="ghost"
             size="icon"
+            className="h-9 w-9 shrink-0"
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           >
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
-
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="gap-1.5 ml-1">
-                <div className="h-6 w-6 rounded-full bg-foreground/10 flex items-center justify-center">
+              <Button variant="ghost" size="sm" className="gap-1.5 h-9 px-2 shrink-0">
+                <div className="h-6 w-6 rounded-full bg-foreground/10 flex items-center justify-center shrink-0">
                   <User className="h-3.5 w-3.5" />
                 </div>
-                <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
