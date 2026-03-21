@@ -1,20 +1,21 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
+import type { PublicAuthorCard } from "@/types";
 import { SkeletonList } from "@/components/shared/StateComponents";
+import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 
-type TenantRow = { tenant_id: string; name: string; domain: string; plan: string; kb_count: number };
-
-export default function ExploreTenantsPage() {
-  const [tenants, setTenants] = useState<TenantRow[]>([]);
+export default function ExploreAuthorsPage() {
+  const [authors, setAuthors] = useState<PublicAuthorCard[]>([]);
   const [loading, setLoading] = useState(true);
+  const navigate = useNavigate();
 
   useEffect(() => {
     knowledgebaseService
-      .getPublicTenants()
-      .then(setTenants)
-      .catch(() => setTenants([]))
+      .getPublicAuthors()
+      .then(setAuthors)
+      .catch(() => setAuthors([]))
       .finally(() => setLoading(false));
   }, []);
 
@@ -24,22 +25,32 @@ export default function ExploreTenantsPage() {
         <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-6">
           <ArrowLeft className="h-4 w-4" /> Back to Home
         </Link>
-        <h1 className="text-2xl font-bold mb-6">Explore Tenants</h1>
+        <h1 className="text-2xl font-bold mb-2">Explore authors</h1>
+        <p className="text-sm text-muted-foreground mb-6">
+          Public channels: each opted-in author&apos;s knowledgebases live under their account. Subscribe from any KB page.
+        </p>
         {loading ? (
           <SkeletonList count={4} />
-        ) : tenants.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No tenants found.</p>
+        ) : authors.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No public authors yet. Check back after creators opt in.</p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {tenants.map((tenant) => (
-              <div key={tenant.tenant_id} className="border rounded-lg p-4">
-                <h3 className="font-medium">{tenant.name}</h3>
-                <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
-                  {tenant.domain && <span>{tenant.domain}</span>}
-                  {tenant.kb_count != null && <span>{tenant.kb_count} KBs</span>}
-                  {tenant.plan && <span className="capitalize">{tenant.plan}</span>}
+            {authors.map((author) => (
+              <button
+                key={author.user_id}
+                type="button"
+                onClick={() => navigate(`/public/authors/${author.user_id}`)}
+                className="border rounded-lg p-4 text-left hover:border-primary/40 hover:bg-primary/5 transition-colors"
+              >
+                <h3 className="font-medium">{author.name}</h3>
+                <AuthorReputationSubline score={author.reputation_score} className="mt-1" />
+                {author.bio ? (
+                  <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{author.bio}</p>
+                ) : null}
+                <div className="flex items-center gap-3 mt-3 text-xs text-muted-foreground flex-wrap">
+                  <span>{author.kb_count ?? 0} public KBs</span>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         )}

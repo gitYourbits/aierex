@@ -25,17 +25,19 @@ import ThreadDetailPage from "./pages/ThreadDetailPage";
 import ReaderAssistantPage from "./pages/ReaderAssistantPage";
 import AuthorAssistantPage from "./pages/AuthorAssistantPage";
 import TrustPage from "./pages/TrustPage";
+import AuthorStatsPage from "./pages/AuthorStatsPage";
 import SubscriptionsPage from "./pages/SubscriptionsPage";
 import LikesPage from "./pages/LikesPage";
 import SavedPage from "./pages/SavedPage";
 import SettingsPage from "./pages/SettingsPage";
+import ProfilePage from "./pages/ProfilePage";
+import { RequireAuthorStudio } from "./components/auth/RequireAuthorStudio";
 import NotFound from "./pages/NotFound";
 import LoginPage from "./pages/LoginPage";
 import SignupPage from "./pages/SignupPage";
 import LandingPage from "./pages/LandingPage";
-import ExploreTenantsPage from "./pages/ExploreTenantsPage";
+import ExploreAuthorsPage from "./pages/ExploreAuthorsPage";
 import PublicAuthorPage from "./pages/PublicAuthorPage";
-import PublicTenantPage from "./pages/PublicTenantPage";
 import { authService } from "@/services/authService";
 
 const queryClient = new QueryClient();
@@ -86,9 +88,13 @@ const App = () => {
             <AuthProvider>
               <Routes>
                 <Route path="/" element={<LandingPage />} />
-                <Route path="/explore/tenants" element={<ExploreTenantsPage />} />
+                <Route path="/explore/tenants" element={<Navigate to="/explore/authors" replace />} />
+                <Route path="/explore/authors" element={<ExploreAuthorsPage />} />
                 <Route path="/public/authors/:author_id" element={<PublicAuthorPage />} />
-                <Route path="/public/tenants/:tenant_id" element={<PublicTenantPage />} />
+                <Route
+                  path="/public/tenants/:tenant_id"
+                  element={<LegacyRedirectWithParam to="/public/authors/:tenant_id" param="tenant_id" />}
+                />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/signup" element={<SignupPage />} />
                 <Route
@@ -102,22 +108,66 @@ const App = () => {
 
                   {/* Unified routes (no role gate) */}
                   <Route path="/home" element={<HomeFeedPage />} />
-                  <Route path="/knowledgebases" element={<KnowledgebasesPage />} />
-                  <Route path="/knowledgebases/new" element={<NewKBPage />} />
-                  <Route path="/knowledgebases/:kb_id/manage" element={<KBDetailPage />} />
+                  <Route
+                    path="/knowledgebases"
+                    element={
+                      <RequireAuthorStudio>
+                        <KnowledgebasesPage />
+                      </RequireAuthorStudio>
+                    }
+                  />
+                  <Route
+                    path="/knowledgebases/new"
+                    element={
+                      <RequireAuthorStudio>
+                        <NewKBPage />
+                      </RequireAuthorStudio>
+                    }
+                  />
+                  <Route
+                    path="/knowledgebases/:kb_id/manage"
+                    element={
+                      <RequireAuthorStudio>
+                        <KBDetailPage />
+                      </RequireAuthorStudio>
+                    }
+                  />
                   <Route path="/knowledgebases/:kb_id" element={<KBDetailPage />} />
                   <Route path="/community" element={<CommunityPage />} />
                   <Route path="/community/:thread_id" element={<ThreadDetailPage />} />
                   <Route path="/threads" element={<MyThreadsPage />} />
-                  <Route path="/discussions" element={<AuthorDiscussionsPage />} />
+                  <Route
+                    path="/discussions"
+                    element={
+                      <RequireAuthorStudio>
+                        <AuthorDiscussionsPage />
+                      </RequireAuthorStudio>
+                    }
+                  />
                   <Route path="/chats" element={<ChatListPage />} />
                   <Route path="/chats/studio" element={<QueryStudioPage />} />
                   <Route path="/chats/:chat_id" element={<ChatRoomPage />} />
                   <Route path="/assistant" element={<ReaderAssistantPage />} />
-                  <Route path="/trust" element={<TrustPage mode="author" />} />
+                  <Route
+                    path="/trust"
+                    element={
+                      <RequireAuthorStudio>
+                        <TrustPage mode="author" />
+                      </RequireAuthorStudio>
+                    }
+                  />
+                  <Route
+                    path="/author/stats"
+                    element={
+                      <RequireAuthorStudio>
+                        <AuthorStatsPage />
+                      </RequireAuthorStudio>
+                    }
+                  />
                   <Route path="/subscriptions" element={<SubscriptionsPage />} />
                   <Route path="/likes" element={<LikesPage />} />
                   <Route path="/saved" element={<SavedPage />} />
+                  <Route path="/profile" element={<ProfilePage />} />
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="/explore" element={<AuthorExplorePage />} />
 

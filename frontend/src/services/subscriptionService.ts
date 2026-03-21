@@ -12,13 +12,13 @@ export const subscriptionService = {
     ensureBackend();
     return apiClient.get<Subscription[]>("/subscriptions");
   },
-  subscribe: async (tenantId: string): Promise<Subscription> => {
+  subscribe: async (authorId: string): Promise<Subscription> => {
     ensureBackend();
-    const payload = await apiClient.post<{ status: string; subscription: Subscription }>(`/subscriptions/${tenantId}`);
+    const payload = await apiClient.post<{ status: string; subscription: Subscription }>(`/subscriptions/${authorId}`);
     return payload.subscription;
   },
-  unsubscribe: async (tenantId: string): Promise<void> => {
+  unsubscribe: async (authorId: string): Promise<void> => {
     ensureBackend();
-    await apiClient.delete(`/subscriptions/${tenantId}`);
+    await apiClient.delete(`/subscriptions/${authorId}`);
   },
 };

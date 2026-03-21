@@ -7,7 +7,6 @@ import {
   Bookmark,
   Heart,
   MessageCircle,
-  FileText,
   Database,
   BarChart3,
   Shield,
@@ -88,7 +87,7 @@ function CollapsibleSection({
 export function Sidebar() {
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
-  const { user } = useAuth();
+  const { user, isAuthor } = useAuth();
   const location = useLocation();
   const [sections, setSections] = useState<Record<SectionKey, boolean>>(getStoredSections);
   const searchParams = new URLSearchParams(location.search);
@@ -127,7 +126,9 @@ export function Sidebar() {
                   ? "knowledgebases"
                   : path === "/trust"
                     ? "trust"
-                    : null;
+                    : path === "/author/stats"
+                      ? "author-stats"
+                      : null;
 
   const link = (
     to: string,
@@ -193,18 +194,19 @@ export function Sidebar() {
             {link("/likes", "likes", Heart, "Likes")}
             {link("/saved", "saved", Bookmark, "Saved")}
             {link("/chats", "chats", MessageCircle, "Chats")}
-            {link("#", null, FileText, "Posts")}
           </SidebarMenu>
         </CollapsibleSection>
 
-        <CollapsibleSection id="author" label="Author Studio" open={sections.author} onToggle={() => toggle("author")}>
-          <SidebarMenu>
-            {link("/knowledgebases", "knowledgebases", Database, "KBs")}
-            {link("/discussions", "discussions", MessageCircle, "Discussions")}
-            {link("#", null, BarChart3, "Stats")}
-            {link("/trust", "trust", Shield, "Trust and reputation")}
-          </SidebarMenu>
-        </CollapsibleSection>
+        {isAuthor ? (
+          <CollapsibleSection id="author" label="Author Studio" open={sections.author} onToggle={() => toggle("author")}>
+            <SidebarMenu>
+              {link("/knowledgebases", "knowledgebases", Database, "KBs")}
+              {link("/discussions", "discussions", MessageCircle, "Discussions")}
+              {link("/author/stats", "author-stats", BarChart3, "Stats")}
+              {link("/trust", "trust", Shield, "Trust and reputation")}
+            </SidebarMenu>
+          </CollapsibleSection>
+        ) : null}
 
         <CollapsibleSection id="categories" label="Categories" open={sections.categories} onToggle={() => toggle("categories")}>
           <SidebarMenu>

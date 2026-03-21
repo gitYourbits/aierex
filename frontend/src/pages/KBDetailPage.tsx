@@ -1,19 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { authService } from "@/services/authService";
+import { getOrCreateViewerFingerprint } from "@/utils/viewerFingerprint";
 import { chatService } from "@/services/chatService";
 import { subscriptionService } from "@/services/subscriptionService";
 import { likesService } from "@/services/likesService";
 import { savedService } from "@/services/savedService";
 import type { ChatRoom, Knowledgebase, KBDocument, KBIngestionEvent, LinkedAuthor, TrustSignal } from "@/types";
 import { TrustBadge } from "@/components/shared/TrustBadge";
+import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 import { ConfidenceMeter } from "@/components/shared/ConfidenceMeter";
 import { SkeletonList } from "@/components/shared/StateComponents";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare, Heart, Bookmark } from "lucide-react";
+import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare, Heart, Bookmark, ThumbsUp, ThumbsDown } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 /**
@@ -32,8 +34,14 @@ export default function KBDetailPage() {
   const { kb_id } = useParams<{ kb_id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
+  const isManageRoute = location.pathname.endsWith("/manage");
   const { toast } = useToast();
   const user = authService.getCurrentUser();
+  const viewRecordedRef = useRef(false);
+
+  useEffect(() => {
+    viewRecordedRef.current = false;
+  }, [kb_id]);
   const [kb, setKb] = useState<Knowledgebase | null>(null);
   const [docs, setDocs] = useState<KBDocument[]>([]);
   const [events, setEvents] = useState<KBIngestionEvent[]>([]);
@@ -51,6 +59,7 @@ export default function KBDetailPage() {
   const [likeBusy, setLikeBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [creatingChat, setCreatingChat] = useState(false);
+  const [voteBusy, setVoteBusy] = useState(false);
 
   useEffect(() => {
     if (!kb_id) return;
@@ -83,6 +92,16 @@ export default function KBDetailPage() {
   }, [kb_id, user.user_id, user.role]);
 
   useEffect(() => {
+    if (!kb_id || isManageRoute || !kb) return;
+    if (viewRecordedRef.current) return;
+    viewRecordedRef.current = true;
+    const p = authService.isAuthenticated()
+      ? knowledgebaseService.recordView(kb_id)
+      : knowledgebaseService.recordPublicView(kb_id, getOrCreateViewerFingerprint());
+    void p.catch(() => {});
+  }, [kb_id, isManageRoute, kb]);
+
+  useEffect(() => {
     if (!kb_id || !location.pathname.includes("/knowledgebases")) {
       setKbChats([]);
       return;
@@ -98,7 +117,7 @@ export default function KBDetailPage() {
     }
     subscriptionService
       .list()
-      .then((rows) => setSubscribed(rows.some((row) => row.tenant_id === kb.tenant_id)))
+      .then((rows) => setSubscribed(rows.some((row) => row.author_id === kb.owner_id)))
       .catch(() => setSubscribed(false));
   }, [kb, user.role]);
 
@@ -163,7 +182,33 @@ export default function KBDetailPage() {
     }
   };
 
-  const isManageRoute = location.pathname.endsWith("/manage");
+  const castVote = async (value: "up" | "down" | "neutral") => {
+    if (!kb_id || voteBusy) return;
+    setVoteBusy(true);
+    try {
+      const out = await knowledgebaseService.vote(kb_id, value);
+      setKb((prev) =>
+        prev
+          ? {
+              ...prev,
+              user_vote: (out.your_vote as "up" | "down" | undefined) ?? null,
+              upvote_count: out.upvote_count,
+              downvote_count: out.downvote_count,
+              trust_score: out.trust_score,
+              trust_value: out.trust_value,
+            }
+          : null,
+      );
+    } catch (err) {
+      toast({
+        title: "Vote not recorded",
+        description: err instanceof Error ? err.message : "Try again later.",
+        variant: "destructive",
+      });
+    } finally {
+      setVoteBusy(false);
+    }
+  };
 
   if (loading) return <div className="p-6"><SkeletonList count={4} /></div>;
   if (error) return <div className="p-6 text-confidence-low">{error}</div>;
@@ -186,11 +231,11 @@ export default function KBDetailPage() {
     setSubscriptionBusy(true);
     try {
       if (subscribed) {
-        await subscriptionService.unsubscribe(kb.tenant_id);
+        await subscriptionService.unsubscribe(String(kb.owner_id));
         setSubscribed(false);
         toast({ title: "Subscription removed", description: "This author's published KBs will appear less prominently in your feed." });
       } else {
-        await subscriptionService.subscribe(kb.tenant_id);
+        await subscriptionService.subscribe(String(kb.owner_id));
         setSubscribed(true);
         toast({ title: "Subscribed", description: "This author's published KBs will now be boosted in your feed and dashboard." });
       }
@@ -251,6 +296,32 @@ export default function KBDetailPage() {
                 {subscribed ? "Subscribed" : "Subscribe"}
               </Button>
             )}
+            {!authorView && userId !== ownerId && (
+              <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5 gap-0.5">
+                <Button
+                  type="button"
+                  variant={kb.user_vote === "up" ? "secondary" : "ghost"}
+                  size="icon"
+                  className="h-9 w-9"
+                  disabled={voteBusy}
+                  title={kb.user_vote === "up" ? "Remove upvote" : "Upvote"}
+                  onClick={() => castVote(kb.user_vote === "up" ? "neutral" : "up")}
+                >
+                  <ThumbsUp className="h-4 w-4" />
+                </Button>
+                <Button
+                  type="button"
+                  variant={kb.user_vote === "down" ? "secondary" : "ghost"}
+                  size="icon"
+                  className="h-9 w-9"
+                  disabled={voteBusy}
+                  title={kb.user_vote === "down" ? "Remove downvote" : "Downvote"}
+                  onClick={() => castVote(kb.user_vote === "down" ? "neutral" : "down")}
+                >
+                  <ThumbsDown className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
             {!authorView && (
               <Button variant={isLiked ? "outline" : "secondary"} size="icon" onClick={toggleLike} disabled={likeBusy} title={isLiked ? "Unlike" : "Like"}>
                 <Heart className={cn("h-4 w-4", isLiked && "fill-destructive text-destructive")} />
@@ -281,16 +352,31 @@ export default function KBDetailPage() {
       </div>
 
       {/* Stats row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {[
-          { label: "Documents", value: kb.doc_count },
-          { label: "Total Queries", value: kb.query_count.toLocaleString() },
-          { label: "Trust Score", value: `${kb.trust_score}/100` },
-          { label: "Domain", value: kb.domain },
-        ].map((s) => (
-          <div key={s.label} className="rounded-lg border bg-card p-4">
+      <div
+        className={cn(
+          "grid gap-4",
+          !authorView ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6" : "grid-cols-2 md:grid-cols-4",
+        )}
+      >
+        {(authorView
+          ? [
+              { label: "Documents", value: kb.doc_count },
+              { label: "Total Queries", value: kb.query_count.toLocaleString() },
+              { label: "Trust (0–100)", value: String(kb.trust_score) },
+              { label: "Domain", value: kb.domain },
+            ]
+          : [
+              { label: "Documents", value: kb.doc_count },
+              { label: "Queries", value: kb.query_count.toLocaleString() },
+              { label: "Trust", value: `${kb.trust_score}/100` },
+              { label: "Unique views", value: kb.unique_view_count ?? "—" },
+              { label: "Votes ↑ / ↓", value: `${kb.upvote_count ?? 0} / ${kb.downvote_count ?? 0}` },
+              { label: "Likes (excl. author)", value: kb.like_count ?? "—" },
+            ]
+        ).map((s) => (
+          <div key={s.label} className="rounded-lg border border-border bg-card p-4 shadow-sm">
             <p className="text-xs text-muted-foreground">{s.label}</p>
-            <p className="text-lg font-semibold mt-1">{s.value}</p>
+            <p className="text-lg font-semibold mt-1 text-foreground tabular-nums">{s.value}</p>
           </div>
         ))}
       </div>
@@ -442,9 +528,9 @@ export default function KBDetailPage() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium">{author.name}</p>
-                  <p className="text-xs text-muted-foreground">{author.domain} · {author.doc_count} docs</p>
+                  <AuthorReputationSubline score={author.trust_score} className="mt-1" />
+                  <p className="text-xs text-muted-foreground mt-1">{author.domain} · {author.doc_count} docs</p>
                 </div>
-                <TrustBadge tier={author.trust_tier} score={author.trust_score} showScore size="sm" />
               </div>
             ))}
           </div>

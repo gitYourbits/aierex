@@ -8,6 +8,8 @@ import { contactService } from "@/services/contactService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTheme } from "@/lib/theme";
+import type { PublicAuthorCard } from "@/types";
+import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 
 type PublicLandingData = {
   hot_kbs?: Array<{
@@ -31,13 +33,11 @@ type PublicLandingData = {
   }>;
 };
 
-type TenantRow = { tenant_id: string; name: string; domain: string; plan: string; kb_count: number };
-
 export default function LandingPage() {
   const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
   const [landing, setLanding] = useState<PublicLandingData>({});
-  const [tenants, setTenants] = useState<TenantRow[]>([]);
+  const [discoverAuthors, setDiscoverAuthors] = useState<PublicAuthorCard[]>([]);
   const [guideQuery, setGuideQuery] = useState("");
   const [guideAnswer, setGuideAnswer] = useState("");
   const [guideLoading, setGuideLoading] = useState(false);
@@ -61,7 +61,7 @@ export default function LandingPage() {
       return;
     }
     knowledgebaseService.getPublicLanding().then(setLanding).catch(() => {});
-    knowledgebaseService.getPublicTenants().then(setTenants).catch(() => []);
+    knowledgebaseService.getPublicAuthors().then(setDiscoverAuthors).catch(() => []);
   }, [isAuthenticated, navigate]);
 
   const handleGuide = async () => {
@@ -398,7 +398,7 @@ export default function LandingPage() {
           <details className="rounded-lg border bg-card px-4 py-3">
             <summary className="cursor-pointer font-medium text-foreground">Who can become an author?</summary>
             <p className="mt-2 text-muted-foreground">
-              Anyone who maintains reliable internal knowledge for a team, company, or community can author a tenant and publish knowledgebases.
+              Anyone who maintains reliable knowledge for a team, company, or community can opt in as an author and publish knowledgebases on their channel.
             </p>
           </details>
         </div>
@@ -456,9 +456,7 @@ export default function LandingPage() {
         <section className="max-w-4xl mx-auto px-4 pb-12">
           <h2 className="text-lg font-semibold mb-4">Top Authors</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {landing.hot_authors.map((a) => {
-              const reputation = Math.min(1, Math.max(0, (a.trust_score ?? 0) / 100));
-              return (
+            {landing.hot_authors.map((a) => (
                 <button
                   key={a.author_id}
                   type="button"
@@ -470,37 +468,36 @@ export default function LandingPage() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="font-medium text-sm truncate">{a.name}</p>
-                    <p className="text-xs text-muted-foreground">Reputation: {reputation.toFixed(2)}</p>
+                    <AuthorReputationSubline score={a.trust_score ?? 0} className="mt-1" />
                   </div>
                 </button>
-              );
-            })}
+              ))}
           </div>
         </section>
       )}
 
-      {/* Featured Channels / Trending Tenants (experience-style) */}
-      {tenants.length > 0 && (
+      {/* Featured author channels (opted-in creators with public KBs) */}
+      {discoverAuthors.length > 0 && (
         <section className="max-w-4xl mx-auto px-4 pb-12">
-          <h2 className="text-lg font-semibold mb-4">Featured Channels</h2>
+          <h2 className="text-lg font-semibold mb-4">Featured author channels</h2>
           <div className="space-y-3">
-            {tenants.slice(0, 6).map((t) => (
+            {discoverAuthors.slice(0, 6).map((a) => (
               <button
-                key={t.tenant_id}
+                key={a.user_id}
                 type="button"
-                onClick={() => navigate(`/public/tenants/${t.tenant_id}`)}
+                onClick={() => navigate(`/public/authors/${a.user_id}`)}
                 className="w-full rounded-xl border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex gap-4"
               >
                 <div className="flex flex-col items-center justify-center w-12 shrink-0 text-muted-foreground">
                   <ChevronUp className="h-4 w-4" />
-                  <span className="text-lg font-semibold text-foreground">{t.kb_count ?? 0}</span>
+                  <span className="text-lg font-semibold text-foreground">{a.kb_count ?? 0}</span>
                   <ChevronDown className="h-4 w-4" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="font-medium text-foreground">{t.name}</p>
-                  <p className="text-sm text-muted-foreground mt-0.5">{t.domain} · {t.plan} plan</p>
+                  <p className="font-medium text-foreground">{a.name}</p>
+                  <AuthorReputationSubline score={a.reputation_score} className="mt-1" />
                   <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
-                    <span>{t.kb_count ?? 0} knowledgebases</span>
+                    <span>{a.kb_count ?? 0} public knowledgebases</span>
                   </div>
                 </div>
                 <div className="shrink-0 self-center">
@@ -524,7 +521,7 @@ export default function LandingPage() {
           <div className="space-y-2">
             <p className="text-xs font-semibold text-foreground">Product</p>
             <Link to="/" className="block text-muted-foreground hover:text-foreground transition-colors">Home</Link>
-            <Link to="/explore/tenants" className="block text-muted-foreground hover:text-foreground transition-colors">Explore tenants</Link>
+            <Link to="/explore/authors" className="block text-muted-foreground hover:text-foreground transition-colors">Explore authors</Link>
             <Link to="/#explore-categories" className="block text-muted-foreground hover:text-foreground transition-colors">Categories</Link>
             <Link to="/#how-it-works" className="block text-muted-foreground hover:text-foreground transition-colors">How it works</Link>
             <Link to="/#faq" className="block text-muted-foreground hover:text-foreground transition-colors">FAQ</Link>
@@ -533,7 +530,7 @@ export default function LandingPage() {
             <p className="text-xs font-semibold text-foreground">For Readers</p>
             <Link to="/signup" className="block text-muted-foreground hover:text-foreground transition-colors">Get started</Link>
             <Link to="/login" className="block text-muted-foreground hover:text-foreground transition-colors">Log in</Link>
-            <Link to="/explore/tenants" className="block text-muted-foreground hover:text-foreground transition-colors">Explore tenants</Link>
+            <Link to="/explore/authors" className="block text-muted-foreground hover:text-foreground transition-colors">Explore authors</Link>
           </div>
           <div className="space-y-2">
             <p className="text-xs font-semibold text-foreground">For Authors</p>

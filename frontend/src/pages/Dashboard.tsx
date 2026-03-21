@@ -110,7 +110,7 @@ export default function Dashboard() {
       trustService.getDashboardKPIs(),
       trustService.getActivity(),
       trustService.getDriftAlerts(),
-      trustService.getReputation(),
+      trustService.getReputation({ discovery: true }),
       trustService.getDisputes(),
       threadService.list(),
     ])

@@ -1,5 +1,6 @@
-import type { Knowledgebase, KBDocument, KBIngestionEvent, LinkedAuthor, TrustSignal } from "@/types";
+import type { Knowledgebase, KBDocument, KBIngestionEvent, LinkedAuthor, PublicAuthorCard, TrustSignal } from "@/types";
 import { apiClient } from "./apiClient";
+import { getOrCreateViewerFingerprint } from "@/utils/viewerFingerprint";
 
 function ensureBackend(): void {
   if (!apiClient.useBackend) {
@@ -16,9 +17,9 @@ export const knowledgebaseService = {
     ensureBackend();
     return apiClient.get("/public/landing");
   },
-  getPublicTenants: async (): Promise<Array<{ tenant_id: string; name: string; domain: string; plan: string; kb_count: number }>> => {
+  getPublicAuthors: async (): Promise<PublicAuthorCard[]> => {
     ensureBackend();
-    return apiClient.get("/public/tenants");
+    return apiClient.get<PublicAuthorCard[]>("/public/authors");
   },
   getPublicKnowledgebases: async (q?: string): Promise<Knowledgebase[]> => {
     ensureBackend();
@@ -34,6 +35,37 @@ export const knowledgebaseService = {
   getById: async (kb_id: string): Promise<Knowledgebase | undefined> => {
     ensureBackend();
     return apiClient.get<Knowledgebase>(`/knowledgebases/${kb_id}`);
+  },
+  /** Record a deduplicated view for the signed-in user (`uid:…` on server). */
+  recordView: async (kb_id: string): Promise<{ recorded?: boolean; unique_view_count?: number }> => {
+    ensureBackend();
+    return apiClient.post(`/knowledgebases/${kb_id}/view`, {});
+  },
+  /**
+   * Public / unauthenticated path: one logical viewer per stored fingerprint (`fp:…` on server).
+   * If the browser also sends a Bearer token, the server uses `uid:…` instead (same as recordView).
+   */
+  recordPublicView: async (
+    kb_id: string,
+    fingerprint?: string,
+  ): Promise<{ recorded?: boolean; unique_view_count?: number }> => {
+    ensureBackend();
+    const fp = fingerprint ?? getOrCreateViewerFingerprint();
+    return apiClient.post(`/public/knowledgebases/${kb_id}/view`, { fingerprint: fp });
+  },
+  /** Upvote / downvote / neutral (clear). Not counted for KB owner. */
+  vote: async (
+    kb_id: string,
+    value: "up" | "down" | "neutral",
+  ): Promise<{
+    your_vote: "up" | "down" | null;
+    upvote_count: number;
+    downvote_count: number;
+    trust_score: number;
+    trust_value: number;
+  }> => {
+    ensureBackend();
+    return apiClient.post(`/knowledgebases/${kb_id}/vote`, { value });
   },
   getDocuments: async (kb_id: string): Promise<KBDocument[]> => {
     ensureBackend();
@@ -58,7 +90,6 @@ export const knowledgebaseService = {
       description: data.description,
       domain: data.domain,
       tags: data.tags ?? [],
-      tenant_id: data.tenant_id,
     });
   },
   uploadDocument: async (kb_id: string, file: File): Promise<KBDocument> => {

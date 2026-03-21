@@ -6,6 +6,7 @@ import type { Knowledgebase, LinkedAuthor, Thread } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TrustBadge } from "@/components/shared/TrustBadge";
+import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 import { ThreadStatusPill } from "@/components/shared/ThreadStatusPill";
 import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
 import {
@@ -205,11 +206,11 @@ export default function AuthorExplorePage() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="font-medium truncate">{author.name}</p>
-                      <p className="text-xs text-muted-foreground truncate">{author.domain}</p>
+                      <AuthorReputationSubline score={author.trust_score} className="mt-1" />
+                      <p className="text-xs text-muted-foreground truncate mt-1">{author.domain}</p>
                     </div>
                   </div>
-                  <div className="mt-3 flex items-center justify-between gap-3">
-                    <TrustBadge tier={author.trust_tier} score={author.trust_score} size="sm" showScore />
+                  <div className="mt-3 flex items-center justify-end gap-3">
                     <span className="text-xs text-muted-foreground">{author.doc_count} docs</span>
                   </div>
                 </div>

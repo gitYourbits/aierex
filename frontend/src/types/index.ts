@@ -25,6 +25,13 @@ export interface AuthUser {
   tenant_id: string;
   reputation_score: number;
   trust_tier: TrustTier;
+  /** Multi-line profile bio (shown on private profile and public author page when opted in). */
+  bio?: string;
+  location?: string;
+  /** Permanent opt-in to authorship; unlocks Author Studio and public author profile. */
+  author_opted_in?: boolean;
+  author_opted_in_at?: string;
+  created_at?: string;
   memberships?: UserMembership[];
 }
 
@@ -233,6 +240,12 @@ export interface Knowledgebase {
   status: KBStatus;
   trust_score: number;
   trust_tier: TrustTier;
+  /** Canonical trust in [0,1] from engagement + view-share algorithm. */
+  trust_value?: number;
+  upvote_count?: number;
+  downvote_count?: number;
+  like_count?: number;
+  unique_view_count?: number;
   doc_count: number;
   query_count: number;
   tags: string[];
@@ -240,6 +253,8 @@ export interface Knowledgebase {
   is_subscribed?: boolean;
   is_liked?: boolean;
   is_saved?: boolean;
+  /** Current user's KB vote: "up" | "down" | null */
+  user_vote?: "up" | "down" | null;
   personalization_score?: number;
   ranking_reason?: string;
   ranking_reason_detail?: string;
@@ -296,12 +311,24 @@ export interface Thread {
   };
 }
 
+/** You subscribe to an author (channel), not a separate workspace entity. */
 export interface Subscription {
-  tenant_id: string;
+  author_id: string;
   name: string;
-  domain: string;
-  plan: string;
   subscribed_at: string;
+  trust_tier?: TrustTier;
+  reputation_score?: number;
+}
+
+/** Opted-in author card for public discovery (``GET /api/public/authors``). */
+export interface PublicAuthorCard {
+  user_id: string;
+  name: string;
+  trust_tier: TrustTier;
+  reputation_score: number;
+  kb_count: number;
+  avatar_url?: string;
+  bio?: string;
 }
 
 // ---- Reputation ----
@@ -333,6 +360,44 @@ export interface AuthorTrust {
   trend: number;
 }
 
+export interface AuthorAnalyticsActivityDay {
+  date: string;
+  views?: number;
+  upvotes?: number;
+  downvotes?: number;
+  likes?: number;
+}
+
+export interface AuthorAnalyticsKb {
+  kb_id: string;
+  name: string;
+  domain: string;
+  trust: number;
+  trust_score: number;
+  trust_tier: TrustTier;
+  upvotes: number;
+  downvotes: number;
+  likes: number;
+  unique_views: number;
+  doc_count: number;
+  query_count: number;
+  trust_history: { date: string; trust: number; score: number }[];
+  activity_by_day: AuthorAnalyticsActivityDay[];
+}
+
+/** Full author-only analytics payload (charts + per-KB trust series). */
+export interface AuthorAnalytics {
+  algorithm_version: number;
+  reputation: {
+    value: number;
+    score: number;
+    tier: TrustTier;
+    history: { date: string; reputation: number; score: number }[];
+  };
+  knowledgebases: AuthorAnalyticsKb[];
+  activity_total_by_day: AuthorAnalyticsActivityDay[];
+}
+
 export interface KBTrust {
   kb_id: string;
   kb_name: string;
@@ -341,7 +406,8 @@ export interface KBTrust {
   doc_count: number;
   contested_count: number;
   drift_alerts: number;
-  score_history: { date: string; score: number }[];
+  /** API may return a JSON string from SQLite projections. */
+  score_history: { date: string; score: number }[] | string;
   trend: number;
 }
 

@@ -96,6 +96,24 @@ function applyAuthPayload(payload: AuthPayload): AuthUser {
   return currentUser;
 }
 
+/** Apply /auth/me-shaped payload without changing token or tenant list (profile / opt-in). */
+function applySessionUserPayload(payload: {
+  user: AuthUser;
+  tenant?: Tenant;
+  memberships?: UserMembership[];
+}): AuthUser {
+  currentUser = { ...payload.user, memberships: payload.memberships ?? currentUser.memberships ?? [] };
+  if (payload.tenant) {
+    currentTenant = payload.tenant;
+  }
+  const activeMembership = (currentUser.memberships ?? []).find((item) => item.tenant_id === currentTenant.tenant_id);
+  if (activeMembership) {
+    currentUser = { ...currentUser, role: activeMembership.role, tenant_id: currentTenant.tenant_id };
+  }
+  localStorage.setItem(TENANT_KEY, currentTenant.tenant_id);
+  return currentUser;
+}
+
 export const authService = {
   subscribe: (listener: () => void): (() => void) => {
     listeners.push(listener);
@@ -127,17 +145,56 @@ export const authService = {
     notify();
     return user;
   },
-  signup: async (name: string, email: string, password: string, role: AuthUser["role"]): Promise<AuthUser> => {
+  /** Signup always creates a reader account; authorship is a one-time opt-in in Settings. */
+  signup: async (name: string, email: string, password: string): Promise<AuthUser> => {
     ensureBackend();
     const payload = await apiClient.post<AuthPayload>("/auth/signup", {
       name,
       email,
       password,
-      role,
+      role: "reader",
     });
     const user = applyAuthPayload(payload);
     notify();
     return user;
+  },
+  updateProfile: async (body: { name?: string; bio?: string; location?: string }): Promise<AuthUser> => {
+    ensureBackend();
+    const payload = await apiClient.patch<{
+      user: AuthUser;
+      tenant?: Tenant;
+      memberships?: UserMembership[];
+    }>("/auth/profile", body);
+    applySessionUserPayload(payload);
+    notify();
+    return currentUser;
+  },
+  authorOptIn: async (): Promise<AuthUser> => {
+    ensureBackend();
+    const payload = await apiClient.post<{
+      user: AuthUser;
+      tenant?: Tenant;
+      memberships?: UserMembership[];
+    }>("/auth/author-opt-in", {});
+    applySessionUserPayload(payload);
+    notify();
+    return currentUser;
+  },
+  refreshSession: async (): Promise<AuthUser> => {
+    ensureBackend();
+    const payload = await apiClient.get<{ user: AuthUser; tenant?: Tenant; memberships?: UserMembership[] }>("/auth/me");
+    applySessionUserPayload({
+      user: payload.user,
+      tenant: payload.tenant,
+      memberships: payload.memberships,
+    });
+    try {
+      tenantList = await apiClient.get<Tenant[]>("/auth/tenants");
+    } catch {
+      /* keep list */
+    }
+    notify();
+    return currentUser;
   },
   logout: async (): Promise<void> => {
     if (apiClient.useBackend && localStorage.getItem(AUTH_TOKEN_KEY)) {
@@ -158,6 +215,11 @@ export const authService = {
   getTenants: (): Tenant[] => tenantList,
   getCurrentTenant: (): Tenant => currentTenant,
   getActiveRole: (): "reader" | "author" | "admin" => normalizeRole(currentUser.role),
+  /** Author Studio (KB management, author discussions, trust dashboard). Admins always have access. */
+  canAccessAuthorStudio: (): boolean => {
+    const r = normalizeRole(currentUser.role);
+    return r === "admin" || r === "author";
+  },
   isBootstrapped: (): boolean => bootstrapped,
   switchUser: (userId: string): AuthUser => {
     void userId;

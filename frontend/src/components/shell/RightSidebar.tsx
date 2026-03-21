@@ -33,28 +33,33 @@ export function RightSidebar() {
       <section className="rounded-xl border bg-card p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Users className="h-5 w-5 text-primary" />
-          <h2 className="font-semibold text-sm">Featured Communities</h2>
+          <h2 className="font-semibold text-sm">Authors you follow</h2>
         </div>
         <div className="space-y-2">
           {subscriptions.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Join communities from Explore to see them here.</p>
+            <p className="text-xs text-muted-foreground">Subscribe to authors from a knowledge base or Explore authors.</p>
           ) : (
             subscriptions.slice(0, 3).map((sub) => (
               <div
-                key={sub.tenant_id}
+                key={sub.author_id}
                 className="rounded-lg border bg-background p-3 text-left space-y-2"
               >
                 <div className="flex items-center gap-2">
                   <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-xs font-medium text-primary">
-                    {sub.name?.charAt(0)?.toUpperCase() ?? "C"}
+                    {sub.name?.charAt(0)?.toUpperCase() ?? "A"}
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium truncate">{sub.name}</p>
-                    <p className="text-xs text-muted-foreground truncate">Stories and advice from this community.</p>
+                    <p className="text-xs text-muted-foreground truncate">Public KBs from this author rank higher in your Home feed.</p>
                   </div>
                 </div>
-                <Button variant="secondary" size="sm" className="w-full" disabled>
-                  Joined
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => navigate(`/public/authors/${sub.author_id}`)}
+                >
+                  View channel
                 </Button>
               </div>
             ))

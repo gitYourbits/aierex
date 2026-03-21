@@ -1,17 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  Search,
-  Sun,
-  Moon,
-  LogOut,
-  Settings,
-  User,
-  ChevronDown,
-  Bell,
-  MessageCircle,
-  Building2,
-} from "lucide-react";
+import { Search, Sun, Moon, LogOut, Settings, User, Bell, MessageCircle, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -30,7 +19,7 @@ const NOTIFICATION_COUNT = 0; // TBS: backend notification count
 
 export function TopBar() {
   const [searchQuery, setSearchQuery] = useState("");
-  const { user, tenant, tenants } = useAuth();
+  const { user } = useAuth();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const searchPlaceholder = "Search experiences, communities, people...";
@@ -60,11 +49,6 @@ export function TopBar() {
     navigate("/login");
   };
 
-  const handleSwitchTenant = async (tenantId: string) => {
-    await authService.switchTenant(tenantId);
-    navigate("/home");
-  };
-
   return (
     <header className="sticky top-0 z-50 h-14 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <div className="flex h-full items-center gap-4 px-4">
@@ -82,29 +66,6 @@ export function TopBar() {
         </form>
 
         <div className="flex items-center gap-0.5 shrink-0 ml-auto">
-          {tenants.length > 1 && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="gap-1.5 h-9 px-2.5">
-                  <Building2 className="h-4 w-4 shrink-0" />
-                  <span className="hidden sm:inline text-xs truncate max-w-[100px]">{tenant?.name || "Tenant"}</span>
-                  <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                {tenants.map((t) => (
-                  <DropdownMenuItem
-                    key={t.tenant_id}
-                    onClick={() => handleSwitchTenant(t.tenant_id)}
-                    className={t.tenant_id === tenant?.tenant_id ? "font-medium bg-accent" : ""}
-                  >
-                    {t.name}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-
           <Button variant="ghost" size="icon" className="relative h-9 w-9 shrink-0" onClick={() => { /* TBS: notifications */ }}>
             <Bell className="h-4 w-4" />
             {NOTIFICATION_COUNT > 0 && (
@@ -143,7 +104,7 @@ export function TopBar() {
               <div className="px-2 py-1.5 text-sm font-medium">{user?.name || "User"}</div>
               <div className="px-2 pb-1.5 text-xs text-muted-foreground">{user?.email}</div>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => navigate("/settings")}>
+              <DropdownMenuItem onClick={() => navigate("/profile")}>
                 <User className="mr-2 h-4 w-4" /> Profile
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => navigate("/settings")}>

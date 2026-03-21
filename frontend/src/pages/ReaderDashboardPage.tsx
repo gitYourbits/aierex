@@ -38,7 +38,7 @@ export default function ReaderDashboardPage() {
         <div>
           <h1 className="text-2xl font-bold">Dashboard</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Your recent platform activity, KB-scoped chats, and subscribed author workspaces.
+            Your recent platform activity, KB-scoped chats, and authors you subscribe to.
           </p>
         </div>
         <div className="flex gap-2">
@@ -61,15 +61,15 @@ export default function ReaderDashboardPage() {
         <div className="space-y-2">
           {subscriptions.slice(0, 8).map((item) => (
             <button
-              key={item.tenant_id}
+              key={item.author_id}
               className="block text-left w-full rounded-xl border bg-background px-4 py-3 text-sm text-muted-foreground hover:border-primary/30 hover:bg-primary/5 hover:text-foreground transition-colors"
-              onClick={() => navigate("/home")}
+              onClick={() => navigate(`/public/authors/${item.author_id}`)}
             >
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="font-medium text-foreground">{item.name}</p>
                   <p className="text-xs text-muted-foreground mt-1">
-                    {item.domain ? `${item.domain} · ` : ""}subscribed {new Date(item.subscribed_at).toLocaleDateString()}
+                    Subscribed {new Date(item.subscribed_at).toLocaleDateString()}
                   </p>
                 </div>
                 <Badge variant="outline" className="text-[10px]">Subscribed</Badge>

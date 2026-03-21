@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ThreadStatusPill } from "@/components/shared/ThreadStatusPill";
 import { DiscussionThreadCard } from "@/components/shared/DiscussionThreadCard";
-import { TrustBadge } from "@/components/shared/TrustBadge";
+import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
 import { ChevronUp, ChevronDown, ChevronRight, Search, MessageSquare, Bookmark, Share2, Users, Zap, CheckCircle, ShieldCheck, Upload, AlertTriangle, Sparkles, Heart } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -107,7 +107,7 @@ export default function HomeFeedPage() {
     void Promise.all([
       knowledgebaseService.feed().catch(() => [] as Knowledgebase[]),
       apiClient.get<Thread[]>("/feed/threads").catch(() => [] as Thread[]),
-      trustService.getAuthorTrust().catch(() => [] as AuthorTrust[]),
+      trustService.getAuthorTrust({ discovery: true }).catch(() => [] as AuthorTrust[]),
     ]).then(([kbs, th, auth]) => {
       setItems(kbs);
       setThreads(th);
@@ -463,12 +463,10 @@ export default function HomeFeedPage() {
                   <span className="text-xs text-muted-foreground mt-0.5">docs</span>
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs text-muted-foreground">{a.domain || "General"}</p>
-                  <p className="font-medium text-foreground mt-0.5">{a.name}</p>
-                  <div className="mt-2">
-                    <TrustBadge tier={a.trust_tier} score={a.trust_score} size="sm" showScore />
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-2">Active {formatDate(a.last_active)}</p>
+                  <p className="font-medium text-foreground">{a.name}</p>
+                  <AuthorReputationSubline score={a.trust_score} className="mt-1" />
+                  <p className="text-xs text-muted-foreground mt-2">{a.domain || "General"}</p>
+                  <p className="text-xs text-muted-foreground mt-1">Active {formatDate(a.last_active)}</p>
                 </div>
                 <div className="shrink-0 self-end">
                   <Users className="h-4 w-4 text-muted-foreground" />

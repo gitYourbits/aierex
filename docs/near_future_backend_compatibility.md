@@ -61,6 +61,15 @@ This document specifies backend changes required to fully realize the unauth lan
 
 **Behavior:** Read-only; no auth. Used to render “Trending discussion” cards that navigate to `/reader/community/:thread_id` (auth required to view thread).
 
+
+view count algo:
+
+EXPERTEASE_REQUIRE_AUTH=false (default): Requests without a Bearer token still get a dev-style principal inside _authorize (tenant / user from headers or defaults). So the app can call GET /api/knowledgebases/{id} and load the KB payload without a real login, which is why the guest view flow can work end-to-end today in dev.
+
+EXPERTEASE_REQUIRE_AUTH=true: No session and no valid API key → _authorize returns 401 for normal routes. A guest browser then cannot load GET /api/knowledgebases/{id} at all, even if the KB is “public” in your data model. POST /api/public/knowledgebases/{id}/view is only useful if something on the client can first obtain KB data (or you add a public read path, e.g. GET /api/public/knowledgebases/{id}, or relax _authorize for read-only public KBs).
+
+So: the view counter for guests is ready; strict auth + anonymous browsing needs an explicit public GET (or auth rule change) so guests can render the KB page.
+
 ---
 
 ## 2. Unauthenticated (public) assistant / guide

@@ -10,7 +10,6 @@ export default function SignupPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [accountType, setAccountType] = useState<"reader" | "author">("reader");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,7 +18,7 @@ export default function SignupPage() {
     setLoading(true);
     setError(null);
     try {
-      const user = await authService.signup(name, email, password, accountType);
+      await authService.signup(name, email, password);
       navigate("/home", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
@@ -37,7 +36,10 @@ export default function SignupPage() {
             Expertease
           </Link>
           <h1 className="text-xl font-bold">Create your account</h1>
-          <p className="text-sm text-muted-foreground">Get started with ExpertEase</p>
+          <p className="text-sm text-muted-foreground">
+            New accounts are readers by default. You can become an author anytime in Settings — it&apos;s a one-time
+            choice.
+          </p>
         </div>
 
         <form onSubmit={onSubmit} className="rounded-2xl border bg-card p-6 space-y-4 shadow-sm">
@@ -67,28 +69,6 @@ export default function SignupPage() {
               placeholder="••••••••"
             />
             <p className="text-xs text-muted-foreground">Use at least 8 characters.</p>
-          </div>
-          <div className="space-y-2">
-            <label className="block text-sm font-medium">Account Type</label>
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                type="button"
-                variant={accountType === "reader" ? "default" : "outline"}
-                size="sm"
-                onClick={() => setAccountType("reader")}
-              >
-                Reader
-              </Button>
-              <Button
-                type="button"
-                variant={accountType === "author" ? "default" : "outline"}
-                size="sm"
-                onClick={() => setAccountType("author")}
-              >
-                Author
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">A secure workspace is created automatically for your account.</p>
           </div>
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? "Creating account..." : "Sign Up"}

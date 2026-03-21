@@ -1,4 +1,14 @@
-import type { AuthorTrust, KBTrust, ReputationSummary, DriftAlert, Dispute, AuditLogEntry, ActivityItem, DashboardKPI } from "@/types";
+import type {
+  AuthorTrust,
+  KBTrust,
+  ReputationSummary,
+  DriftAlert,
+  Dispute,
+  AuditLogEntry,
+  ActivityItem,
+  DashboardKPI,
+  AuthorAnalytics,
+} from "@/types";
 import { apiClient } from "./apiClient";
 
 function ensureBackend(): void {
@@ -8,17 +18,25 @@ function ensureBackend(): void {
 }
 
 export const trustService = {
-  getAuthorTrust: async (): Promise<AuthorTrust[]> => {
+  /** @param discovery When true, lists authors platform-wide (Home feed). Omit/false for Author Studio (your row only). */
+  getAuthorTrust: async (opts?: { discovery?: boolean }): Promise<AuthorTrust[]> => {
     ensureBackend();
-    return apiClient.get<AuthorTrust[]>("/trust/authors");
+    const q = opts?.discovery ? "?discovery=true" : "";
+    return apiClient.get<AuthorTrust[]>(`/trust/authors${q}`);
   },
   getKBTrust: async (): Promise<KBTrust[]> => {
     ensureBackend();
     return apiClient.get<KBTrust[]>("/trust/kbs");
   },
-  getReputation: async (): Promise<ReputationSummary[]> => {
+  /** @param discovery When true, full author list (dashboard). Omit/false for Author Studio (your row only if you are an author). */
+  getReputation: async (opts?: { discovery?: boolean }): Promise<ReputationSummary[]> => {
     ensureBackend();
-    return apiClient.get<ReputationSummary[]>("/trust/users");
+    const q = opts?.discovery ? "?discovery=true" : "";
+    return apiClient.get<ReputationSummary[]>(`/trust/users${q}`);
+  },
+  getAuthorAnalytics: async (): Promise<AuthorAnalytics> => {
+    ensureBackend();
+    return apiClient.get<AuthorAnalytics>("/trust/author-analytics");
   },
   getDriftAlerts: async (): Promise<DriftAlert[]> => {
     ensureBackend();

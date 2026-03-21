@@ -1,157 +1,300 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { authService } from "@/services/authService";
-import { TrustBadge } from "@/components/shared/TrustBadge";
+import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { User, Building, Info } from "lucide-react";
+import {
+  User,
+  Building,
+  Info,
+  Shield,
+  Lock,
+  Bell,
+  Eye,
+  Palette,
+  MessageCircle,
+  Layers,
+  PenLine,
+} from "lucide-react";
+import { ProfileFieldsForm } from "@/components/profile/ProfileFieldsForm";
+import { useAuth } from "@/hooks/useAuth";
+import { useTheme } from "@/lib/theme";
+import { useToast } from "@/hooks/use-toast";
 
-function SettingRow({
-  label,
-  description,
-  children,
-}: {
-  label: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
+type SectionId =
+  | "profile"
+  | "authorship"
+  | "account"
+  | "security"
+  | "notifications"
+  | "privacy"
+  | "theme"
+  | "chat"
+  | "content"
+  | "channel";
+
+const NAV: { id: SectionId; label: string; icon: React.ElementType }[] = [
+  { id: "profile", label: "Profile", icon: User },
+  { id: "authorship", label: "Authorship", icon: PenLine },
+  { id: "account", label: "Account", icon: Shield },
+  { id: "security", label: "Security", icon: Lock },
+  { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "privacy", label: "Privacy", icon: Eye },
+  { id: "theme", label: "Theme", icon: Palette },
+  { id: "chat", label: "Chat", icon: MessageCircle },
+  { id: "content", label: "Content", icon: Layers },
+  { id: "channel", label: "Your channel", icon: Building },
+];
+
+function PlaceholderSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-6 py-4 border-b border-border last:border-0">
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-foreground">{label}</p>
-        {description && (
-          <p className="text-xs text-muted-foreground mt-0.5">{description}</p>
-        )}
-      </div>
-      <div className="shrink-0">{children}</div>
+    <div className="space-y-3">
+      <h2 className="text-lg font-semibold text-foreground">{title}</h2>
+      <Alert className="border-muted bg-muted/20">
+        <Info className="h-4 w-4 text-muted-foreground" />
+        <AlertTitle className="text-foreground">Coming soon</AlertTitle>
+        <AlertDescription className="text-muted-foreground">{children}</AlertDescription>
+      </Alert>
     </div>
   );
 }
 
 export default function SettingsPage() {
-  const user = authService.getCurrentUser();
-  const [activeTenantId, setActiveTenantId] = useState(
-    authService.getCurrentTenant().tenant_id
-  );
+  const [searchParams, setSearchParams] = useSearchParams();
+  const section = (searchParams.get("section") as SectionId) || "profile";
+  const active: SectionId = NAV.some((n) => n.id === section) ? section : "profile";
+  const { user } = useAuth();
+  const { theme, setTheme } = useTheme();
+  const { toast } = useToast();
+  const [optBusy, setOptBusy] = useState(false);
+
+  useEffect(() => {
+    if (!searchParams.get("section")) {
+      setSearchParams({ section: "profile" }, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  const setSection = (id: SectionId) => setSearchParams({ section: id });
+
+  const onAuthorOptIn = async () => {
+    setOptBusy(true);
+    try {
+      await authService.authorOptIn();
+      toast({
+        title: "You're an author",
+        description: "Author Studio is now available. This choice is permanent for your account.",
+      });
+    } catch (e) {
+      toast({
+        title: "Could not complete opt-in",
+        description: e instanceof Error ? e.message : "Request failed.",
+        variant: "destructive",
+      });
+    } finally {
+      setOptBusy(false);
+    }
+  };
 
   return (
-    <div className="p-4 md:p-6 max-w-2xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-foreground">Settings</h1>
+    <div className="p-4 md:p-6 max-w-6xl mx-auto">
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-foreground">Settings</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Profile and workspace preferences.
+          Account, authorship, channel, and preferences.
         </p>
       </div>
 
-      <Tabs defaultValue="profile" className="space-y-4">
-        <TabsList className="w-full grid grid-cols-2 h-11 bg-muted/50 p-1">
-          <TabsTrigger value="profile" className="gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-sm">
-            <User className="h-3.5 w-3.5" />
-            Profile
-          </TabsTrigger>
-          <TabsTrigger value="tenant" className="gap-1.5 data-[state=active]:bg-background data-[state=active]:shadow-sm">
-            <Building className="h-3.5 w-3.5" />
-            Workspace
-          </TabsTrigger>
-        </TabsList>
+      <div className="flex flex-col lg:flex-row gap-8">
+        <nav
+          className="lg:w-52 shrink-0 flex flex-row lg:flex-col gap-1 overflow-x-auto lg:overflow-visible pb-2 lg:pb-0"
+          aria-label="Settings sections"
+        >
+          {NAV.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSection(id)}
+              className={cn(
+                "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors text-left",
+                active === id
+                  ? "bg-muted text-foreground"
+                  : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+              )}
+            >
+              <Icon className="h-4 w-4 shrink-0 opacity-80" />
+              {label}
+            </button>
+          ))}
+        </nav>
 
-        <TabsContent value="profile" className="mt-0 space-y-4">
-          <div className="rounded-xl border bg-card overflow-hidden shadow-sm">
-            <div className="p-5 flex items-center gap-4">
-              <div className="h-14 w-14 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                <span className="text-xl font-bold text-primary">
-                  {(user.name ?? "U")[0].toUpperCase()}
-                </span>
+        <div className="flex-1 min-w-0 space-y-6">
+          {active === "profile" && (
+            <div className="rounded-xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-6">
+              <div className="flex flex-col sm:flex-row gap-4">
+                <div className="h-14 w-14 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                  <span className="text-xl font-bold text-primary">{(user.name ?? "U")[0].toUpperCase()}</span>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-foreground truncate">{user.name}</p>
+                  <p className="text-sm text-muted-foreground truncate">{user.email}</p>
+                  <div className="flex items-center gap-2 mt-2 flex-wrap">
+                    <AuthorReputationSubline score={user.reputation_score} />
+                    <span className="text-xs text-muted-foreground capitalize">{user.role}</span>
+                  </div>
+                </div>
+                <Button variant="outline" size="sm" asChild className="shrink-0 self-start">
+                  <Link to="/profile">Open profile page</Link>
+                </Button>
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold text-foreground truncate">{user.name}</p>
-                <p className="text-sm text-muted-foreground truncate">{user.email}</p>
-                <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                  <TrustBadge
-                    tier={user.trust_tier}
-                    score={user.reputation_score}
-                    showScore
-                    size="sm"
-                  />
-                  <span className="text-xs text-muted-foreground capitalize">
-                    {user.role}
-                  </span>
+              <ProfileFieldsForm title="Profile settings" />
+            </div>
+          )}
+
+          {active === "authorship" && (
+            <div className="rounded-xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-4">
+              <h2 className="text-lg font-semibold text-foreground">Authorship</h2>
+              <p className="text-sm text-muted-foreground">
+                Everyone joins ExpertEase as a reader. Becoming an author is a{" "}
+                <span className="text-foreground font-medium">one-time, permanent</span> choice: it unlocks Author
+                Studio (knowledge bases, author discussions, trust tools) and a public author profile that anyone on
+                the platform can open.
+              </p>
+              {user.author_opted_in ? (
+                <Alert className="border-border bg-muted/30">
+                  <PenLine className="h-4 w-4" />
+                  <AlertTitle className="text-foreground">Author status locked</AlertTitle>
+                  <AlertDescription className="text-muted-foreground space-y-2">
+                    <p>
+                      You are registered as an author
+                      {user.author_opted_in_at ? ` since ${String(user.author_opted_in_at).slice(0, 10)}` : ""}.
+                      This cannot be reversed from the product UI.
+                    </p>
+                    <Button variant="secondary" size="sm" asChild>
+                      <Link to={`/public/authors/${user.user_id}`} target="_blank" rel="noreferrer">
+                        View public author page
+                      </Link>
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <div className="space-y-3">
+                  <Alert variant="destructive" className="border-destructive/40 bg-destructive/5">
+                    <AlertTitle className="text-foreground font-semibold">Permanent choice</AlertTitle>
+                    <AlertDescription>
+                      Once you continue, your account will permanently include author capabilities. You will still use
+                      the same login and keep using subscriptions and reader features as before.
+                    </AlertDescription>
+                  </Alert>
+                  <Button type="button" onClick={onAuthorOptIn} disabled={optBusy}>
+                    {optBusy ? "Updating…" : "Become an author"}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {active === "account" && (
+            <div className="rounded-xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-4">
+              <h2 className="text-lg font-semibold text-foreground">Account</h2>
+              <div className="space-y-3 text-sm">
+                <div className="flex justify-between gap-4 py-3 border-b border-border">
+                  <span className="text-muted-foreground">Email</span>
+                  <span className="text-foreground font-medium truncate">{user.email}</span>
+                </div>
+                <div className="flex justify-between gap-4 py-3 border-b border-border">
+                  <span className="text-muted-foreground">User ID</span>
+                  <span className="text-xs font-mono text-foreground truncate">{user.user_id}</span>
+                </div>
+                <div className="flex justify-between gap-4 py-3">
+                  <span className="text-muted-foreground">Role</span>
+                  <span className="text-foreground capitalize">{user.role}</span>
                 </div>
               </div>
+              <PlaceholderSection title="Email & identity">
+                Email change, verification, and linked accounts will be added when backend endpoints are ready.
+              </PlaceholderSection>
             </div>
-            <div className="px-5 pb-5 space-y-0">
-              <SettingRow label="Email" description="Used for sign-in and notifications.">
-                <span className="text-sm text-foreground">{user.email}</span>
-              </SettingRow>
-              <SettingRow label="Role" description="Your access level in the current workspace.">
-                <span
-                  className={cn(
-                    "text-sm font-medium capitalize px-3 py-1 rounded-lg",
-                    "bg-muted text-muted-foreground"
-                  )}
-                >
-                  {user.role}
-                </span>
-              </SettingRow>
-              <SettingRow label="Display name" description="Shown across the app.">
-                <span className="text-sm text-foreground">{user.name}</span>
-              </SettingRow>
-            </div>
-            <div className="px-5 pb-5">
-              <Alert className="border-muted bg-muted/30">
-                <Info className="h-4 w-4 text-muted-foreground" />
-                <AlertTitle className="text-foreground">Profile editing</AlertTitle>
-                <AlertDescription>
-                  Profile and password updates are planned; the backend does not yet expose mutation endpoints.
-                </AlertDescription>
-              </Alert>
-            </div>
-          </div>
-        </TabsContent>
+          )}
 
-        <TabsContent value="tenant" className="mt-0">
-          <div className="rounded-xl border bg-card p-5 shadow-sm space-y-4">
-            <p className="text-sm text-muted-foreground">
-              Switch your active workspace (author channel). Your current tenant determines which knowledge bases you manage.
-            </p>
-            <div className="space-y-2">
-              {authService.getTenants().map((t) => (
-                <button
-                  key={t.tenant_id}
+          {active === "security" && (
+            <PlaceholderSection title="Security">
+              Password change, sessions, and two-factor authentication are planned; not yet wired to the API.
+            </PlaceholderSection>
+          )}
+
+          {active === "notifications" && (
+            <PlaceholderSection title="Notifications">
+              Notification channels and digest preferences will connect to the backend when available.
+            </PlaceholderSection>
+          )}
+
+          {active === "privacy" && (
+            <PlaceholderSection title="Privacy">
+              Visibility controls and data export will be added in a future release.
+            </PlaceholderSection>
+          )}
+
+          {active === "theme" && (
+            <div className="rounded-xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-4">
+              <h2 className="text-lg font-semibold text-foreground">Theme</h2>
+              <p className="text-sm text-muted-foreground">
+                Same as the sun/moon control in the top bar. Stored in this browser.
+              </p>
+              <div className="flex gap-2">
+                <Button
                   type="button"
-                  onClick={async () => {
-                    await authService.switchTenant(t.tenant_id);
-                    setActiveTenantId(t.tenant_id);
-                  }}
-                  className={cn(
-                    "w-full flex items-center gap-4 p-4 rounded-xl border text-left transition-colors",
-                    t.tenant_id === activeTenantId
-                      ? "border-primary bg-primary/5 ring-1 ring-primary/20"
-                      : "border-border bg-background hover:bg-muted/50"
-                  )}
+                  variant={theme === "light" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setTheme("light")}
                 >
-                  <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                    <span className="text-sm font-bold text-primary">
-                      {(t.name ?? "T")[0].toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-foreground truncate">{t.name}</p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {t.domain} · {t.plan}
-                    </p>
-                  </div>
-                  {t.tenant_id === activeTenantId && (
-                    <span className="text-xs font-medium text-primary shrink-0">
-                      Active
-                    </span>
-                  )}
-                </button>
-              ))}
+                  Light
+                </Button>
+                <Button
+                  type="button"
+                  variant={theme === "dark" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setTheme("dark")}
+                >
+                  Dark
+                </Button>
+              </div>
             </div>
-          </div>
-        </TabsContent>
-      </Tabs>
+          )}
+
+          {active === "chat" && (
+            <PlaceholderSection title="Chat">
+              Default assistant mode, retention, and chat notifications will be configurable here later.
+            </PlaceholderSection>
+          )}
+
+          {active === "content" && (
+            <PlaceholderSection title="Content">
+              Feed ranking, muted topics, and content filters will live here when supported by the API.
+            </PlaceholderSection>
+          )}
+
+          {active === "channel" && (
+            <div className="rounded-xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-4">
+              <h2 className="text-lg font-semibold text-foreground">Your channel</h2>
+              <p className="text-sm text-muted-foreground">
+                Your account is your channel: knowledgebases you create and their trust/reputation belong to you. Readers
+                subscribe to <span className="text-foreground font-medium">you</span> as an author (after you opt in),
+                not to a separate workspace. There is nothing to switch here.
+              </p>
+              <div className="rounded-lg border border-border bg-muted/30 p-4 text-sm">
+                <p className="text-muted-foreground">
+                  <span className="text-foreground font-medium">{authService.getCurrentTenant().name}</span>
+                  <span className="block text-xs mt-1 font-mono text-muted-foreground">
+                    Channel id: {user.user_id}
+                  </span>
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

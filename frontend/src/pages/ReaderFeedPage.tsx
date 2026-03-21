@@ -50,12 +50,12 @@ export default function ReaderFeedPage() {
           <div>
             <h2 className="font-semibold">Subscriptions</h2>
             <p className="text-sm text-muted-foreground">
-              Subscriptions add ranking weight to published KBs from those author workspaces. They do not hide or gate public KBs.
+              Subscriptions boost published KBs from those authors in your feeds. They do not hide or gate public KBs.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             {subscriptions.slice(0, 6).map((item) => (
-              <span key={item.tenant_id} className="text-xs rounded-full border bg-muted px-3 py-1 text-muted-foreground">
+              <span key={item.author_id} className="text-xs rounded-full border bg-muted px-3 py-1 text-muted-foreground">
                 {item.name}
               </span>
             ))}
