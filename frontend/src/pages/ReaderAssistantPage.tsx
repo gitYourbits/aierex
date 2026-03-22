@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { queryService } from "@/services/queryService";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import type { Knowledgebase } from "@/types";
-import { ArrowLeft, Compass, Database, Send } from "lucide-react";
+import { ArrowLeft, Sparkles, Database, Send } from "lucide-react";
 
 type GuideMessage = {
   id: string;
@@ -13,14 +13,16 @@ type GuideMessage = {
   content: string;
 };
 
-const SESSION_KEY = "expertease_reader_guide_session";
+const SESSION_KEY = "expertease_platform_assistant_session";
+const LEGACY_SESSION_KEY = "expertease_reader_guide_session";
 
 function getSessionId(): string {
-  const existing = sessionStorage.getItem(SESSION_KEY);
+  const existing = sessionStorage.getItem(SESSION_KEY) || sessionStorage.getItem(LEGACY_SESSION_KEY);
   if (existing) {
+    sessionStorage.setItem(SESSION_KEY, existing);
     return existing;
   }
-  const created = `reader-guide-${Math.random().toString(36).slice(2, 10)}`;
+  const created = `platform-assistant-${Math.random().toString(36).slice(2, 10)}`;
   sessionStorage.setItem(SESSION_KEY, created);
   return created;
 }
@@ -60,7 +62,7 @@ export default function ReaderAssistantPage() {
       }
       setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: "assistant", content: result.answer }]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Reader guide unavailable.");
+      setError(err instanceof Error ? err.message : "Platform assistant unavailable.");
     } finally {
       setLoading(false);
     }
@@ -95,12 +97,15 @@ export default function ReaderAssistantPage() {
       <div className="rounded-2xl border bg-card p-6 space-y-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center">
-            <Compass className="h-5 w-5" />
+            <Sparkles className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">Reader Guide</h1>
-            <p className="text-sm text-muted-foreground">
-              Temporary platform assistant for discovery, trends, subscriptions, and routing. This is separate from KB-grounded RAG chat.
+            <h1 className="text-2xl font-bold text-foreground">Platform assistant</h1>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Personalized help for ExpertEase—your subscriptions, activity, and (if you author) your KBs and discussions.
+              This chat is <span className="text-foreground font-medium">not</span> document-grounded RAG; open a knowledge
+              base and use <span className="text-foreground font-medium">KB chat</span> for cited answers from specific
+              content. Session is temporary per browser tab.
             </p>
           </div>
         </div>
@@ -110,13 +115,13 @@ export default function ReaderAssistantPage() {
         {messages.length === 0 && (
           <div className="rounded-xl border bg-card p-6 space-y-4">
             <p className="text-sm text-muted-foreground">
-              Ask about what to explore, what is trending, how subscriptions affect the feed, or which KBs to open next.
+              Ask how the product works, what to do next as a reader or author, or how your feed and discussions fit together.
             </p>
             <div className="flex flex-wrap gap-2">
               {[
-                "What is trending for me right now?",
-                "How do subscriptions affect my feed?",
-                "Which KBs should I explore next?",
+                "What should I do next on ExpertEase given my activity?",
+                "How do threads differ from KB chat?",
+                "I'm an author—what should I check today?",
               ].map((prompt) => (
                 <Button key={prompt} variant="outline" size="sm" onClick={() => void submit(prompt)}>
                   {prompt}
@@ -180,7 +185,7 @@ export default function ReaderAssistantPage() {
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Ask the reader guide..."
+            placeholder="Ask the platform assistant…"
           />
           <Button type="submit" disabled={!query.trim() || loading} className="gap-2">
             <Send className="h-4 w-4" />

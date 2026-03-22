@@ -7,7 +7,7 @@ import { TrustBadge } from "@/components/shared/TrustBadge";
 import { Button } from "@/components/ui/button";
 import { SkeletonList } from "@/components/shared/StateComponents";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, CheckCircle, XCircle, GitMerge, ThumbsUp, Send } from "lucide-react";
+import { ArrowLeft, CheckCircle, XCircle, GitMerge, ThumbsUp, Send, Bot } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 
@@ -189,7 +189,15 @@ export default function ThreadDetailPage() {
               )}
             >
               <div className="flex items-center gap-2 flex-wrap">
-                <div className="w-6 h-6 rounded-full bg-gradient-primary flex items-center justify-center text-xs font-bold text-white">{msg.author_name[0]}</div>
+                {msg.author_id === "assistant-xpert" ? (
+                  <div className="w-6 h-6 rounded-full bg-primary/20 text-primary flex items-center justify-center" title="In-discussion assistant">
+                    <Bot className="h-3.5 w-3.5" aria-hidden />
+                  </div>
+                ) : (
+                  <div className="w-6 h-6 rounded-full bg-gradient-primary flex items-center justify-center text-xs font-bold text-white">
+                    {(msg.author_name || "?")[0]}
+                  </div>
+                )}
                 <span className="text-sm font-medium">{msg.author_name}</span>
                 <TrustBadge tier={msg.author_trust} size="sm" />
                 {msg.message_type === "validation" && (
@@ -215,8 +223,9 @@ export default function ThreadDetailPage() {
         <div className="rounded-xl border border-border bg-card p-4 space-y-3 shadow-sm">
           <h3 className="text-sm font-semibold text-foreground">Add to discussion</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Mention <code className="text-foreground bg-muted px-1 rounded">@expertease</code> for the bounded thread helper
-            (linked KB context when applicable). A dedicated in-discussion assistant is planned next.
+            Mention <code className="text-foreground bg-muted px-1 rounded">@xpert</code> in your message for the in-discussion
+            assistant. It uses this thread, linked KBs/docs when present, and recent messages. Legacy{" "}
+            <code className="text-foreground bg-muted px-1 rounded">@expertease</code> still works.
           </p>
           <textarea
             value={newMessage}

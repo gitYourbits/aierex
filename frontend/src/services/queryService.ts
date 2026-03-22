@@ -14,7 +14,14 @@ export const queryService = {
   askReaderGuide: async (
     query: string,
     sessionId?: string,
-  ): Promise<{ answer: string; confidence: number; assistant_mode: string; session_id: string; suggested_kb_ids?: string[] }> => {
+  ): Promise<{
+    answer: string;
+    confidence: number;
+    assistant_mode: string;
+    session_id: string;
+    suggested_kb_ids?: string[];
+    metadata?: { llm_used?: boolean; model?: string };
+  }> => {
     if (!apiClient.useBackend) {
       throw new Error("Backend mode is required for querying.");
     }

@@ -303,6 +303,8 @@ export interface ThreadMessage {
   validation?: { accepted: boolean; reason: string };
   created_at: string;
   upvotes: number;
+  /** In-discussion Xpert assistant metadata when present. */
+  xpert_metadata?: { llm_used?: boolean; model?: string };
 }
 
 export type DiscussionSource = "community" | "idea_post";

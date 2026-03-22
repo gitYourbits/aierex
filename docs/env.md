@@ -35,6 +35,7 @@ This project uses environment variables to configure adapters and embeddings.
 ## Enterprise/API hardening
 
 - `EXPERTEASE_REQUIRE_AUTH`: If `true`, API key auth is required for protected endpoints.
+  - **Strict vs public browsing:** When this is `false` (typical local/dev), the product may still allow unauthenticated access to selected public surfaces (e.g. public KB catalog/detail) per app configuration. When `true`, clients must authenticate (session or valid API key) for protected APIs; tune this for your deployment policy.
 - `EXPERTEASE_API_KEYS`: Comma-separated API keys in `key:tenant:role` format (role: `reader|writer|admin`).
 - `EXPERTEASE_RATE_LIMIT_PER_MIN`: Per-bucket request limit in one-minute windows.
 - `EXPERTEASE_SEED_AUTH_DEMO`: If `false`, no demo users/tenants are pre-seeded at startup.

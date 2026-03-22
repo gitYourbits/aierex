@@ -13,7 +13,6 @@ import {
 import { useTheme } from "@/lib/theme";
 import { useAuth } from "@/hooks/useAuth";
 import { authService } from "@/services/authService";
-import { apiClient } from "@/services/apiClient";
 import { useNotificationUnread } from "@/hooks/useNotificationUnread";
 
 export function TopBar() {
@@ -22,25 +21,13 @@ export function TopBar() {
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const unreadNotifications = useNotificationUnread(40000);
-  const searchPlaceholder = "Search experiences, communities, people...";
+  const searchPlaceholder = "Ask the platform assistant about ExpertEase and your activity…";
 
-  const handleSearch = async (e: React.FormEvent) => {
+  const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const text = searchQuery.trim();
     if (!text) return;
-    try {
-      const routed = await apiClient.post<{ intent: "search" | "question"; confidence: number; reason: string }>(
-        "/router/intent",
-        { text },
-      );
-      if (routed.intent === "search") {
-        navigate(`/home?q=${encodeURIComponent(text)}`);
-      } else {
-        navigate(`/assistant?q=${encodeURIComponent(text)}`);
-      }
-    } catch {
-      navigate(`/assistant?q=${encodeURIComponent(text)}`);
-    }
+    navigate(`/assistant?q=${encodeURIComponent(text)}`);
     setSearchQuery("");
   };
 
@@ -60,7 +47,7 @@ export function TopBar() {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={searchPlaceholder}
               className="pl-9 h-9 bg-secondary/50 border-0 focus-visible:ring-1 w-full"
-              aria-label="Global search"
+              aria-label="Platform assistant query"
             />
           </div>
         </form>

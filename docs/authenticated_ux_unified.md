@@ -7,7 +7,7 @@ This document describes the unified authenticated experience: a single user type
 ## 1. User model: readers by default, opt-in authorship
 
 - **Signup:** New accounts are **readers** (`role: reader` in their workspace). Signup no longer promotes users to author at registration.
-- **Author Studio:** The left-nav **Author Studio** block and routes **`/knowledgebases`**, **`/knowledgebases/new`**, **`/knowledgebases/:id/manage`**, **`/discussions`**, **`/trust`** require **author or admin** (after opt-in, membership/session role becomes `author`; admins always have access).
+- **Author Studio:** The left-nav **Author Studio** block and routes **`/knowledgebases`**, **`/knowledgebases/new`**, **`/knowledgebases/:id/manage`**, **`/discussions`**, **`/author/stats`**, **`/trust`** require **author or admin** (after opt-in, membership/session role becomes `author`; admins always have access).
 - **Permanent opt-in:** Under **`/settings?section=authorship`**, a user may choose **Become an author** once. That sets `author_opted_in` (and upgrades reader memberships to author); the product does not offer “undo” in the UI.
 - **Profiles:**
   - **`/profile`** — Private profile home: stats, edit display name / bio / location (same fields as Settings → Profile).
@@ -26,10 +26,15 @@ This document describes the unified authenticated experience: a single user type
 | KB list | `/knowledgebases` | `/reader/knowledgebases`, `/author/knowledgebases` → `/knowledgebases` |
 | KB detail (reader view: chats, subscribe, like, save) | `/knowledgebases/:kb_id` | `/reader/knowledgebases/:id` → `/knowledgebases/:id` |
 | KB management (author view: documents, upload, ingestion) | `/knowledgebases/:kb_id/manage` | `/author/knowledgebases/:id` → `/knowledgebases/:id/manage` |
-| Community / discussions | `/community` | `/reader/community`, `/author/community` → `/community` |
+| Social community feed | `/community` | — |
+| My threads (create + list) | `/threads` | `/reader/community` → `/threads` |
 | Thread detail | `/community/:thread_id` | `/reader/community/:id`, `/author/community/:id` → `/community/:id` |
-| Chats / query studio | `/chats` | `/reader/query`, `/author/query` → `/chats` |
+| Author discussion moderation list | `/discussions` | `/author/community` → `/discussions` |
+| Chats list | `/chats` | `/reader/query`, `/author/query` → `/chats` |
+| Query studio | `/chats/studio` | `/reader/query/studio`, `/author/query/studio` → `/chats/studio` |
 | Chat room | `/chats/:chat_id` | `/reader/query/chats/:id`, `/author/query/chats/:id` → `/chats/:id` |
+| Notifications | `/notifications` | — |
+| Author Studio stats | `/author/stats` | — |
 | Assistant | `/assistant` | `/reader/assistant`, `/author/assistant` → `/assistant` |
 | Trust & reputation | `/trust` | `/author/trust` → `/trust` |
 | Private profile (stats + edit) | `/profile` | — |
@@ -44,32 +49,28 @@ Legacy URLs should redirect to the new route (same path minus `/reader` or `/aut
 
 ## 3. Layout structure
 
-- **Header (top bar):** Logo + "ExpertEase", global search bar, notification icon (badge count TBS), chat icon, theme toggler, profile button. **No "Create" button.** Profile dropdown: Profile (TBS), Settings, Sign Out.
+- **Header (top bar):** Logo + **platform assistant** entry (global help / Expertease AI), contextual search where applicable (e.g. home feed filter search), **notifications** (badge + dropdown; full list at `/notifications`), theme toggler, profile menu (**Profile** → `/profile`, **Settings**, **Sign out**). **No global “Create”** in the bar; creation lives on destination pages (e.g. threads, KBs).
 - **Left panel:** Collapsible sections with arrow toggles (expand/collapse). Sections:
-  - **Browse:** Home (`/home`), Popular (TBS), History (TBS), Explore (`/explore`)
-  - **Social:** Communities (TBS — "drastic change" per product), Discussions (`/community`)
-  - **Personal:** Subscriptions (`/subscriptions`), Likes (`/likes`), Saved (`/saved`), Chats (`/chats`)
-  - **Author Studio:** (visible only if **author or admin**) KBs (`/knowledgebases`), Discussions (`/discussions`), Stats (TBS), Trust (`/trust`)
-  - **Categories:** Top trending categories (dynamic; source TBS)
-  - **Bottom:** Whoami — avatar, name, **reputation 0–1** (replaces trusted/provisional; calculation TBS)
-- **Main panel:** Content for current route. Default = Home Feed (tabs: Top, Recent, Most Helpful, Trending; category filters; KB cards).
-- **Right panel:** Ask AI (Start a Chat → `/chats` or assistant), Featured Communities (subscriptions/tenants; Join/Joined), Trending Categories.
+  - **Browse:** Home (`/home`), Explore (`/explore`); optional placeholders (Popular, History) if product adds them later.
+  - **Social:** **Threads** (`/threads` — create/list own threads), **Community** (`/community` — social feed).
+  - **Personal:** Subscriptions (`/subscriptions`), Likes (`/likes`), Saved (`/saved`), Chats (`/chats`).
+  - **Author Studio:** (visible only if **author or admin**) KBs (`/knowledgebases`), **Discussions** (`/discussions` — author-facing thread tools), **Stats** (`/author/stats`), Trust (`/trust`).
+  - **Categories:** Trending categories (dynamic; see [`categories.md`](./categories.md)).
+  - **Bottom:** Whoami — avatar, name, **reputation** display (see [`trust_reputation.md`](./trust_reputation.md)).
+- **Main panel:** Content for current route. Default = Home Feed (tabs, category filters, KB and thread-style cards — see §4 and [`discussion_surfaces.md`](./discussion_surfaces.md)).
+- **Right panel:** Ask AI (paths to `/chats` / assistant), Featured Communities (subscriptions/tenants), Trending Categories.
 - **Footer:** Detailed footer similar to unauth landing (Product, For Readers, For Authors, Company, anchors).
 
 ---
 
 ## 4. Home feed (middle panel)
 
-- Title: "Home Feed".
-- Tabs: Top, Recent, Most Helpful, Trending (sort/filter behavior TBS; use existing feed API where applicable).
-- Category filters: horizontal pills (All, then dynamic categories). Source: TBS (e.g. from landing or feed API).
-- Content: **KB cards only**, in "experience card" style:
-  - Left: upvote/downvote style score (or engagement metric; backend TBS).
-  - Header: community/topic, author name, date.
-  - Title, tags (pills), short description, optional timeline pills (TBS).
-  - Footer: comment/chat count, Chat, Save, Share; Trust score (e.g. 0–1 or 0–100; display TBS).
-- Clicking a card opens **KB detail** at `/knowledgebases/:kb_id`.
-- Data: reuse existing feed/KB APIs (e.g. `/api/feed/knowledgebases`, subscriptions); no backend change required for initial wiring.
+- Title: **Home Feed**.
+- Tabs: Top, Recent, Most Helpful, Trending (backed by feed APIs where wired).
+- **Search / filter:** In-feed search narrows visible items (e.g. KB titles, thread titles); category pills filter by trending taxonomy (see [`categories.md`](./categories.md)).
+- Content: **Mixed feed** — primarily **KB experience cards** plus **thread / idea posts** when present; card actions and thread behavior (including **`@xpert`** mentions) are described in [`discussion_surfaces.md`](./discussion_surfaces.md).
+- KB cards: engagement/trust affordances as implemented; optional **timeline** pills may be enriched from metadata over time.
+- Clicking a KB-oriented card opens **KB detail** at `/knowledgebases/:kb_id` (unless the card is explicitly a thread — then thread routing applies).
 
 ---
 
@@ -90,38 +91,35 @@ So the “old” management page is still there; it’s the **author view** of `
 
 ---
 
-## 7. To-be-specified (TBS) / later
+## 7. Related docs & implemented extras
 
-- **Notifications:** Backend flows and badge count; icon and dropdown behavior.
-- **Global search:** Exact behavior (e.g. search experiences, communities, people) and routing.
-- **Communities:** "Drastic change" in UX and backend; new flows to be specified.
-- **Subscriptions (user → workspaces):** Implemented; list/detail on **Personal → Subscriptions** (`/subscriptions`, `GET/POST/DELETE /api/subscriptions/...`). Not labeled “following” in product copy.
-- **Subscribers (author-facing):** Public author profile stat `stats.subscribers` — distinct users subscribed to any tenant that hosts that author’s KBs (`GET /api/public/authors/{user_id}`).
-- **Likes, Saved:** Backend and UI.
-- **Author Studio — Stats:** High-level trust, reputation, and graphical stats; calculation and APIs TBS.
-- **Author Studio — Trust and reputation:** Detail view; reuse/extend existing trust APIs.
-- **Reputation 0–1:** How it is calculated and stored; display in whoami and on cards.
-- **Categories:** Source of "top trending broad categories" (e.g. from discussion_topics or new API).
-- **Featured Communities (right panel):** Join/Joined state and backend (subscriptions/tenants used for now).
-- **Timeline pills on KB cards:** Source (e.g. document metadata or new API).
+For **notifications**, **assistants**, **categories**, and **trust UI**, see the modular docs in [`docs/README.md`](./README.md).
+
+Optional future items (uncommitted) are listed in [`backlog.md`](./backlog.md).
+
+**Subscriptions** — Implemented: **Personal → Subscriptions** (`/subscriptions`, `GET/POST/DELETE /api/subscriptions/...`). Product copy avoids “following.”
+
+**Subscribers (author-facing)** — Public author profile `stats.subscribers`: distinct users subscribed to any tenant hosting that author’s KBs (`GET /api/public/authors/{user_id}`).
 
 ---
 
 ## 8. Legacy removal notes
 
-- **Remove from UX:** Role-based navigation (reader vs author sidebar), separate reader/author entry points. All users see the same shell and same default home.
-- **Keep for now:** Backend auth role and tenant; existing APIs (feed, KBs, community, trust, etc.). Redirect legacy routes to new paths so existing links keep working.
-- **Future:** Remove `/reader/*` and `/author/*` route definitions once all deep links and backend callbacks are updated to unified paths.
+- **UX:** Single shell for all signed-in users; no reader-only vs author-only nav trees.
+- **Redirects:** `frontend/src/App.tsx` keeps **`/reader/*`** and **`/author/*`** redirects to unified paths so bookmarks and external links keep working.
+- **Future:** See [`backlog.md`](./backlog.md) (engineering) for removing legacy redirect routes after an inbound-link audit.
 
 ---
 
 ## 9. Files touched (reference)
 
-- **Routes:** `frontend/src/App.tsx` — new routes under single namespace, legacy redirects, post-login → `/home`.
-- **Layout:** `frontend/src/components/shell/AppShell.tsx` — add right sidebar, footer.
-- **Left sidebar:** `frontend/src/components/shell/Sidebar.tsx` — replace with collapsible sections (Browse, Social, Personal, Author Studio, Categories), whoami with reputation 0–1.
-- **Header:** `frontend/src/components/shell/TopBar.tsx` — notification icon, chat icon, profile dropdown (Profile, Settings, Sign Out); no Create; search placeholder unified.
-- **Home:** `frontend/src/pages/HomeFeedPage.tsx` (new) — Home Feed with tabs, filters, KB cards linking to `/knowledgebases/:id`.
-- **Right sidebar:** `frontend/src/components/shell/RightSidebar.tsx` (new) — Ask AI, Featured Communities, Trending Categories.
-- **Auth redirect:** `frontend/src/pages/LandingPage.tsx`, `LoginPage.tsx`, `SignupPage.tsx` — redirect to `/home`.
-- **useAuth:** Keep `role` and `prefix` for backward compatibility; use single home URL in nav.
+- **Routes:** `frontend/src/App.tsx` — unified routes, legacy redirects, post-login → `/home`.
+- **Layout:** `frontend/src/components/shell/AppShell.tsx` — right sidebar, footer.
+- **Left sidebar:** `frontend/src/components/shell/Sidebar.tsx` — Browse, Social (Threads, Community), Personal, Author Studio, Categories, whoami.
+- **Header:** `frontend/src/components/shell/TopBar.tsx` — platform assistant, notifications, theme, profile; contextual search where used.
+- **Home:** `frontend/src/pages/HomeFeedPage.tsx` — tabs, filters, mixed feed cards.
+- **Threads / community:** e.g. `MyThreadsPage`, `CommunityPage`, `ThreadDetailPage` (+ related services/types).
+- **Notifications:** bell UI + `NotificationsPage` (see [`notifications.md`](./notifications.md)).
+- **Right sidebar:** `frontend/src/components/shell/RightSidebar.tsx` — Ask AI, Featured Communities, Trending Categories.
+- **Auth entry:** `LandingPage`, `LoginPage`, `SignupPage` — redirect to `/home` when appropriate.
+- **useAuth:** May still expose `role` / `prefix` for compatibility; navigation uses unified paths.

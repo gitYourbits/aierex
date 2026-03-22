@@ -1,0 +1,47 @@
+# Documentation index
+
+Modular docs aligned with the current product UX and backend. Start here, then open the topic you need.
+
+## Authenticated UX & navigation
+
+| Doc | Purpose |
+|-----|---------|
+| [`authenticated_ux_unified.md`](./authenticated_ux_unified.md) | Unified shell, route map, layout, home feed, legacy redirects |
+| [`discussion_surfaces.md`](./discussion_surfaces.md) | Threads vs community feed, thread detail, idea posts, `@xpert` |
+| [`assistants.md`](./assistants.md) | Platform assistant (TopBar), KB-scoped assistant, public guide |
+| [`notifications.md`](./notifications.md) | In-app notifications, bell, `/notifications` |
+| [`categories.md`](./categories.md) | Trending categories, sidebar & home filters |
+| [`trust_reputation.md`](./trust_reputation.md) | Trust scores, reputation display, author stats |
+
+## Architecture & data
+
+| Doc | Purpose |
+|-----|---------|
+| [`architecture.md`](./architecture.md) | System shape, modules, pipelines |
+| [`pageindex_core_rag_integration.md`](./pageindex_core_rag_integration.md) | PageIndex / RAG integration notes |
+
+## API & SDK
+
+| Path | Purpose |
+|------|---------|
+| [`api/`](./api/) | HTTP contracts (e.g. Phase 2 enterprise) |
+| [`sdk/`](./sdk/) | Client SDK notes |
+
+## Operations & launch
+
+| Doc | Purpose |
+|-----|---------|
+| [`env.md`](./env.md) | Environment variables |
+| [`production_setup.md`](./production_setup.md) | Production wiring |
+| [`security_checklist.md`](./security_checklist.md) | Security review items |
+| [`launch_checklist.md`](./launch_checklist.md) | Go-live checklist |
+
+## Other
+
+| Doc | Purpose |
+|-----|---------|
+| [`backlog.md`](./backlog.md) | Unprioritized ideas & optional cleanup (not committed scope) |
+| [`ui.md`](./ui.md) | Pointer to UX docs (historical Lovable checklist removed) |
+| [`why_expertease_is_best_of_its_kind.md`](./why_expertease_is_best_of_its_kind.md) | Product positioning |
+
+Frontend-specific setup: see `frontend/README.md`.

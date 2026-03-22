@@ -41,6 +41,13 @@ from expertease.document_extract import extract_upload_text
 from expertease.public_guide import get_public_guide_context, public_guide_answer
 from expertease.trust_store import SqliteTrustStore
 from expertease.notification_store import SqliteNotificationStore
+from expertease.assistants.personal import run_personal_assistant_turn
+from expertease.assistants.discussion_xpert import (
+    ASSISTANT_DISPLAY_NAME,
+    ASSISTANT_USER_ID,
+    discussion_triggered,
+    reply_discussion_xpert,
+)
 from expertease.trust_reputation_engine import (
     append_daily_history,
     auth_viewer_key,
@@ -1324,7 +1331,7 @@ def _thread_participant_ids(runtime: "WebApiState", thread_id: str, meta: Dict[s
     ids = {str(x).strip() for x in (meta.get("participant_ids") or []) if str(x).strip()}
     for msg in runtime.thread_messages.get(thread_id, []):
         aid = str(msg.get("author_id", "")).strip()
-        if aid and aid != "assistant-expertease":
+        if aid and aid not in {"assistant-expertease", ASSISTANT_USER_ID}:
             ids.add(aid)
     cb = str(meta.get("created_by", "")).strip()
     if cb:
@@ -1364,7 +1371,8 @@ def _thread_linked_author_work(runtime: "WebApiState", principal: Dict[str, str]
 
 def _thread_body_preview(runtime: "WebApiState", thread_id: str, max_chars: int = 200) -> str:
     for msg in runtime.thread_messages.get(thread_id, []):
-        if str(msg.get("author_id", "")).strip() == "assistant-expertease":
+        aid = str(msg.get("author_id", "")).strip()
+        if aid in ("assistant-expertease", ASSISTANT_USER_ID):
             continue
         text = str(msg.get("content", "")).strip()
         if text:
@@ -1407,12 +1415,12 @@ def _emit_discussion_notifications(
     if not ns:
         return
     aid = str(actor_id).strip()
-    if not aid or aid == "assistant-expertease":
+    if not aid or aid in ("assistant-expertease", ASSISTANT_USER_ID):
         return
     recipients: Set[str] = set()
     for uid in _thread_participant_ids(runtime, thread_id, meta):
         u = str(uid).strip()
-        if u and u != aid and u != "assistant-expertease":
+        if u and u != aid and u not in ("assistant-expertease", ASSISTANT_USER_ID):
             recipients.add(u)
     for kb_id in meta.get("kb_ids") or []:
         kb = runtime.kb_records.get(str(kb_id))
@@ -1472,30 +1480,66 @@ def _emit_document_indexed_notification(
     )
 
 
-def _thread_helper_message(runtime: "WebApiState", *, thread_id: str, trigger_text: str) -> str:
-    meta = runtime.thread_meta.get(thread_id, {})
-    kb_names = [str(runtime.kb_records.get(str(kb_id), {}).get("name", kb_id)) for kb_id in meta.get("kb_ids", [])[:3]]
-    recent_messages = runtime.thread_messages.get(thread_id, [])[-5:]
-    recent_lines = [
-        f"{msg.get('author_name', 'User')}: {_truncate_text(str(msg.get('content', '')), max_chars=140)}"
-        for msg in recent_messages
-        if str(msg.get("author_id", "")) != "assistant-expertease"
+def _build_personal_assistant_user_context(runtime: "WebApiState", principal: Dict[str, str]) -> str:
+    """Structured bundle for the authenticated platform assistant (not for public clients)."""
+    uid = str(principal.get("user_id", "")).strip()
+    tenant = str(principal.get("tenant_id", "")).strip()
+    user = runtime.users.get(uid) or {}
+    role = _canonical_role(str(principal.get("role", "reader")))
+    lines: List[str] = [
+        "## User",
+        f"- Name: {user.get('name', '')}",
+        f"- Account role: {role}",
+        f"- Author studio opt-in: {bool(user.get('author_opted_in'))}",
     ]
-    doc_ids = list((meta.get("references", {}) or {}).get("referenced_doc_ids", []) or [])
-    doc_titles = [title for title in _doc_title_map(runtime, kb_ids=[str(kb_id) for kb_id in meta.get("kb_ids", [])]).values()]
-    referenced_titles = [title for title in doc_titles if title][:4]
-    lines = [
-        "Thread helper summary:",
-        f"- Trigger: {_truncate_text(trigger_text, max_chars=140)}",
-        "- Focus: " + (", ".join(kb_names) if kb_names else "general discussion"),
-        "- Referenced docs: " + (", ".join(referenced_titles[:4]) if referenced_titles else (", ".join(doc_ids[:4]) if doc_ids else "none explicitly linked")),
-        "- Recent discussion:",
-    ]
-    if recent_lines:
-        lines.extend(f"  {line}" for line in recent_lines[-3:])
-    else:
-        lines.append("  no prior discussion context yet")
-    lines.append("- Guidance: continue with concrete claims, evidence from the linked docs/KB, or a precise point of disagreement.")
+    bio = str(user.get("bio", "") or "").strip()
+    if bio:
+        lines.append(f"- Bio: {_truncate_text(bio, 400)}")
+    ri = str(user.get("reader_interests_narrative", "") or "").strip()
+    if ri:
+        lines.append(f"- Reader interests (self-reported): {_truncate_text(ri, 500)}")
+    rg = str(user.get("reader_platform_goals", "") or "").strip()
+    if rg:
+        lines.append(f"- Platform goals (self-reported): {_truncate_text(rg, 400)}")
+    pref = user.get("reader_preferred_category_slugs") or []
+    if isinstance(pref, list) and pref:
+        lines.append("- Preferred category slugs: " + ", ".join(str(x) for x in pref[:16]))
+
+    subs = _public_subscriptions(runtime, uid)
+    if subs:
+        lines.append("\n## Subscriptions")
+        lines.extend(f"- {s.get('name', s.get('author_id', ''))}" for s in subs[:16])
+
+    likes_n = len(_user_liked_kb_ids(runtime, uid))
+    saves_n = len(_user_saved_kb_ids(runtime, uid))
+    lines.append(f"\n## Engagement\n- Liked KBs: {likes_n}\n- Saved KBs: {saves_n}")
+
+    interests = _extract_interests_from_usage(runtime.usage_events, user_id=uid, tenant_id=tenant)
+    if interests:
+        lines.append("\n## Recent activity themes (usage-derived)\n" + ", ".join(list(interests.keys())[:10]))
+
+    public_kbs = [kb for kb in runtime.kb_records.values() if _kb_visible_to(runtime, principal, kb)]
+    public_kbs.sort(key=_kb_discoverability_score, reverse=True)
+    if public_kbs:
+        lines.append("\n## Discoverable KBs (top sample)")
+        lines.extend(f"- {kb.get('name', '')} (`{kb.get('kb_id', '')}`)" for kb in public_kbs[:6])
+
+    authored = [kb for kb in runtime.kb_records.values() if _kb_manageable_by(principal, kb)]
+    if authored:
+        authored.sort(key=lambda k: str(k.get("updated_at", "")), reverse=True)
+        lines.append("\n## Your manageable KBs")
+        lines.extend(f"- {kb.get('name', '')} (`{kb.get('kb_id', '')}`)" for kb in authored[:10])
+
+    part_titles: List[str] = []
+    for tid, tmeta in runtime.thread_meta.items():
+        if not _thread_visible_to(principal, runtime, tmeta):
+            continue
+        if _user_participates_in_thread(runtime, principal, tid, tmeta):
+            part_titles.append(_thread_record_title(runtime, tid))
+    if part_titles:
+        lines.append("\n## Discussions you participate in (sample)")
+        lines.extend(f"- {_truncate_text(t, 100)}" for t in part_titles[:8])
+
     return "\n".join(lines)
 
 
@@ -1804,54 +1848,21 @@ def _reader_guide_response(
     query: str,
     session_id: Optional[str],
 ) -> Dict[str, Any]:
-    interests = _extract_interests_from_usage(
-        runtime.usage_events,
-        user_id=str(principal.get("user_id", "")),
-        tenant_id=principal["tenant_id"],
+    """Authenticated platform assistant (personalized; separate from core KB RAG)."""
+    store = getattr(runtime.service, "memory_store", None)
+    session_key = session_id or f"platform-assistant:{principal.get('user_id', 'reader')}"
+    user_context = _build_personal_assistant_user_context(runtime, principal)
+    out = run_personal_assistant_turn(
+        query=query,
+        user_context=user_context,
+        session_key=session_key,
+        memory_store=store,
+        now_iso=_now_iso(),
     )
-    subscriptions = _public_subscriptions(runtime, str(principal.get("user_id", "")))
     public_kbs = [kb for kb in runtime.kb_records.values() if _kb_visible_to(runtime, principal, kb)]
     public_kbs.sort(key=_kb_discoverability_score, reverse=True)
-    trending_names = [str(kb.get("name", "")) for kb in public_kbs[:3] if str(kb.get("name", "")).strip()]
-    interest_terms = list(interests.keys())[:5]
-    store = getattr(runtime.service, "memory_store", None)
-    session_key = session_id or f"reader-guide:{principal.get('user_id', 'reader')}"
-    session_memory = store.get(session_key, namespace="session") if store else {}
-    recent_turns = list((session_memory or {}).get("recent_turn_summaries", []))[-3:]
-    answer_lines = [
-        "I am the reader guide assistant for Expertease.",
-        "I can help you explore the platform, understand what is trending, and route you toward the right published knowledgebases or discussions.",
-    ]
-    if subscriptions:
-        answer_lines.append(
-            "Your subscriptions currently boost published work from "
-            + ", ".join(item["name"] for item in subscriptions[:3])
-            + " in the feed."
-        )
-    if interest_terms:
-        answer_lines.append("Your recent activity suggests interest in: " + ", ".join(interest_terms) + ".")
-    if trending_names:
-        answer_lines.append("Current discoverable KBs to inspect next: " + ", ".join(trending_names) + ".")
-    if recent_turns:
-        answer_lines.append(
-            "I am also carrying forward the recent guide context from this temporary session so follow-up questions stay coherent."
-        )
-    answer_lines.append(f"Current question: {_truncate_text(query, max_chars=220)}")
-    if store:
-        turns = list((session_memory or {}).get("recent_turn_summaries", []))
-        turns.append({"q": _truncate_text(query, max_chars=120), "a": "reader-guide", "at": _now_iso()})
-        store.put(
-            session_key,
-            {**(session_memory or {}), "recent_turn_summaries": turns[-8:], "last_query": _truncate_text(query, max_chars=120)},
-            namespace="session",
-        )
-    return {
-        "answer": "\n\n".join(answer_lines),
-        "confidence": 0.78,
-        "assistant_mode": "reader-guide",
-        "session_id": session_key,
-        "suggested_kb_ids": [str(kb.get("kb_id", "")) for kb in public_kbs[:3]],
-    }
+    out["suggested_kb_ids"] = [str(kb.get("kb_id", "")) for kb in public_kbs[:3]]
+    return out
 
 
 def _author_guide_response(
@@ -4568,17 +4579,24 @@ def create_app() -> FastAPI:
         prev_p = [str(x).strip() for x in (meta.get("participant_ids") or []) if str(x).strip()]
         meta["participant_ids"] = list(dict.fromkeys([*prev_p, uid]))
         meta["updated_at"] = now
-        if "@expertease" in body.content.lower():
+        if discussion_triggered(body.content):
+            xpert_reply, xpert_meta = reply_discussion_xpert(
+                runtime=runtime,
+                thread_id=thread_id,
+                meta=meta,
+                trigger_text=body.content,
+            )
             assistant = {
                 "message_id": f"m-{uuid4().hex[:8]}",
                 "thread_id": thread_id,
-                "author_id": "assistant-expertease",
-                "author_name": "Expertease Assistant",
+                "author_id": ASSISTANT_USER_ID,
+                "author_name": ASSISTANT_DISPLAY_NAME,
                 "author_trust": "trusted",
-                "content": _thread_helper_message(runtime, thread_id=thread_id, trigger_text=body.content),
+                "content": xpert_reply,
                 "message_type": "comment",
                 "created_at": _now_iso(),
                 "upvotes": 0,
+                "xpert_metadata": xpert_meta,
             }
             runtime.thread_messages.setdefault(thread_id, []).append(assistant)
         _emit_discussion_notifications(

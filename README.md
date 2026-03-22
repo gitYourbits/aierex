@@ -13,7 +13,7 @@ high-density evidence for reliable synthesis.
 
 ## Repository layout
 
-- `docs/` architecture and design notes.
+- `docs/` architecture and design notes — see **`docs/README.md`** for a modular index.
 - `src/expertease/` core interfaces and pipeline scaffolding.
 
 ## Next steps
