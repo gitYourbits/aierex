@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
+import logging
 import hmac
 import json
 import os
@@ -75,6 +76,8 @@ from expertease.reader_personalization import (
     sort_key_all,
     trend_rank_and_boost,
 )
+
+logger = logging.getLogger("expertease.web_api")
 
 _PAGEINDEX_ADAPTER = PageIndexAdapter()
 
@@ -783,17 +786,25 @@ def _emit_usage(
     }
     state.usage_events.append(row)
     if state.trust_store:
-        state.trust_store.record_event(
-            {
-                "event_id": row["event_id"],
-                "tenant_id": tenant_id,
-                "event_type": f"usage.{event_type}",
-                "entity_type": "user",
-                "entity_id": actor_id,
-                "payload": row["metadata"],
-                "created_at": row["created_at"],
-            }
-        )
+        try:
+            state.trust_store.record_event(
+                {
+                    "event_id": row["event_id"],
+                    "tenant_id": tenant_id,
+                    "event_type": f"usage.{event_type}",
+                    "entity_type": "user",
+                    "entity_id": actor_id,
+                    "payload": row["metadata"],
+                    "created_at": row["created_at"],
+                }
+            )
+        except Exception:
+            logger.exception(
+                "trust_store.record_event failed (usage.%s tenant=%s actor=%s)",
+                event_type,
+                tenant_id,
+                actor_id,
+            )
 
 
 def _emit_webhook_event(
@@ -826,17 +837,25 @@ def _record_trust_event(
 ) -> None:
     if not state.trust_store:
         return
-    state.trust_store.record_event(
-        {
-            "event_id": f"te-{uuid4().hex[:12]}",
-            "tenant_id": tenant_id,
-            "event_type": event_type,
-            "entity_type": entity_type,
-            "entity_id": entity_id,
-            "payload": payload or {},
-            "created_at": _now_iso(),
-        }
-    )
+    try:
+        state.trust_store.record_event(
+            {
+                "event_id": f"te-{uuid4().hex[:12]}",
+                "tenant_id": tenant_id,
+                "event_type": event_type,
+                "entity_type": entity_type,
+                "entity_id": entity_id,
+                "payload": payload or {},
+                "created_at": _now_iso(),
+            }
+        )
+    except Exception:
+        logger.exception(
+            "trust_store.record_event failed (%s entity=%s/%s)",
+            event_type,
+            entity_type,
+            entity_id,
+        )
 
 
 def _tokenize(text: str) -> List[str]:
@@ -1301,6 +1320,17 @@ def _visible_thread_meta(runtime: "WebApiState", principal: Dict[str, str], thre
     return meta
 
 
+def _thread_usage_tenant_id(meta: Dict[str, Any], principal: Dict[str, str]) -> str:
+    """First non-empty owner tenant from thread meta, else principal's tenant (never blank)."""
+    raw = meta.get("owner_tenant_ids")
+    if isinstance(raw, list):
+        for item in raw:
+            tid = str(item).strip()
+            if tid:
+                return tid
+    return str(principal.get("tenant_id") or "").strip() or "t-001"
+
+
 def _thread_visible_to(principal: Dict[str, str], runtime: "WebApiState", meta: Dict[str, Any]) -> bool:
     kb_ids = [str(item) for item in meta.get("kb_ids", []) if str(item).strip()]
     if not kb_ids:
@@ -1432,20 +1462,27 @@ def _emit_discussion_notifications(
         return
     title_display = _thread_record_title(runtime, thread_id)
     preview = _truncate_text(str(content or "").strip(), max_chars=220)
-    card_title = _truncate_text(f"{actor_name or 'Someone'} · {title_display}", 120)
+    card_title = _truncate_text(f"{actor_name or 'Someone'} · {title_display}", max_chars=120)
     card_detail = preview if preview else "Open the discussion to read more."
     href = f"/community/{thread_id}"
     for rid in recipients:
         if rid not in runtime.users:
             continue
-        ns.insert(
-            user_id=rid,
-            kind=str(kind)[:64],
-            title=card_title,
-            body=card_detail,
-            href=href,
-            context={"thread_id": thread_id, "actor_id": aid, "thread_title": title_display},
-        )
+        try:
+            ns.insert(
+                user_id=rid,
+                kind=str(kind)[:64],
+                title=card_title,
+                body=card_detail,
+                href=href,
+                context={"thread_id": thread_id, "actor_id": aid, "thread_title": title_display},
+            )
+        except Exception:
+            logger.exception(
+                "notification_store.insert failed (discussion %s recipient=%s)",
+                thread_id,
+                rid,
+            )
 
 
 def _emit_document_indexed_notification(
@@ -1465,8 +1502,8 @@ def _emit_document_indexed_notification(
         return
     kb = runtime.kb_records.get(kb_id) or {}
     kb_name = str(kb.get("name", kb_id))
-    title = _truncate_text(f"Document ready · {kb_name}", 120)
-    detail = f"“{_truncate_text(doc_title, 100)}” is indexed and ready to query."
+    title = _truncate_text(f"Document ready · {kb_name}", max_chars=120)
+    detail = f"“{_truncate_text(doc_title, max_chars=100)}” is indexed and ready to query."
     if extraction_status == "fallback_no_text":
         detail += " Text extraction was limited — review the document if retrieval seems weak."
     href = f"/knowledgebases/{kb_id}/manage"
@@ -1478,6 +1515,31 @@ def _emit_document_indexed_notification(
         href=href,
         context={"kb_id": kb_id, "doc_id": doc_id},
     )
+
+
+def _minimal_platform_assistant_context(runtime: "WebApiState", principal: Dict[str, str]) -> str:
+    """
+    Small, defensive context when the full bundle builder fails.
+    Avoids scary “unavailable” copy in the UI; uses only simple lookups.
+    """
+    uid = str(principal.get("user_id", "")).strip()
+    u = runtime.users.get(uid) or {}
+    role = _canonical_role(str(principal.get("role", "reader")))
+    name = str(u.get("name", "") or "").strip() or "Member"
+    lines: List[str] = [
+        "## User",
+        f"- Name: {name}",
+        f"- Account role: {role}",
+        f"- Author studio opt-in: {bool(u.get('author_opted_in'))}",
+        f"- Workspace channel: {str(principal.get('tenant_id', '') or uid or '—')}",
+    ]
+    try:
+        likes_n = len(_user_liked_kb_ids(runtime, uid))
+        saves_n = len(_user_saved_kb_ids(runtime, uid))
+        lines.append(f"\n## Engagement\n- Liked KBs: {likes_n}\n- Saved KBs: {saves_n}")
+    except Exception:
+        pass
+    return "\n".join(lines)
 
 
 def _build_personal_assistant_user_context(runtime: "WebApiState", principal: Dict[str, str]) -> str:
@@ -1494,13 +1556,13 @@ def _build_personal_assistant_user_context(runtime: "WebApiState", principal: Di
     ]
     bio = str(user.get("bio", "") or "").strip()
     if bio:
-        lines.append(f"- Bio: {_truncate_text(bio, 400)}")
+        lines.append(f"- Bio: {_truncate_text(bio, max_chars=400)}")
     ri = str(user.get("reader_interests_narrative", "") or "").strip()
     if ri:
-        lines.append(f"- Reader interests (self-reported): {_truncate_text(ri, 500)}")
+        lines.append(f"- Reader interests (self-reported): {_truncate_text(ri, max_chars=500)}")
     rg = str(user.get("reader_platform_goals", "") or "").strip()
     if rg:
-        lines.append(f"- Platform goals (self-reported): {_truncate_text(rg, 400)}")
+        lines.append(f"- Platform goals (self-reported): {_truncate_text(rg, max_chars=400)}")
     pref = user.get("reader_preferred_category_slugs") or []
     if isinstance(pref, list) and pref:
         lines.append("- Preferred category slugs: " + ", ".join(str(x) for x in pref[:16]))
@@ -1538,7 +1600,7 @@ def _build_personal_assistant_user_context(runtime: "WebApiState", principal: Di
             part_titles.append(_thread_record_title(runtime, tid))
     if part_titles:
         lines.append("\n## Discussions you participate in (sample)")
-        lines.extend(f"- {_truncate_text(t, 100)}" for t in part_titles[:8])
+        lines.extend(f"- {_truncate_text(t, max_chars=100)}" for t in part_titles[:8])
 
     return "\n".join(lines)
 
@@ -1583,7 +1645,8 @@ def _sanitize_answer_text(text: str) -> str:
     return cleaned.replace("\x00", "").strip()
 
 
-def _truncate_text(text: str, *, max_chars: int) -> str:
+def _truncate_text(text: str, max_chars: int) -> str:
+    """Truncate sanitized text. ``max_chars`` is a normal parameter (not keyword-only) so call sites can use either ``_truncate_text(s, 120)`` or ``_truncate_text(s, max_chars=120)``."""
     cleaned = _sanitize_answer_text(text)
     if len(cleaned) <= max_chars:
         return cleaned
@@ -1851,14 +1914,37 @@ def _reader_guide_response(
     """Authenticated platform assistant (personalized; separate from core KB RAG)."""
     store = getattr(runtime.service, "memory_store", None)
     session_key = session_id or f"platform-assistant:{principal.get('user_id', 'reader')}"
-    user_context = _build_personal_assistant_user_context(runtime, principal)
-    out = run_personal_assistant_turn(
-        query=query,
-        user_context=user_context,
-        session_key=session_key,
-        memory_store=store,
-        now_iso=_now_iso(),
-    )
+    try:
+        user_context = _build_personal_assistant_user_context(runtime, principal)
+    except Exception:
+        logger.exception(
+            "_build_personal_assistant_user_context failed user=%s",
+            principal.get("user_id"),
+        )
+        user_context = _minimal_platform_assistant_context(runtime, principal)
+    try:
+        out = run_personal_assistant_turn(
+            query=query,
+            user_context=user_context,
+            session_key=session_key,
+            memory_store=store,
+            now_iso=_now_iso(),
+        )
+    except Exception:
+        logger.exception(
+            "run_personal_assistant_turn failed user=%s",
+            principal.get("user_id"),
+        )
+        out = {
+            "answer": (
+                "The platform assistant hit an internal error while processing your message. "
+                "Please try again in a moment."
+            ),
+            "confidence": 0.2,
+            "assistant_mode": "reader-guide",
+            "session_id": session_key,
+            "metadata": {"llm_used": False, "model": "expertease-core", "error": True},
+        }
     public_kbs = [kb for kb in runtime.kb_records.values() if _kb_visible_to(runtime, principal, kb)]
     public_kbs.sort(key=_kb_discoverability_score, reverse=True)
     out["suggested_kb_ids"] = [str(kb.get("kb_id", "")) for kb in public_kbs[:3]]
@@ -1901,35 +1987,53 @@ def _author_guide_response(
     disputes = [item for item in runtime.disputes if str(item.get("tenant_id", tenant_id)) == tenant_id]
     store = getattr(runtime.service, "memory_store", None)
     session_key = session_id or f"author-guide:{user_id}"
-    session_memory = store.get(session_key, namespace="session") if store else {}
-    recent_turns = list((session_memory or {}).get("recent_turn_summaries", []))[-3:]
-    answer_lines = [
-        "I am the author assistant for your workspace.",
-        "I can help with your authored KBs, discussions around your work, platform rules, and operational next steps. I am separate from the core KB RAG assistant.",
+    session_memory_raw = store.get(session_key, namespace="session") if store else None
+    session_memory: Dict[str, Any] = session_memory_raw if isinstance(session_memory_raw, dict) else {}
+    recent_turns = list(session_memory.get("recent_turn_summaries", []))[-3:]
+    ans_parts: List[str] = [
+        "### Author assistant\n\n",
+        "I can help with your authored knowledge bases, discussions around your work, platform rules, and operational next steps. "
+        "This is separate from the core KB RAG assistant.\n\n",
     ]
     if authored_kbs:
-        answer_lines.append("Your most recent KBs: " + ", ".join(str(kb.get("name", "")) for kb in authored_kbs[:4]) + ".")
+        ans_parts.append("### Your recent KBs\n\n")
+        ans_parts.append(", ".join(f"**{str(kb.get('name', '') or 'KB').strip()}**" for kb in authored_kbs[:4]) + ".\n\n")
     if open_threads:
-        answer_lines.append("Open discussion pressure: " + ", ".join(str(thread.get("title", "")) for thread in open_threads[:3]) + ".")
+        ans_parts.append("### Open discussions\n\n")
+        ans_parts.append(
+            ", ".join(f"*{str(thread.get('title', '') or 'Thread').strip()}*" for thread in open_threads[:3]) + ".\n\n"
+        )
     if alerts or disputes:
-        answer_lines.append(
-            f"Current review queue: {len(alerts)} drift alerts and {len(disputes)} disputes linked to your workspace."
+        ans_parts.append("### Review queue\n\n")
+        ans_parts.append(
+            f"{len(alerts)} drift alert(s) and {len(disputes)} dispute(s) linked to your workspace.\n\n"
         )
     if interests:
-        answer_lines.append("Your recent activity clusters around: " + ", ".join(list(interests.keys())[:5]) + ".")
+        ans_parts.append("### Activity themes\n\n")
+        ans_parts.append(", ".join(list(interests.keys())[:5]) + ".\n\n")
     if recent_turns:
-        answer_lines.append("I am also carrying bounded recent guide context so author follow-up questions remain coherent inside this temporary session.")
-    answer_lines.append(f"Current question: {_truncate_text(query, max_chars=220)}")
-    if store:
-        turns = list((session_memory or {}).get("recent_turn_summaries", []))
-        turns.append({"q": _truncate_text(query, max_chars=120), "a": "author-guide", "at": _now_iso()})
-        store.put(
-            session_key,
-            {**(session_memory or {}), "recent_turn_summaries": turns[-8:], "last_query": _truncate_text(query, max_chars=120)},
-            namespace="session",
+        ans_parts.append(
+            "_I'm keeping short recent-turn context so follow-up questions stay coherent in this session._\n\n"
         )
+    ans_parts.append("### Your question\n\n")
+    ans_parts.append(_truncate_text(query, max_chars=220))
+    if store:
+        try:
+            turns = list(session_memory.get("recent_turn_summaries", []))
+            turns.append({"q": _truncate_text(query, max_chars=120), "a": "author-guide", "at": _now_iso()})
+            store.put(
+                session_key,
+                {
+                    **session_memory,
+                    "recent_turn_summaries": turns[-8:],
+                    "last_query": _truncate_text(query, max_chars=120),
+                },
+                namespace="session",
+            )
+        except Exception:
+            logger.exception("author assistant session memory write failed user=%s", user_id)
     return {
-        "answer": "\n\n".join(answer_lines),
+        "answer": "".join(ans_parts),
         "confidence": 0.8,
         "assistant_mode": "author-guide",
         "session_id": session_key,
@@ -2035,8 +2139,19 @@ def _persist_runtime_state(state: WebApiState) -> None:
         "feed_trending_snapshot": state.feed_trending_snapshot,
     }
     os.makedirs(os.path.dirname(state.state_file) or ".", exist_ok=True)
-    with open(state.state_file, "w", encoding="utf-8") as handle:
-        json.dump(payload, handle)
+    try:
+        serialized = json.dumps(payload, ensure_ascii=False)
+    except TypeError as exc:
+        logger.warning(
+            "Runtime state contained non-JSON-serializable values (%s); persisting with default=str.",
+            exc,
+        )
+        serialized = json.dumps(payload, ensure_ascii=False, default=str)
+    try:
+        with open(state.state_file, "w", encoding="utf-8") as handle:
+            handle.write(serialized)
+    except OSError:
+        logger.exception("Failed to write runtime state file %s", state.state_file)
 
 
 def _load_runtime_state(state: WebApiState) -> bool:
@@ -2556,6 +2671,15 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def _log_unhandled_exceptions(request: Request, call_next):
+        try:
+            return await call_next(request)
+        except Exception:
+            logger.exception("Unhandled error: %s %s", request.method, request.url.path)
+            raise
+
     app.state.runtime = _build_service()
 
     def _public_user(user: Dict[str, Any]) -> Dict[str, Any]:
@@ -4394,8 +4518,16 @@ def create_app() -> FastAPI:
         if src == "idea_post" and body.kb_ids:
             raise HTTPException(status_code=400, detail="Thread posts cannot be tied to knowledge bases; omit kb_ids")
         principal_user = runtime.users.get(principal.get("user_id", ""))
-        created_by = principal_user["user_id"] if principal_user else body.created_by
-        created_by_name = principal_user["name"] if principal_user else body.created_by_name
+        created_by = (
+            str(principal_user.get("user_id", "")).strip()
+            if isinstance(principal_user, dict)
+            else ""
+        ) or str(body.created_by).strip()
+        created_by_name = (
+            str(principal_user.get("name", "")).strip()
+            if isinstance(principal_user, dict)
+            else ""
+        ) or str(body.created_by_name).strip()
         thread_id = f"th-{uuid4().hex[:8]}"
         norm_thread_tags = normalize_tag_list([str(t) for t in (body.tags or [])])
         runtime.service.create_thread(
@@ -4504,13 +4636,22 @@ def create_app() -> FastAPI:
         if thread:
             thread.metadata["resolution_note"] = body.note
         res_now = _now_iso()
-        res_author = str(principal_user["user_id"] if principal_user else "u-001").strip()
+        res_author = (
+            str(principal_user.get("user_id", "")).strip()
+            if isinstance(principal_user, dict)
+            else ""
+        ) or "u-001"
+        res_name = (
+            str(principal_user.get("name", "")).strip()
+            if isinstance(principal_user, dict)
+            else ""
+        ) or "Moderator"
         runtime.thread_messages.setdefault(thread_id, []).append(
             {
                 "message_id": f"m-{uuid4().hex[:8]}",
                 "thread_id": thread_id,
                 "author_id": res_author,
-                "author_name": principal_user["name"] if principal_user else "Moderator",
+                "author_name": res_name,
                 "author_trust": "verified",
                 "content": f"Resolution: {body.note}",
                 "message_type": "resolution",
@@ -4527,7 +4668,7 @@ def create_app() -> FastAPI:
             thread_id=thread_id,
             meta=meta_res,
             actor_id=res_author,
-            actor_name=str(principal_user["name"] if principal_user else "Moderator"),
+            actor_name=res_name,
             content=f"Resolution: {body.note}",
             kind="discussion_resolution",
         )
@@ -4562,12 +4703,22 @@ def create_app() -> FastAPI:
         _apply_rate_limit(runtime, request, bucket="threads.write")
         meta = _visible_thread_meta(runtime, principal, thread_id)
         principal_user = runtime.users.get(principal.get("user_id", ""))
+        author_id = (
+            str(principal_user.get("user_id", "")).strip()
+            if isinstance(principal_user, dict)
+            else ""
+        ) or str(body.author_id).strip()
+        author_name = (
+            str(principal_user.get("name", "")).strip()
+            if isinstance(principal_user, dict)
+            else ""
+        ) or str(body.author_name).strip()
         now = _now_iso()
         message = {
             "message_id": f"m-{uuid4().hex[:8]}",
             "thread_id": thread_id,
-            "author_id": principal_user["user_id"] if principal_user else body.author_id,
-            "author_name": principal_user["name"] if principal_user else body.author_name,
+            "author_id": author_id or body.author_id,
+            "author_name": author_name or body.author_name,
             "author_trust": "trusted",
             "content": body.content,
             "message_type": "comment",
@@ -4580,12 +4731,21 @@ def create_app() -> FastAPI:
         meta["participant_ids"] = list(dict.fromkeys([*prev_p, uid]))
         meta["updated_at"] = now
         if discussion_triggered(body.content):
-            xpert_reply, xpert_meta = reply_discussion_xpert(
-                runtime=runtime,
-                thread_id=thread_id,
-                meta=meta,
-                trigger_text=body.content,
-            )
+            try:
+                xpert_reply, xpert_meta = reply_discussion_xpert(
+                    runtime=runtime,
+                    thread_id=thread_id,
+                    meta=meta,
+                    trigger_text=body.content,
+                )
+            except Exception:
+                logger.exception("reply_discussion_xpert failed thread_id=%s", thread_id)
+                xpert_reply = (
+                    "### Xpert\n\n"
+                    "Something went wrong while generating a reply. **Your message was saved.**\n\n"
+                    "Try again in a moment, or post without `@xpert` if the issue continues."
+                )
+                xpert_meta = {"llm_used": False, "model": "expertease-core", "error": True}
             assistant = {
                 "message_id": f"m-{uuid4().hex[:8]}",
                 "thread_id": thread_id,
@@ -4607,16 +4767,17 @@ def create_app() -> FastAPI:
             actor_name=str(message.get("author_name") or "Someone"),
             content=str(message.get("content") or ""),
         )
+        usage_tid = _thread_usage_tenant_id(meta, principal)
         _emit_usage(
             runtime,
             event_type="thread.message",
-            tenant_id=(meta.get("owner_tenant_ids") or [principal["tenant_id"]])[0],
-            actor_id=(principal_user["user_id"] if principal_user else body.author_id),
+            tenant_id=usage_tid,
+            actor_id=author_id or str(body.author_id),
             metadata={"thread_id": thread_id, "consumer_tenant_id": principal["tenant_id"]},
         )
         _record_trust_event(
             runtime,
-            tenant_id=(meta.get("owner_tenant_ids") or [principal["tenant_id"]])[0],
+            tenant_id=usage_tid,
             event_type="thread.contested",
             entity_type="thread",
             entity_id=thread_id,

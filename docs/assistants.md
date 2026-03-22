@@ -15,7 +15,7 @@ Shared: `OPENAI_API_KEY` or `EXPERTEASE_OPENAI_API_KEY`, `EXPERTEASE_OPENAI_MODE
 - `EXPERTEASE_ENABLE_PLATFORM_ASSISTANT_LLM` — authenticated platform assistant  
 - `EXPERTEASE_ENABLE_DISCUSSION_XPERT_LLM` — Xpert replies in threads  
 
-When flags are off, assistants use safe structured fallbacks (no external calls).
+When flags are off, assistants use safe structured fallbacks (no external calls). For the **platform assistant**, that fallback still includes a short **workspace summary** (name, role, likes/saves, sample KBs/discussions when the full context builder succeeds). Enable `EXPERTEASE_ENABLE_PLATFORM_ASSISTANT_LLM` plus an API key for richer, conversational answers.
 
 ## Persistence
 
@@ -26,3 +26,4 @@ When flags are off, assistants use safe structured fallbacks (no external calls)
 
 - **Home**: top bar → platform assistant; in-page search filters the active tab only.
 - **Thread detail**: composer mentions `@xpert`.
+- **Rendering**: Assistant replies (platform, author, public guide, KB chat assistant, **Xpert**) are shown as **Markdown** (headings, lists, bold, horizontal rules) via `AssistantMarkdown` + Tailwind Typography for readable layout.

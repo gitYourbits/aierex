@@ -46,13 +46,14 @@ Dedup is **one logical viewer per key per KB** (not one per page refresh). Keys 
 - **Endpoints:**
   - `POST /api/knowledgebases/{kb_id}/view` — record deduped view for **authenticated** callers (`uid:…`).
   - `POST /api/public/knowledgebases/{kb_id}/view` — body `{ "fingerprint": "<8–512 chars>" }`; **public KB only**. If `Authorization: Bearer` is present, the server uses **`uid:…`** (same as the authenticated route) and still accepts the body for compatibility.
-  - `POST /api/knowledgebases/{kb_id}/vote` — `{ "value": "up" | "down" | "neutral" }` (auth user; owner blocked).
+  - `POST /api/knowledgebases/{kb_id}/vote` — `{ "value": "up" | "down" | "neutral" }` (auth user; owner blocked). **Home feed** KB cards and **KB detail** use this same endpoint; counts and `trust_score` update from one source of truth (`kb_votes` + recompute + persist).
   - `GET /api/trust/author-analytics` — charts payload for the signed-in author/admin.
   - `GET /api/trust/authors` / `GET /api/trust/users` — SQLite read models. **Authors** (non-admin) see **only their own row** by default (Author Studio). Pass **`?discovery=true`** for tenant-wide lists (e.g. Home feed authors, dashboard benchmarks). **Admins** always get the full tenant projection.
 - **Likes** (`POST/DELETE /api/likes/{kb_id}`) update **`kb_activity_by_day`** and recompute trust; self-likes do not count toward `L`.
 
 ## UI
 
+- **Home feed (`/home`):** KB cards expose **upvote / downvote** (net score in the center) wired to `POST .../vote`; owners see controls disabled (server also rejects). **Query count** appears in the card subtitle.
 - **Reader KB page:** records **one** view per KB mount: signed-in → authenticated view route; no token → public view route + persisted browser fingerprint (`expertease_viewer_fp_v1`).
 - **`/author/stats`:** Recharts-based analytics (reputation line, stacked activity, per-KB trust & activity).
 - **Trust overview (`/trust`):** SQLite-backed rows synced from the same engine after each projection pass.

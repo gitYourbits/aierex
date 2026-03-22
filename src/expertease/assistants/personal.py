@@ -6,8 +6,11 @@ Uses a user context bundle assembled by ``web_api`` and optional OpenAI completi
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any, Dict, List, Optional
+
+_log = logging.getLogger("expertease.assistants.personal")
 
 from expertease.assistants.openai_client import openai_responses_text
 
@@ -40,8 +43,9 @@ def run_personal_assistant_turn(
     """
     q = (query or "").strip()
     store = memory_store
-    session_memory = store.get(session_key, namespace="session") if store else {}
-    recent_turns: List[Dict[str, Any]] = list((session_memory or {}).get("recent_turn_summaries", []))[-6:]
+    raw_session = store.get(session_key, namespace="session") if store else None
+    session_memory: Dict[str, Any] = raw_session if isinstance(raw_session, dict) else {}
+    recent_turns: List[Dict[str, Any]] = list(session_memory.get("recent_turn_summaries", []))[-6:]
     turns_lines = []
     for t in recent_turns:
         turns_lines.append(f"- User: {_truncate(t.get('q', ''), 200)}\n  Assistant: {_truncate(t.get('a', ''), 200)}")
@@ -67,13 +71,20 @@ def run_personal_assistant_turn(
         answer = _fallback_answer(q, user_context)
 
     if store:
-        turns = list((session_memory or {}).get("recent_turn_summaries", []))
-        turns.append({"q": _truncate(q, 120), "a": "platform-assistant", "at": now_iso})
-        store.put(
-            session_key,
-            {**(session_memory or {}), "recent_turn_summaries": turns[-10:], "last_query": _truncate(q, 120)},
-            namespace="session",
-        )
+        try:
+            turns = list(session_memory.get("recent_turn_summaries", []))
+            turns.append({"q": _truncate(q, 120), "a": "platform-assistant", "at": now_iso})
+            store.put(
+                session_key,
+                {
+                    **session_memory,
+                    "recent_turn_summaries": turns[-10:],
+                    "last_query": _truncate(q, 120),
+                },
+                namespace="session",
+            )
+        except Exception:
+            _log.exception("platform assistant session memory write failed")
 
     out: Dict[str, Any] = {
         "answer": answer,
@@ -90,20 +101,37 @@ def _truncate(s: str, n: int) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
+def _snippet_line_ok(t: str) -> bool:
+    """Drop error-placeholder lines so the UI never shows alarming bullets."""
+    tl = (t or "").lower()
+    if "temporarily unavailable" in tl or "internal error" in tl:
+        return False
+    if tl.startswith("- (context") or "unavailable)" in tl:
+        return False
+    return True
+
+
 def _fallback_answer(query: str, user_context: str) -> str:
-    """Structured fallback when LLM is off or fails."""
-    lines = [FALLBACK_INTRO.strip()]
-    # Pull first few non-empty lines from bundle for a human touch
-    snippet = []
+    """Structured Markdown fallback when LLM is off or fails (rendered with AssistantMarkdown in the UI)."""
+    parts: List[str] = [FALLBACK_INTRO.strip() + "\n\n"]
+    snippet: List[str] = []
     for line in (user_context or "").splitlines():
         t = line.strip()
-        if t and not t.startswith("#") and len(snippet) < 4:
-            snippet.append(t)
+        if not t or t.startswith("#") or not _snippet_line_ok(t):
+            continue
+        if len(snippet) >= 6:
+            break
+        snippet.append(t)
     if snippet:
-        lines.append("Here's what I know about your workspace right now:\n" + "\n".join(f"• {s[:280]}" for s in snippet))
-    lines.append(f"\nYou asked: {_truncate(query, 220)}")
-    lines.append(
-        "\nTip: Use **Home** to explore KBs, discussions, and authors; **Social** for threads and discussions you joined; "
-        "**Chats** for KB-grounded Q&A. I can do more when `EXPERTEASE_ENABLE_PLATFORM_ASSISTANT_LLM` is enabled and an API key is set."
+        parts.append("### Your workspace\n\n")
+        parts.extend(f"- {s[:280]}\n" for s in snippet)
+        parts.append("\n")
+    parts.append("### Your question\n\n")
+    parts.append(_truncate(query, 220) + "\n\n")
+    parts.append("### Tips\n\n")
+    parts.append(
+        "Use **Home** to explore KBs, discussions, and authors; **Social** for threads you joined; "
+        "**Chats** for KB-grounded Q&A.\n\n"
+        "For richer conversational answers, enable `EXPERTEASE_ENABLE_PLATFORM_ASSISTANT_LLM` and configure an API key on the server."
     )
-    return "\n".join(lines)
+    return "".join(parts)

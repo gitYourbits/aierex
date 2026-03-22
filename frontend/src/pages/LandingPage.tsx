@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { useTheme } from "@/lib/theme";
 import type { PublicAuthorCard } from "@/types";
 import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
+import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
 
 type PublicLandingData = {
   hot_kbs?: Array<{
@@ -166,7 +167,11 @@ export default function LandingPage() {
             />
             <Button onClick={handleGuide} disabled={guideLoading} size="icon" className="bg-info text-info-foreground hover:bg-info/90"><Send className="h-4 w-4" /></Button>
           </div>
-          {guideAnswer && <div className="mt-4 p-3 rounded bg-secondary/50 text-sm whitespace-pre-wrap">{guideAnswer}</div>}
+          {guideAnswer && (
+            <div className="mt-4 p-4 rounded-lg bg-secondary/50 border border-border/60">
+              <AssistantMarkdown content={guideAnswer} className="text-sm" />
+            </div>
+          )}
         </div>
       </section>
 

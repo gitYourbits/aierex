@@ -25,7 +25,12 @@ Your job:
 - Be concise (a few short paragraphs max). Use bullet lists when helpful.
 - If the user asks for medical/legal/financial decisions, remind participants ExpertEase is not a substitute for professionals.
 
-You are **not** the full KB RAG pipeline—if they need deep retrieval from documents, suggest using the KB's dedicated chat."""
+You are **not** the full KB RAG pipeline—if they need deep retrieval from documents, suggest using the KB's dedicated chat.
+
+**Output format (required):**
+- Reply in clean Markdown: use `###` section headings, blank lines between sections, and `-` bullets.
+- Write for humans: **do not** dump raw context blocks, internal IDs, or environment-variable names.
+- Prefer participant **display names**; omit internal user ids unless the user explicitly asks for them."""
 
 _TRIGGER_XPERT = re.compile(r"(?<![\w])@xpert\b", re.IGNORECASE)
 _TRIGGER_LEGACY = re.compile(r"(?<![\w])@expertease\b", re.IGNORECASE)
@@ -103,15 +108,97 @@ def build_discussion_context_block(
     return "\n".join(lines)
 
 
-def _fallback_reply(context_block: str, trigger: str) -> str:
-    return (
-        "**Xpert** (discussion helper)\n\n"
-        + _truncate(context_block, 3500)
-        + "\n\n---\nI'll keep this brief: use the thread context above. "
-        "For deeper, cited answers from a linked KB, open that KB and use **KB chat**. "
-        "Enable `EXPERTEASE_ENABLE_DISCUSSION_XPERT_LLM` for richer LLM replies.\n\n"
-        f"Your note: {_truncate(trigger, 400)}"
+def _human_fallback_reply(
+    *,
+    runtime: Any,
+    thread_id: str,
+    meta: Dict[str, Any],
+    trigger_text: str,
+) -> str:
+    """
+    Readable summary when the discussion LLM is off or fails.
+    Does **not** expose raw internal context blocks or env-var names to end users.
+    """
+    store = getattr(runtime.service.community, "store", None)
+    th = store.get_thread(thread_id) if store else None
+    title = str(th.title if th else meta.get("title") or "This discussion")
+    creator = str(meta.get("created_by_name", "Someone")).strip() or "Someone"
+    src = str(meta.get("discussion_source", "community") or "community")
+    if src == "idea_post":
+        src_sentence = "started as a **thread post** (standalone, not KB-linked)."
+    else:
+        src_sentence = "is a **community discussion** (it may link to knowledge bases)."
+
+    kb_ids = [str(x) for x in (meta.get("kb_ids") or []) if str(x).strip()]
+    kb_phrases: List[str] = []
+    for kb_id in kb_ids[:4]:
+        kb = runtime.kb_records.get(kb_id) or {}
+        name = str(kb.get("name", "")).strip() or "Linked knowledge base"
+        kb_phrases.append(f"**{name}**")
+
+    lines_msg: List[str] = []
+    msgs = runtime.thread_messages.get(thread_id, [])[-16:]
+    for m in msgs:
+        aid = str(m.get("author_id", "")).strip()
+        if aid in {ASSISTANT_USER_ID, "assistant-expertease"}:
+            continue
+        who = str(m.get("author_name", "Participant")).strip() or "Participant"
+        raw = str(m.get("content", "")).strip()
+        if not raw:
+            continue
+        content = _truncate(raw, 420)
+        lines_msg.append(f"- **{who}:** {content}")
+
+    trigger_lower = (trigger_text or "").lower()
+    explain_ish = any(
+        tok in trigger_lower
+        for tok in (
+            "explain",
+            "summar",
+            "summary",
+            "what is",
+            "what's happening",
+            "what is going",
+            "describe",
+            "clarify",
+        )
     )
+
+    parts: List[str] = []
+    parts.append("### Quick read\n\n")
+    parts.append(f"**{title}** {src_sentence} The conversation was started by **{creator}**.\n\n")
+
+    if kb_phrases:
+        parts.append("### Linked knowledge\n\n")
+        parts.append(", ".join(kb_phrases) + ".\n\n")
+
+    if lines_msg:
+        parts.append("### Recent messages\n\n")
+        parts.extend(line + "\n" for line in lines_msg)
+        parts.append("\n")
+
+    if explain_ish and lines_msg:
+        parts.append("### What's going on\n\n")
+        parts.append(
+            "Participants are exchanging views in the messages above. "
+            "There is not one official \"answer\" unless the thread is resolved; read the messages for the back-and-forth.\n\n"
+        )
+    elif explain_ish and not lines_msg:
+        parts.append("### What's going on\n\n")
+        parts.append("There are no human messages to summarize yet. Once people post, they will appear above.\n\n")
+    else:
+        parts.append(
+            "_Answering in **fallback mode** (no discussion-AI model call). "
+            "The sections above summarize what is in this thread._\n\n"
+        )
+
+    parts.append("---\n\n")
+    parts.append("### Go deeper\n\n")
+    parts.append(
+        "For **cited** answers from documents, open a linked knowledge base and use **KB chat**.\n\n"
+        "*Richer in-thread replies can be enabled by turning on the discussion assistant AI mode in your deployment settings.*"
+    )
+    return "".join(parts)
 
 
 def reply_discussion_xpert(
@@ -133,7 +220,15 @@ def reply_discussion_xpert(
     enabled = os.getenv("EXPERTEASE_ENABLE_DISCUSSION_XPERT_LLM", "").strip().lower() in ("1", "true", "yes", "on")
     meta_out: Dict[str, Any] = {"llm_used": False, "model": "expertease-core"}
     if not enabled:
-        return _fallback_reply(block, trigger_text), meta_out
+        return (
+            _human_fallback_reply(
+                runtime=runtime,
+                thread_id=thread_id,
+                meta=meta,
+                trigger_text=trigger_text,
+            ),
+            meta_out,
+        )
 
     prompt = f"{SYSTEM_PROMPT}\n\n---\n{block[:18000]}"
     text, ok, model = openai_responses_text(prompt=prompt)
@@ -141,4 +236,12 @@ def reply_discussion_xpert(
     if ok and text:
         meta_out["llm_used"] = True
         return text, meta_out
-    return _fallback_reply(block, trigger_text), meta_out
+    return (
+        _human_fallback_reply(
+            runtime=runtime,
+            thread_id=thread_id,
+            meta=meta,
+            trigger_text=trigger_text,
+        ),
+        meta_out,
+    )

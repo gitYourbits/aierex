@@ -6,6 +6,7 @@ import { threadService } from "@/services/threadService";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Send, Trash2, MessageSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
 
 function formatMessageTime(s: string) {
   return new Date(s).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -232,7 +233,11 @@ export default function ChatRoomPage() {
                   <p className="text-xs font-medium opacity-80 mb-0.5">
                     {message.role === "user" ? "You" : "Assistant"}
                   </p>
-                  <p className="text-sm whitespace-pre-wrap break-words">{message.content}</p>
+                  {message.role === "user" ? (
+                    <p className="text-sm whitespace-pre-wrap break-words">{message.content}</p>
+                  ) : (
+                    <AssistantMarkdown content={message.content} className="text-sm" />
+                  )}
                   {message.query_response && (
                     <div className="mt-3 pt-3 border-t border-border/50 space-y-2">
                       <p className="text-xs text-muted-foreground">

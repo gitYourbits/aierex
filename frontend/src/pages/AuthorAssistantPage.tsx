@@ -3,10 +3,12 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Compass, Database, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { queryService } from "@/services/queryService";
 import { threadService } from "@/services/threadService";
 import type { Knowledgebase, Thread } from "@/types";
+import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
 
 type GuideMessage = {
   id: string;
@@ -137,12 +139,17 @@ export default function AuthorAssistantPage() {
         {messages.map((message) => (
           <div key={message.id} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
             <div
-              className={`max-w-[85%] rounded-2xl border p-4 whitespace-pre-wrap ${
-                message.role === "assistant" ? "bg-card" : "bg-muted"
-              }`}
+              className={cn(
+                "max-w-[85%] rounded-2xl border p-4",
+                message.role === "assistant" ? "bg-card whitespace-normal" : "bg-muted whitespace-pre-wrap",
+              )}
             >
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-2">{message.role}</p>
-              <p className="text-sm leading-6">{message.content}</p>
+              {message.role === "assistant" ? (
+                <AssistantMarkdown content={message.content} className="text-sm" />
+              ) : (
+                <p className="text-sm leading-6 whitespace-pre-wrap break-words">{message.content}</p>
+              )}
             </div>
           </div>
         ))}

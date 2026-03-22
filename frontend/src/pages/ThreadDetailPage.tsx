@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { ArrowLeft, CheckCircle, XCircle, GitMerge, ThumbsUp, Send, Bot } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
 
 type DiscussionLocationState = { discussionBack?: string };
 
@@ -208,7 +209,11 @@ export default function ThreadDetailPage() {
                 )}
                 <span className="text-xs text-muted-foreground ml-auto">{new Date(msg.created_at).toLocaleString()}</span>
               </div>
-              <p className="text-sm text-foreground leading-relaxed">{msg.content}</p>
+              {msg.author_id === "assistant-xpert" || msg.author_id === "assistant-expertease" ? (
+                <AssistantMarkdown content={msg.content} className="text-sm" />
+              ) : (
+                <p className="text-sm text-foreground leading-relaxed whitespace-pre-line break-words">{msg.content}</p>
+              )}
               {msg.validation?.reason && <p className="text-xs text-muted-foreground italic">Reason: {msg.validation.reason}</p>}
               <div className="flex items-center gap-1 text-xs text-muted-foreground">
                 <ThumbsUp className="h-3 w-3" />{msg.upvotes}

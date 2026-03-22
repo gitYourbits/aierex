@@ -13,9 +13,10 @@ import { ThreadStatusPill } from "@/components/shared/ThreadStatusPill";
 import { DiscussionThreadCard } from "@/components/shared/DiscussionThreadCard";
 import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
-import { ChevronUp, ChevronDown, ChevronRight, Search, MessageSquare, Bookmark, Share2, Users, Zap, CheckCircle, ShieldCheck, Upload, AlertTriangle, Sparkles, Heart } from "lucide-react";
+import { ChevronRight, Search, MessageSquare, Bookmark, Share2, Users, Zap, CheckCircle, ShieldCheck, Upload, AlertTriangle, Sparkles, Heart, ThumbsUp, ThumbsDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
 import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
 import type { CategoryOption } from "@/types";
 
@@ -72,7 +73,8 @@ export default function HomeFeedPage() {
   const historyMode = searchParams.get("sort") === "history";
 
   const navigate = useNavigate();
-  const { tenant } = useAuth();
+  const { tenant, user } = useAuth();
+  const { toast } = useToast();
 
   const categorySlug = (searchParams.get("category") ?? "").trim().toLowerCase();
 
@@ -89,6 +91,7 @@ export default function HomeFeedPage() {
   const [section, setSection] = useState<HomeSection>("knowledgebases");
   const [likeBusyKbId, setLikeBusyKbId] = useState<string | null>(null);
   const [saveBusyKbId, setSaveBusyKbId] = useState<string | null>(null);
+  const [voteBusyKbId, setVoteBusyKbId] = useState<string | null>(null);
 
   useEffect(() => {
     setSearch(searchParams.get("q") ?? "");
@@ -188,6 +191,48 @@ export default function HomeFeedPage() {
       }
     } finally {
       setSaveBusyKbId(null);
+    }
+  };
+
+  const handleFeedVote = async (e: React.MouseEvent, kb: Knowledgebase, value: "up" | "down" | "neutral") => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (voteBusyKbId) return;
+    const ownerId = String(kb.owner_id ?? "").trim();
+    const uid = String(user?.user_id ?? "").trim();
+    if (ownerId && uid && ownerId === uid) {
+      toast({
+        title: "Cannot vote",
+        description: "You can't upvote or downvote your own knowledge base.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setVoteBusyKbId(kb.kb_id);
+    try {
+      const out = await knowledgebaseService.vote(kb.kb_id, value);
+      setItems((prev) =>
+        prev.map((k) =>
+          k.kb_id === kb.kb_id
+            ? {
+                ...k,
+                user_vote: (out.your_vote as "up" | "down" | null | undefined) ?? null,
+                upvote_count: out.upvote_count,
+                downvote_count: out.downvote_count,
+                trust_score: out.trust_score,
+                trust_value: out.trust_value,
+              }
+            : k,
+        ),
+      );
+    } catch (err) {
+      toast({
+        title: "Vote not recorded",
+        description: err instanceof Error ? err.message : "Try again later.",
+        variant: "destructive",
+      });
+    } finally {
+      setVoteBusyKbId(null);
     }
   };
 
@@ -359,24 +404,66 @@ export default function HomeFeedPage() {
           <>
             {filteredKnowledgebases.map((kb) => {
               const trustNorm = Math.min(1, Math.max(0, (kb.trust_score ?? 0) / 100));
+              const up = kb.upvote_count ?? 0;
+              const down = kb.downvote_count ?? 0;
+              const netVotes = up - down;
+              const uid = String(user?.user_id ?? "").trim();
+              const ownerId = String(kb.owner_id ?? "").trim();
+              const isOwnKb = Boolean(uid && ownerId && uid === ownerId);
+              const voteBusy = voteBusyKbId === kb.kb_id;
               return (
                 <div
                   key={kb.kb_id}
-                  className="w-full rounded-xl border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex gap-4"
+                  className="w-full rounded-xl border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex gap-3 sm:gap-4"
                 >
+                  <div
+                    className="flex flex-col items-center justify-center w-11 sm:w-12 shrink-0 gap-0.5 border-r border-border/60 pr-2 sm:pr-3"
+                    onClick={(e) => e.stopPropagation()}
+                    role="group"
+                    aria-label="Knowledge base votes"
+                  >
+                    <button
+                      type="button"
+                      disabled={voteBusy || isOwnKb}
+                      title={isOwnKb ? "You can't vote on your own KB" : kb.user_vote === "up" ? "Remove upvote" : "Upvote"}
+                      aria-pressed={kb.user_vote === "up"}
+                      onClick={(e) => handleFeedVote(e, kb, kb.user_vote === "up" ? "neutral" : "up")}
+                      className={cn(
+                        "rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:pointer-events-none",
+                        kb.user_vote === "up" && "text-primary bg-primary/10",
+                      )}
+                    >
+                      <ThumbsUp className="h-4 w-4" aria-hidden />
+                    </button>
+                    <span
+                      className="text-base sm:text-lg font-semibold tabular-nums text-foreground leading-tight py-0.5"
+                      title={`${up} up · ${down} down`}
+                    >
+                      {netVotes}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={voteBusy || isOwnKb}
+                      title={isOwnKb ? "You can't vote on your own KB" : kb.user_vote === "down" ? "Remove downvote" : "Downvote"}
+                      aria-pressed={kb.user_vote === "down"}
+                      onClick={(e) => handleFeedVote(e, kb, kb.user_vote === "down" ? "neutral" : "down")}
+                      className={cn(
+                        "rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:pointer-events-none",
+                        kb.user_vote === "down" && "text-destructive bg-destructive/10",
+                      )}
+                    >
+                      <ThumbsDown className="h-4 w-4" aria-hidden />
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)}
-                    className="flex min-w-0 flex-1 gap-4 text-left"
+                    className="flex min-w-0 flex-1 gap-3 text-left"
                   >
-                    <div className="flex flex-col items-center justify-center w-12 shrink-0 text-muted-foreground">
-                      <ChevronUp className="h-4 w-4" />
-                      <span className="text-lg font-semibold text-foreground">{kb.query_count ?? 0}</span>
-                      <ChevronDown className="h-4 w-4" />
-                    </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs text-muted-foreground">
                         {kb.domain || "General"} · {kb.owner_name || "Author"} · {formatDate(kb.updated_at)}
+                        {typeof kb.query_count === "number" ? ` · ${kb.query_count.toLocaleString()} queries` : null}
                       </p>
                       <div className="mt-0.5 flex flex-wrap items-center gap-2">
                         <p className="font-medium text-foreground">{kb.name}</p>

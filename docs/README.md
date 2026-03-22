@@ -35,6 +35,7 @@ Modular docs aligned with the current product UX and backend. Start here, then o
 | [`production_setup.md`](./production_setup.md) | Production wiring |
 | [`security_checklist.md`](./security_checklist.md) | Security review items |
 | [`launch_checklist.md`](./launch_checklist.md) | Go-live checklist |
+| [`production_fallbacks_and_limitations.md`](./production_fallbacks_and_limitations.md) | Fallback vs resilience vs stubs; strict-prod checklist |
 
 ## Other
 

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { useToast } from "@/hooks/use-toast";
+import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
 
 const ACTION_CONFIG = {
   answer: { label: "Answer", color: "bg-confidence-high-bg text-confidence-high border-confidence-high/30" },
@@ -163,7 +164,7 @@ function AnswerPanel({ response, onNavigateThread }: { response: QueryResponse; 
             {response.metadata.query_time_ms}ms · {response.metadata.model}
           </div>
         </div>
-        <p className="prose-knowledge text-foreground">{response.answer}</p>
+        <AssistantMarkdown content={response.answer} className="text-sm" />
         <ConfidenceMeter confidence={response.confidence} size="md" />
       </div>
 
