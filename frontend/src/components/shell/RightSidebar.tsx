@@ -3,16 +3,24 @@ import { useNavigate } from "react-router-dom";
 import { MessageCircle, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { subscriptionService } from "@/services/subscriptionService";
-import type { Subscription } from "@/types";
-
-const TRENDING_CATEGORIES = ["Career", "Relationships", "Health"];
+import { categoryService } from "@/services/categoryService";
+import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
+import type { CategoryOption, Subscription } from "@/types";
 
 export function RightSidebar() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([]);
   const navigate = useNavigate();
 
   useEffect(() => {
     subscriptionService.list().then(setSubscriptions).catch(() => []);
+  }, []);
+
+  useEffect(() => {
+    categoryService
+      .list()
+      .then(setCategoryOptions)
+      .catch(() => setCategoryOptions(BUILTIN_CATEGORY_FALLBACK));
   }, []);
 
   return (
@@ -68,16 +76,17 @@ export function RightSidebar() {
       </section>
 
       <section className="rounded-xl border bg-card p-4 space-y-3">
-        <h2 className="font-semibold text-sm">Trending Categories</h2>
+        <h2 className="font-semibold text-sm">Categories</h2>
+        <p className="text-xs text-muted-foreground">Filter your Home feed (same as top chips &amp; sidebar).</p>
         <div className="flex flex-wrap gap-2">
-          {TRENDING_CATEGORIES.map((cat) => (
+          {(categoryOptions.length ? categoryOptions : BUILTIN_CATEGORY_FALLBACK).slice(0, 8).map((c) => (
             <button
-              key={cat}
+              key={c.slug}
               type="button"
-              onClick={() => navigate(`/home?category=${encodeURIComponent(cat)}`)}
+              onClick={() => navigate(`/home?category=${encodeURIComponent(c.slug)}`)}
               className="text-xs rounded-full border bg-background px-3 py-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
             >
-              {cat}
+              {c.label}
             </button>
           ))}
         </div>

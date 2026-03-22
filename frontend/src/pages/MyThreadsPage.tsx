@@ -1,104 +1,201 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { threadService } from "@/services/threadService";
-import { authService } from "@/services/authService";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
-import type { Thread, Knowledgebase } from "@/types";
-import { ThreadCard } from "@/components/shared/ThreadCard";
+import { categoryService } from "@/services/categoryService";
+import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
+import type { CategoryOption, Thread } from "@/types";
+import { DiscussionThreadCard } from "@/components/shared/DiscussionThreadCard";
 import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
 import { Input } from "@/components/ui/input";
-import { MessageSquare, Search } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
+import { Lightbulb, MessageSquare, PenLine } from "lucide-react";
 
+/**
+ * Social → Threads: brief standalone posts (idea_post). Not tied to KBs; open as normal discussions.
+ */
 export default function MyThreadsPage() {
+  const navigate = useNavigate();
+  const { toast } = useToast();
   const [threads, setThreads] = useState<Thread[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [kbs, setKbs] = useState<Knowledgebase[]>([]);
-  const navigate = useNavigate();
-  const user = authService.getCurrentUser();
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [tagSlugs, setTagSlugs] = useState<string[]>([]);
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [showComposer, setShowComposer] = useState(true);
 
-  const kbNameMap = useMemo(() => new Map(kbs.map((kb) => [kb.kb_id, kb.name])), [kbs]);
+  const load = () => {
+    setLoading(true);
+    knowledgebaseService
+      .feedThreads({ view: "my_ideas" })
+      .then(setThreads)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load thread posts."))
+      .finally(() => setLoading(false));
+  };
 
   useEffect(() => {
-    threadService
-      .list()
-      .then((data) => setThreads(data))
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load threads."))
-      .finally(() => setLoading(false));
-    knowledgebaseService.list().then((items) => setKbs(items)).catch(() => setKbs([]));
+    load();
   }, []);
 
-  const myThreads = useMemo(() => {
-    return threads.filter((t) => String(t.created_by) === String(user.user_id));
-  }, [threads, user.user_id]);
+  useEffect(() => {
+    categoryService
+      .list()
+      .then(setCategories)
+      .catch(() => setCategories(BUILTIN_CATEGORY_FALLBACK));
+  }, []);
 
-  const filtered = myThreads.filter((t) => {
-    const matchesSearch =
-      t.title.toLowerCase().includes(search.toLowerCase()) ||
-      t.tags.some((tag) => tag.toLowerCase().includes(search.toLowerCase()));
-    const matchesStatus = statusFilter === "all" || t.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  const catList = categories.length ? categories : BUILTIN_CATEGORY_FALLBACK;
+
+  const toggleTag = (slug: string) => {
+    setTagSlugs((prev) => (prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]));
+  };
+
+  const handleCreate = async () => {
+    const t = title.trim();
+    const c = content.trim();
+    if (!t || !c) {
+      toast({ title: "Title and content required", variant: "destructive" });
+      return;
+    }
+    setCreating(true);
+    setError(null);
+    try {
+      const thread = await threadService.createThread({
+        title: t,
+        content: c,
+        discussion_source: "idea_post",
+        kb_ids: [],
+        atom_ids: [],
+        tags: tagSlugs.length ? tagSlugs : ["general"],
+      });
+      toast({ title: "Posted", description: "Your thread is live — others can join the discussion." });
+      setTitle("");
+      setContent("");
+      setTagSlugs([]);
+      setThreads((prev) => [thread, ...prev.filter((x) => x.thread_id !== thread.thread_id)]);
+      navigate(`/community/${thread.thread_id}`, { state: { discussionBack: "/threads" } });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not create thread.");
+      toast({
+        title: "Could not post",
+        description: e instanceof Error ? e.message : "Try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setCreating(false);
+    }
+  };
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">My Threads</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Threads you created or care for. Open any to view and participate.
+    <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-8">
+      <div className="space-y-2">
+        <h1 className="text-2xl font-bold text-foreground tracking-tight">Threads</h1>
+        <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
+          Short, standalone posts — like a lighter knowledge base without documents. Share an idea in plain text; the
+          community discusses underneath. These become the same discussions you see elsewhere, but started here as{" "}
+          <span className="text-foreground font-medium">thread posts</span>. There is no KB query against thread content
+          (discussion assistant comes later).
         </p>
       </div>
-      {error && <p className="text-sm text-confidence-low">{error}</p>}
 
-      <div className="flex flex-wrap gap-3">
-        <div className="relative flex-1 max-w-xs">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search your threads..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9 h-9"
-          />
-        </div>
-        <div className="flex gap-2 flex-wrap">
-          {["all", "open", "contested", "resolved", "closed"].map((s) => (
-            <button
-              key={s}
-              onClick={() => setStatusFilter(s)}
-              className={`px-3 h-9 text-sm rounded-lg border transition-colors capitalize ${
-                statusFilter === s
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-background text-muted-foreground border-border hover:bg-muted"
-              }`}
-            >
-              {s}
-            </button>
-          ))}
-        </div>
+      <div className="rounded-xl border border-border bg-card/80 backdrop-blur-sm shadow-sm overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowComposer((v) => !v)}
+          className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left border-b border-border bg-muted/30 hover:bg-muted/50 transition-colors"
+        >
+          <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <PenLine className="h-4 w-4 text-primary" />
+            New thread post
+          </span>
+          <span className="text-xs text-muted-foreground">{showComposer ? "Hide" : "Show"}</span>
+        </button>
+        {showComposer ? (
+          <div className="p-4 md:p-5 space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="thread-title">Title</Label>
+              <Input
+                id="thread-title"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="A clear headline for your idea"
+                className="max-w-xl"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="thread-body">Content</Label>
+              <Textarea
+                id="thread-body"
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                placeholder="Your thinking, hypothesis, or note — this opens the discussion."
+                rows={6}
+                className="resize-y min-h-[140px] max-w-2xl"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Category tags</Label>
+              <p className="text-xs text-muted-foreground">Optional metadata on the card (not a strict channel).</p>
+              <div className="flex flex-wrap gap-2">
+                {catList.map((c) => {
+                  const on = tagSlugs.includes(c.slug);
+                  return (
+                    <button
+                      key={c.slug}
+                      type="button"
+                      onClick={() => toggleTag(c.slug)}
+                      className={cn(
+                        "text-xs rounded-full border px-3 py-1.5 transition-colors",
+                        on
+                          ? "border-primary bg-primary/10 text-foreground font-medium"
+                          : "border-border bg-background text-muted-foreground hover:bg-muted",
+                      )}
+                    >
+                      {c.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <Button type="button" onClick={handleCreate} disabled={creating} className="gap-2">
+              <Lightbulb className="h-4 w-4" />
+              {creating ? "Posting…" : "Post thread"}
+            </Button>
+          </div>
+        ) : null}
       </div>
 
-      {loading ? (
-        <SkeletonList count={4} />
-      ) : filtered.length === 0 ? (
-        <EmptyState
-          icon={MessageSquare}
-          title="No threads yet"
-          description="Threads you create will appear here. Start one from Community or when opening a discussion from a chat."
-        />
-      ) : (
-        <div className="space-y-3">
-          {filtered.map((t) => (
-            <ThreadCard
-              key={t.thread_id}
-              thread={t}
-              kbNameMap={kbNameMap}
-              onClick={() => navigate(`/community/${t.thread_id}`)}
-            />
-          ))}
-        </div>
-      )}
+      <div className="space-y-3">
+        <h2 className="text-lg font-semibold text-foreground">Your thread posts</h2>
+        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        {loading ? (
+          <SkeletonList count={3} />
+        ) : threads.length === 0 ? (
+          <EmptyState
+            icon={MessageSquare}
+            title="No thread posts yet"
+            description="Create a short post above — it will appear here and in discussions you've started."
+          />
+        ) : (
+          <div className="space-y-3">
+            {threads.map((t) => (
+              <DiscussionThreadCard
+                key={t.thread_id}
+                thread={t}
+                detailed
+                onClick={() => navigate(`/community/${t.thread_id}`, { state: { discussionBack: "/threads" } })}
+              />
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

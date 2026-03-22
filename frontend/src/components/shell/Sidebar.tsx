@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   Home,
   History,
@@ -14,7 +14,6 @@ import {
   ChevronRight,
   BookOpen,
 } from "lucide-react";
-import { Link } from "react-router-dom";
 import { NavLink } from "@/components/NavLink";
 import {
   Sidebar as SidebarPrimitive,
@@ -29,6 +28,9 @@ import {
 } from "@/components/ui/sidebar";
 import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
+import { categoryService } from "@/services/categoryService";
+import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
+import type { CategoryOption } from "@/types";
 
 type SectionKey = "browse" | "social" | "personal" | "author" | "categories";
 
@@ -89,8 +91,16 @@ export function Sidebar() {
   const collapsed = state === "collapsed";
   const { user, isAuthor } = useAuth();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const [sections, setSections] = useState<Record<SectionKey, boolean>>(getStoredSections);
-  const searchParams = new URLSearchParams(location.search);
+  const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([]);
+
+  useEffect(() => {
+    categoryService
+      .list()
+      .then(setCategoryOptions)
+      .catch(() => setCategoryOptions(BUILTIN_CATEGORY_FALLBACK));
+  }, []);
 
   const toggle = (key: SectionKey) => {
     const next = { ...sections, [key]: !sections[key] };
@@ -103,6 +113,7 @@ export function Sidebar() {
   // Single source of truth: exactly one active id for the whole sidebar.
   const path = location.pathname;
   const sort = searchParams.get("sort") ?? null;
+  const homeCategorySlug = (searchParams.get("category") ?? "").trim().toLowerCase();
   const activeId =
     path === "/home"
       ? sort === "history"
@@ -211,10 +222,57 @@ export function Sidebar() {
         <CollapsibleSection id="categories" label="Categories" open={sections.categories} onToggle={() => toggle("categories")}>
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton className="text-muted-foreground cursor-default" disabled>
-                {!collapsed && <span className="text-xs">Top trending (dynamic)</span>}
+              <SidebarMenuButton asChild>
+                <Link
+                  to="/home"
+                  className={cn(
+                    "transition-colors rounded-md",
+                    location.pathname === "/home" && sort !== "history" && !homeCategorySlug
+                      ? "bg-sidebar-accent/60 border-l-2 border-sidebar-accent-foreground/50 text-sidebar-foreground font-medium"
+                      : "hover:!bg-sidebar-accent/40",
+                  )}
+                  title="All topics"
+                >
+                  {collapsed ? (
+                    <span className="text-[10px] font-semibold" aria-hidden>
+                      ∅
+                    </span>
+                  ) : (
+                    <span className="text-xs">All topics</span>
+                  )}
+                  {collapsed ? <span className="sr-only">All topics</span> : null}
+                </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
+            {(categoryOptions.length ? categoryOptions : BUILTIN_CATEGORY_FALLBACK).map((c) => {
+              const catActive =
+                location.pathname === "/home" && sort !== "history" && homeCategorySlug === c.slug.toLowerCase();
+              return (
+                <SidebarMenuItem key={c.slug}>
+                  <SidebarMenuButton asChild>
+                    <Link
+                      to={`/home?category=${encodeURIComponent(c.slug)}`}
+                      className={cn(
+                        "transition-colors rounded-md",
+                        catActive
+                          ? "bg-sidebar-accent/60 border-l-2 border-sidebar-accent-foreground/50 text-sidebar-foreground font-medium"
+                          : "hover:!bg-sidebar-accent/40",
+                      )}
+                      title={c.label}
+                    >
+                      {collapsed ? (
+                        <span className="text-[10px] font-semibold uppercase" aria-hidden>
+                          {c.label.charAt(0)}
+                        </span>
+                      ) : (
+                        <span className="text-xs truncate">{c.label}</span>
+                      )}
+                      {collapsed ? <span className="sr-only">{c.label}</span> : null}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              );
+            })}
           </SidebarMenu>
         </CollapsibleSection>
 

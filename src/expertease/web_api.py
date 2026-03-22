@@ -47,6 +47,25 @@ from expertease.trust_reputation_engine import (
     recompute_trust_and_reputation,
     viewer_key_is_owner,
 )
+from expertease.category_normalize import (
+    kb_matches_category_slug,
+    list_categories_public,
+    normalize_tag_list,
+    register_labels,
+    seed_builtin_registry,
+    slugify_category,
+    thread_matches_category_slug,
+)
+from expertease.reader_personalization import (
+    compute_reader_category_affinity,
+    ensure_trend_snapshot,
+    kb_affinity_match,
+    merge_reader_rag_options,
+    personalization_score_all_feed,
+    personalization_score_category_feed,
+    sort_key_all,
+    trend_rank_and_boost,
+)
 
 _PAGEINDEX_ADAPTER = PageIndexAdapter()
 
@@ -299,12 +318,25 @@ class SignupBody(BaseModel):
     role: str = "reader"
 
 
+class ReaderRagPrefsBody(BaseModel):
+    """Defaults merged into core-rag / reader assistant asks when options omit them."""
+
+    tone: Optional[str] = None
+    step_by_step: Optional[bool] = None
+    opposing_views: Optional[bool] = None
+    assistant_mode: Optional[str] = None
+
+
 class UpdateProfileBody(BaseModel):
-    """Editable profile fields (display name, bio, location)."""
+    """Editable profile fields + reader personalization (feed + RAG defaults)."""
 
     name: Optional[str] = None
     bio: Optional[str] = None
     location: Optional[str] = None
+    reader_interests_narrative: Optional[str] = None
+    reader_platform_goals: Optional[str] = None
+    reader_preferred_category_slugs: Optional[List[str]] = None
+    reader_rag_preferences: Optional[ReaderRagPrefsBody] = None
 
 
 class KbVoteBody(BaseModel):
@@ -354,6 +386,10 @@ class CreateThreadBody(BaseModel):
     chat_message_id: Optional[str] = None
     referenced_doc_ids: List[str] = Field(default_factory=list)
     reference_note: Optional[str] = None
+    # ``idea_post`` = Social → Threads (brief standalone post; becomes a normal discussion). ``community`` = general / KB-linked flow.
+    discussion_source: str = "community"
+    """Initial message body; required when discussion_source is ``idea_post``."""
+    content: Optional[str] = None
 
 
 class ResolveThreadBody(BaseModel):
@@ -423,6 +459,39 @@ class WebApiState:
     kb_activity_by_day: Dict[str, Dict[str, Dict[str, int]]] = field(default_factory=dict)
     kb_trust_history: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     author_reputation_history: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    # slug -> canonical display label (built-ins + user-discovered categories from KB tags/domains)
+    category_registry: Dict[str, str] = field(default_factory=dict)
+    # Daily platform trending (UTC); refreshed lazily when serving feeds
+    feed_trending_snapshot: Dict[str, Any] = field(default_factory=dict)
+
+
+def _sync_categories_state(runtime: WebApiState) -> None:
+    """Idempotent: normalize all KB/thread tags, register slugs, persist curated labels."""
+    seed_builtin_registry(runtime.category_registry)
+    for kb in runtime.kb_records.values():
+        raw_tags = [str(t) for t in (kb.get("tags") or [])]
+        norm = normalize_tag_list(raw_tags)
+        kb["tags"] = norm
+        register_labels(runtime.category_registry, norm)
+        dom = str(kb.get("domain") or "").strip()
+        if dom:
+            register_labels(runtime.category_registry, [dom])
+    store = getattr(runtime.service.community, "store", None)
+    if store is not None and hasattr(store, "_threads"):
+        for th in list(store._threads.values()):
+            raw_t = [str(t) for t in (th.tags or [])]
+            norm_t = normalize_tag_list(raw_t)
+            if norm_t != list(th.tags or []):
+                store.update_thread(th.thread_id, tags=norm_t)
+            register_labels(runtime.category_registry, norm_t)
+
+
+def _register_new_kb_categories(runtime: WebApiState, tags: List[str], domain: str) -> None:
+    seed_builtin_registry(runtime.category_registry)
+    register_labels(runtime.category_registry, tags)
+    dom = str(domain or "").strip()
+    if dom:
+        register_labels(runtime.category_registry, [dom])
 
 
 def _build_service() -> WebApiState:
@@ -457,10 +526,12 @@ def _build_service() -> WebApiState:
             _seed_auth(state)
         if _env_true("EXPERTEASE_SEED_DEMO_DATA", default=not _strict_production()):
             _seed_data(state)
-        _persist_runtime_state(state)
     _ensure_user_profile_fields(state)
     _apply_author_channel_model(state)
+    _sync_categories_state(state)
     recompute_trust_and_reputation(state)
+    if state.state_file:
+        _persist_runtime_state(state)
     return state
 
 
@@ -1144,11 +1215,23 @@ def _reader_ranking_reason(
     principal: Optional[Dict[str, str]],
     kb: Dict[str, Any],
     interests: Optional[Dict[str, int]] = None,
+    affinity_match: float = 0.0,
+    is_platform_trending: bool = False,
 ) -> Tuple[str, str]:
+    if is_platform_trending:
+        return (
+            "Trending today",
+            "High platform-wide engagement and trust today; refreshed daily for the reader feed.",
+        )
     if principal and principal.get("user_id") and str(kb.get("owner_id", "")).strip() in _subscribed_author_ids_set(
         runtime, principal["user_id"]
     ):
         return ("Because you subscribed", "You follow this author, so their public knowledgebases are boosted in your feed.")
+    if affinity_match >= 0.28:
+        return (
+            "Matched to your interests",
+            "Topics align with your profile, likes, saves, or selected categories.",
+        )
     if int(kb.get("query_count", 0)) >= 10:
         return ("Trending platform-wide", "This KB is receiving comparatively high query activity across the platform.")
     haystack = " ".join(
@@ -1166,6 +1249,8 @@ def _annotate_kb_for_reader(
     kb: Dict[str, Any],
     *,
     interests: Optional[Dict[str, int]] = None,
+    affinity_match: float = 0.0,
+    is_platform_trending: bool = False,
 ) -> Dict[str, Any]:
     row = dict(kb)
     if principal and principal.get("user_id"):
@@ -1175,9 +1260,17 @@ def _annotate_kb_for_reader(
         row["is_liked"] = kb_id in set(_user_liked_kb_ids(runtime, principal["user_id"]))
         row["is_saved"] = kb_id in set(_user_saved_kb_ids(runtime, principal["user_id"]))
         row["user_vote"] = runtime.kb_votes.get(kb_id, {}).get(str(principal["user_id"])) or None
-    reason, reason_detail = _reader_ranking_reason(runtime, principal=principal, kb=kb, interests=interests)
+    reason, reason_detail = _reader_ranking_reason(
+        runtime,
+        principal=principal,
+        kb=kb,
+        interests=interests,
+        affinity_match=affinity_match,
+        is_platform_trending=is_platform_trending,
+    )
     row["ranking_reason"] = reason
     row["ranking_reason_detail"] = reason_detail
+    row["reader_affinity_match"] = round(float(affinity_match), 4)
     return row
 
 
@@ -1214,6 +1307,68 @@ def _thread_manageable_by(principal: Dict[str, str], runtime: "WebApiState", thr
         if kb and _kb_manageable_by(principal, kb):
             return True
     return False
+
+
+def _thread_participant_ids(runtime: "WebApiState", thread_id: str, meta: Dict[str, Any]) -> set:
+    ids = {str(x).strip() for x in (meta.get("participant_ids") or []) if str(x).strip()}
+    for msg in runtime.thread_messages.get(thread_id, []):
+        aid = str(msg.get("author_id", "")).strip()
+        if aid and aid != "assistant-expertease":
+            ids.add(aid)
+    cb = str(meta.get("created_by", "")).strip()
+    if cb:
+        ids.add(cb)
+    return ids
+
+
+def _user_participates_in_thread(runtime: "WebApiState", principal: Dict[str, str], thread_id: str, meta: Dict[str, Any]) -> bool:
+    uid = str(principal.get("user_id", "")).strip()
+    if not uid:
+        return False
+    return uid in _thread_participant_ids(runtime, thread_id, meta)
+
+
+def _thread_linked_author_work(runtime: "WebApiState", principal: Dict[str, str], meta: Dict[str, Any]) -> bool:
+    """Discussions tied to this user's authored KBs or reader chats on those KBs."""
+    uid = str(principal.get("user_id", "")).strip()
+    if not uid:
+        return False
+    for kb_id in meta.get("kb_ids") or []:
+        kb = runtime.kb_records.get(str(kb_id))
+        if kb and str(kb.get("owner_id", "")).strip() == uid:
+            return True
+    refs = meta.get("references") or {}
+    if str(refs.get("kb_author_id", "")).strip() == uid:
+        return True
+    chat_id = refs.get("chat_id")
+    if chat_id:
+        chat = runtime.chat_rooms.get(str(chat_id))
+        if chat:
+            kb_id = str(chat.get("kb_id") or "")
+            kb = runtime.kb_records.get(kb_id)
+            if kb and str(kb.get("owner_id", "")).strip() == uid:
+                return True
+    return False
+
+
+def _thread_body_preview(runtime: "WebApiState", thread_id: str, max_chars: int = 200) -> str:
+    for msg in runtime.thread_messages.get(thread_id, []):
+        if str(msg.get("author_id", "")).strip() == "assistant-expertease":
+            continue
+        text = str(msg.get("content", "")).strip()
+        if text:
+            return _truncate_text(text, max_chars=max_chars)
+    return ""
+
+
+def _thread_updated_at_iso(runtime: "WebApiState", thread_id: str, meta: Dict[str, Any]) -> str:
+    base = str(meta.get("updated_at") or meta.get("created_at") or "").strip() or _now_iso()
+    msgs = runtime.thread_messages.get(thread_id, [])
+    if msgs:
+        last_t = str(msgs[-1].get("created_at", "")).strip()
+        if last_t and last_t > base:
+            return last_t
+    return base
 
 
 def _thread_helper_message(runtime: "WebApiState", *, thread_id: str, trigger_text: str) -> str:
@@ -1764,6 +1919,8 @@ def _persist_runtime_state(state: WebApiState) -> None:
         "kb_activity_by_day": state.kb_activity_by_day,
         "kb_trust_history": state.kb_trust_history,
         "author_reputation_history": state.author_reputation_history,
+        "category_registry": state.category_registry,
+        "feed_trending_snapshot": state.feed_trending_snapshot,
     }
     os.makedirs(os.path.dirname(state.state_file) or ".", exist_ok=True)
     with open(state.state_file, "w", encoding="utf-8") as handle:
@@ -1802,6 +1959,8 @@ def _load_runtime_state(state: WebApiState) -> bool:
     state.kb_activity_by_day = dict(payload.get("kb_activity_by_day", {}))
     state.kb_trust_history = dict(payload.get("kb_trust_history", {}))
     state.author_reputation_history = dict(payload.get("author_reputation_history", {}))
+    state.category_registry = dict(payload.get("category_registry", {}))
+    state.feed_trending_snapshot = dict(payload.get("feed_trending_snapshot", {}))
     for thread in payload.get("threads", []):
         thread_id = str(thread.get("thread_id", "")).strip()
         if not thread_id:
@@ -1844,8 +2003,18 @@ def _ensure_user_profile_fields(state: WebApiState) -> None:
     for user in state.users.values():
         user.setdefault("bio", "")
         user.setdefault("location", "")
+        user.setdefault("reader_interests_narrative", "")
+        user.setdefault("reader_platform_goals", "")
+        user.setdefault("reader_preferred_category_slugs", [])
+        user.setdefault("reader_rag_preferences", {})
         user["bio"] = str(user.get("bio", "") or "")
         user["location"] = str(user.get("location", "") or "")
+        user["reader_interests_narrative"] = str(user.get("reader_interests_narrative", "") or "")
+        user["reader_platform_goals"] = str(user.get("reader_platform_goals", "") or "")
+        if not isinstance(user.get("reader_preferred_category_slugs"), list):
+            user["reader_preferred_category_slugs"] = []
+        if not isinstance(user.get("reader_rag_preferences"), dict):
+            user["reader_rag_preferences"] = {}
         if "author_opted_in" not in user:
             canon = _canonical_role(str(user.get("role", "reader")))
             # Legacy authors are treated as having opted in; admins keep studio via role, not public author flag.
@@ -2292,6 +2461,10 @@ def create_app() -> FastAPI:
             "author_opted_in_at": str(user.get("author_opted_in_at", "") or ""),
             "created_at": str(user.get("created_at", "") or ""),
             "avatar_url": str(user.get("avatar_url", "") or ""),
+            "reader_interests_narrative": str(user.get("reader_interests_narrative", "") or ""),
+            "reader_platform_goals": str(user.get("reader_platform_goals", "") or ""),
+            "reader_preferred_category_slugs": list(user.get("reader_preferred_category_slugs") or []),
+            "reader_rag_preferences": dict(user.get("reader_rag_preferences") or {}),
         }
 
     def _public_memberships(runtime: WebApiState, user_id: str) -> List[Dict[str, Any]]:
@@ -2445,6 +2618,40 @@ def create_app() -> FastAPI:
             if len(loc) > 200:
                 raise HTTPException(status_code=400, detail="Location is too long")
             user["location"] = loc
+        if body.reader_interests_narrative is not None:
+            nar = body.reader_interests_narrative.strip()
+            if len(nar) > 8000:
+                raise HTTPException(status_code=400, detail="Interests narrative is too long")
+            user["reader_interests_narrative"] = nar
+        if body.reader_platform_goals is not None:
+            goals = body.reader_platform_goals.strip()
+            if len(goals) > 4000:
+                raise HTTPException(status_code=400, detail="Platform goals text is too long")
+            user["reader_platform_goals"] = goals
+        if body.reader_preferred_category_slugs is not None:
+            raw_slugs = [slugify_category(str(s)) for s in body.reader_preferred_category_slugs if str(s).strip()]
+            user["reader_preferred_category_slugs"] = list(dict.fromkeys(raw_slugs))[:24]
+        if body.reader_rag_preferences is not None:
+            pref = dict(user.get("reader_rag_preferences") or {})
+            rm = body.reader_rag_preferences
+            patch = rm.model_dump(exclude_unset=True) if hasattr(rm, "model_dump") else rm.dict(exclude_unset=True)
+            for k, v in patch.items():
+                if k == "tone" and (v is None or str(v).strip() == ""):
+                    pref.pop("tone", None)
+                    continue
+                if v is None:
+                    continue
+                if k == "tone" and str(v) not in {"beginner", "concise", "expert"}:
+                    raise HTTPException(status_code=400, detail="Invalid reader RAG tone")
+                if k == "assistant_mode" and str(v).strip() and str(v) not in {
+                    "core-rag",
+                    "reader-personal",
+                    "reader-guide",
+                    "public-guide",
+                }:
+                    raise HTTPException(status_code=400, detail="Invalid reader assistant_mode default")
+                pref[k] = v
+            user["reader_rag_preferences"] = pref
         _persist_runtime_state(runtime)
         active_tenant = principal["tenant_id"]
         active_role = _canonical_role(str(principal["role"]))
@@ -2999,6 +3206,7 @@ def create_app() -> FastAPI:
         principal_user = runtime.users.get(principal.get("user_id", ""))
         owner_uid = str(principal.get("user_id", "")).strip() or "u-001"
         kb_id = f"kb-{uuid4().hex[:8]}"
+        norm_tags = normalize_tag_list([str(t) for t in (body.tags or [])])
         payload = {
             "kb_id": kb_id,
             "name": body.name,
@@ -3012,7 +3220,7 @@ def create_app() -> FastAPI:
             "trust_value": 0.5,
             "doc_count": 0,
             "query_count": 0,
-            "tags": body.tags,
+            "tags": norm_tags,
             "is_public": True,
             "tenant_id": owner_uid,
             "created_at": _now_iso(),
@@ -3022,6 +3230,7 @@ def create_app() -> FastAPI:
         runtime.kb_records[kb_id] = payload
         runtime.documents[kb_id] = []
         runtime.ingestion_events[kb_id] = []
+        _register_new_kb_categories(runtime, norm_tags, str(body.domain or ""))
         _emit_usage(
             runtime,
             event_type="kb.create",
@@ -3420,8 +3629,20 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="Chat not found")
         return runtime.chat_messages.get(chat_id, [])
 
+    @app.get("/api/categories")
+    def list_categories(request: Request) -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
+        seed_builtin_registry(runtime.category_registry)
+        return list_categories_public(runtime.category_registry)
+
     @app.get("/api/feed/knowledgebases")
-    def feed_knowledgebases(request: Request, limit: int = 20) -> List[Dict[str, Any]]:
+    def feed_knowledgebases(
+        request: Request,
+        limit: int = 20,
+        category: Optional[str] = Query(None, description="Category slug (from GET /api/categories); omit for all"),
+    ) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="kb.read")
@@ -3430,33 +3651,119 @@ def create_app() -> FastAPI:
             user_id=str(principal.get("user_id", "")),
             tenant_id=principal["tenant_id"],
         )
-        subscribed_authors = _subscribed_author_ids_set(runtime, str(principal.get("user_id", "")))
+        cat_slug = (category or "").strip().casefold()
+        if cat_slug in {"", "all"}:
+            cat_slug = ""
+        runtime.feed_trending_snapshot = ensure_trend_snapshot(
+            runtime.feed_trending_snapshot,
+            runtime.kb_records,
+            runtime.user_likes,
+            runtime.user_saved,
+        )
+        snap = runtime.feed_trending_snapshot
+        trending_ids = set(str(x) for x in (snap.get("trending_ids") or []))
+        uid = str(principal.get("user_id", "")).strip()
+        user_row = runtime.users.get(uid) or {}
+        affinity_slugs = compute_reader_category_affinity(
+            user=user_row,
+            category_registry=runtime.category_registry,
+            liked_kb_ids=_user_liked_kb_ids(runtime, uid),
+            saved_kb_ids=_user_saved_kb_ids(runtime, uid),
+            kb_records=runtime.kb_records,
+        )
         rows = []
         for kb in runtime.kb_records.values():
             if not _kb_visible_to(runtime, principal, kb):
                 continue
-            score = _rank_kb_for_user(state=runtime, principal=principal, kb=kb, interests=interests)
-            score += _kb_discoverability_score(kb) * 0.25
-            if str(kb.get("owner_id", "")).strip() != str(principal.get("user_id", "")).strip():
-                score += 0.04
-            if str(kb.get("owner_id", "")).strip() in subscribed_authors:
-                score += 0.3
-            rows.append(
-                {
-                    **_annotate_kb_for_reader(runtime, principal, kb, interests=interests),
-                    "personalization_score": round(score, 3),
-                }
-            )
-        rows.sort(key=lambda item: float(item.get("personalization_score", 0.0)), reverse=True)
+            if cat_slug and not kb_matches_category_slug(
+                list(kb.get("tags") or []),
+                str(kb.get("domain") or "") or None,
+                cat_slug,
+            ):
+                continue
+            kid = str(kb.get("kb_id", "")).strip()
+            aff = kb_affinity_match(kb, affinity_slugs)
+            _, tboost = trend_rank_and_boost(kid, snap)
+            trust = float(kb.get("trust_score", 50) or 50)
+            disc = _kb_discoverability_score(kb)
+            sub = _kb_subscription_score(runtime, uid, kb) if uid else 0.0
+            is_trend = kid in trending_ids
+            if cat_slug:
+                score = personalization_score_category_feed(
+                    trust_score=trust,
+                    affinity_match=aff,
+                    trend_boost=tboost,
+                    discoverability=disc,
+                )
+                sk = sort_key_all(score, trust, aff, kid)
+            else:
+                score = personalization_score_all_feed(
+                    trust_score=trust,
+                    affinity_match=aff,
+                    trend_boost=tboost,
+                    subscribed_boost=sub,
+                    self_penalty=0.0,
+                    discoverability=disc,
+                )
+                sk = sort_key_all(score, trust, aff, kid)
+            row = {
+                **_annotate_kb_for_reader(
+                    runtime,
+                    principal,
+                    kb,
+                    interests=interests,
+                    affinity_match=aff,
+                    is_platform_trending=is_trend,
+                ),
+                "personalization_score": score,
+                "is_platform_trending": is_trend,
+                "_sort": sk,
+            }
+            rows.append(row)
+        rows.sort(key=lambda item: item.get("_sort") or (0.0, 0.0, 0.0, ""))
+        for r in rows:
+            r.pop("_sort", None)
         return rows[: max(1, min(limit, 100))]
 
     @app.get("/api/feed/threads")
-    def feed_threads(request: Request, limit: int = 20) -> List[Dict[str, Any]]:
+    def feed_threads(
+        request: Request,
+        limit: int = 20,
+        category: Optional[str] = Query(None, description="Category slug; omit for all"),
+        view: str = Query(
+            "explore",
+            description="explore = not yet participated; social = participated; author = linked to your KBs/chats; my_ideas = your thread posts",
+        ),
+    ) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="community.read")
+        cat_slug = (category or "").strip().casefold()
+        if cat_slug in {"", "all"}:
+            cat_slug = ""
+        v = (view or "explore").strip().casefold()
+        if v not in {"explore", "social", "author", "my_ideas"}:
+            raise HTTPException(status_code=400, detail="Invalid view; use explore, social, author, or my_ideas")
         rows = _list_threads_for(principal, runtime)
-        rows.sort(
+        filtered: List[Dict[str, Any]] = []
+        for r in rows:
+            tid = str(r.get("thread_id", ""))
+            meta = runtime.thread_meta.get(tid, {})
+            participates = bool(r.get("user_participates"))
+            is_author_work = bool(r.get("linked_author_work"))
+            src = str(meta.get("discussion_source", "community") or "community")
+            if v == "explore" and participates:
+                continue
+            if v == "social" and not participates:
+                continue
+            if v == "author" and not is_author_work:
+                continue
+            if v == "my_ideas" and (src != "idea_post" or str(meta.get("created_by", "")).strip() != str(principal.get("user_id", "")).strip()):
+                continue
+            filtered.append(r)
+        if cat_slug:
+            filtered = [r for r in filtered if thread_matches_category_slug(list(r.get("tags") or []), cat_slug)]
+        filtered.sort(
             key=lambda item: (
                 int(item.get("message_count", 0)),
                 int(item.get("validation_count", 0)) - int(item.get("rejection_count", 0)),
@@ -3464,7 +3771,7 @@ def create_app() -> FastAPI:
             ),
             reverse=True,
         )
-        return rows[: max(1, min(limit, 100))]
+        return filtered[: max(1, min(limit, 100))]
 
     @app.post("/api/query/ask")
     def ask(body: AskBody, request: Request) -> Dict[str, Any]:
@@ -3477,7 +3784,8 @@ def create_app() -> FastAPI:
             if not chat or not _chat_visible_to(principal, chat):
                 raise HTTPException(status_code=404, detail="Chat not found")
         text = body.query
-        options = body.options or {}
+        user_for_prefs = runtime.users.get(str(principal.get("user_id", "")).strip()) or {}
+        options = merge_reader_rag_options(body.options or {}, user_for_prefs)
         assistant_mode = str(options.get("assistant_mode", "core-rag")).strip() or "core-rag"
         if options.get("opposing_views"):
             text += " opposing views"
@@ -3897,22 +4205,30 @@ def create_app() -> FastAPI:
             messages = runtime.thread_messages.get(thread.thread_id, [])
             if not _thread_visible_to(principal, runtime, meta):
                 continue
+            tid = thread.thread_id
+            kb_ids = [str(x) for x in (meta.get("kb_ids") or []) if str(x).strip()]
+            participants = _thread_participant_ids(runtime, tid, meta)
+            updated_at = _thread_updated_at_iso(runtime, tid, meta)
             result.append(
                 {
-                    "thread_id": thread.thread_id,
+                    "thread_id": tid,
                     "title": thread.title,
                     "status": "resolved" if thread.metadata.get("resolved") else thread.status.value,
                     "atom_ids": thread.atom_ids,
-                    "kb_ids": meta.get("kb_ids", ["kb-001"]),
+                    "kb_ids": kb_ids,
                     "tags": thread.tags,
                     "created_by": meta.get("created_by", "u-001"),
                     "created_by_name": meta.get("created_by_name", "User"),
                     "created_at": meta.get("created_at", _now_iso()),
-                    "updated_at": _now_iso(),
+                    "updated_at": updated_at,
+                    "discussion_source": str(meta.get("discussion_source", "community") or "community"),
+                    "body_preview": _thread_body_preview(runtime, tid),
+                    "user_participates": _user_participates_in_thread(runtime, principal, tid, meta),
+                    "linked_author_work": _thread_linked_author_work(runtime, principal, meta),
                     "is_public": bool(meta.get("is_public", True)),
-                    "can_resolve": _thread_manageable_by(principal, runtime, thread.thread_id),
+                    "can_resolve": _thread_manageable_by(principal, runtime, tid),
                     "message_count": len(messages),
-                    "participant_count": max(1, len({m["author_id"] for m in messages}) if messages else 1),
+                    "participant_count": max(1, len(participants)),
                     "validation_count": 0,
                     "rejection_count": 0,
                     "linked_claims": [a for a in thread.atom_ids[:2]],
@@ -3948,29 +4264,50 @@ def create_app() -> FastAPI:
             }
             if any(doc_id not in doc_pool for doc_id in body.referenced_doc_ids):
                 raise HTTPException(status_code=400, detail="Referenced documents must belong to selected KBs")
+        src = str(body.discussion_source or "community").strip().casefold()
+        if src not in {"community", "idea_post"}:
+            raise HTTPException(status_code=400, detail="discussion_source must be community or idea_post")
+        if src == "idea_post" and not str(body.content or "").strip():
+            raise HTTPException(status_code=400, detail="Thread posts (idea_post) require non-empty content")
+        if src == "idea_post" and body.kb_ids:
+            raise HTTPException(status_code=400, detail="Thread posts cannot be tied to knowledge bases; omit kb_ids")
         principal_user = runtime.users.get(principal.get("user_id", ""))
         created_by = principal_user["user_id"] if principal_user else body.created_by
         created_by_name = principal_user["name"] if principal_user else body.created_by_name
         thread_id = f"th-{uuid4().hex[:8]}"
+        norm_thread_tags = normalize_tag_list([str(t) for t in (body.tags or [])])
         runtime.service.create_thread(
             ThreadRequest(
                 thread_id=thread_id,
                 atom_ids=body.atom_ids,
                 title=body.title,
-                tags=body.tags,
+                tags=norm_thread_tags,
             )
         )
-        runtime.thread_messages[thread_id] = []
+        _register_new_kb_categories(runtime, norm_thread_tags, "")
+        now = _now_iso()
+        otids = (
+            list(
+                dict.fromkeys(
+                    str(runtime.kb_records.get(str(kb_id), {}).get("tenant_id", principal["tenant_id"]))
+                    for kb_id in body.kb_ids
+                    if str(kb_id).strip()
+                )
+            )
+            if body.kb_ids
+            else [principal["tenant_id"]]
+        )
         runtime.thread_meta[thread_id] = {
-            "kb_ids": body.kb_ids,
+            "kb_ids": list(body.kb_ids or []),
             "created_by": created_by,
             "created_by_name": created_by_name,
             "tenant_id": principal["tenant_id"],
-            "owner_tenant_ids": list(
-                dict.fromkeys(str(runtime.kb_records.get(kb_id, {}).get("tenant_id", principal["tenant_id"])) for kb_id in body.kb_ids)
-            ),
+            "owner_tenant_ids": otids,
             "is_public": True,
-            "created_at": _now_iso(),
+            "created_at": now,
+            "updated_at": now,
+            "discussion_source": src,
+            "participant_ids": [created_by],
             "references": {
                 "kb_author_id": body.kb_author_id,
                 "chat_id": body.chat_id,
@@ -3979,6 +4316,22 @@ def create_app() -> FastAPI:
                 "reference_note": body.reference_note,
             },
         }
+        initial_msgs: List[Dict[str, Any]] = []
+        if src == "idea_post":
+            initial_msgs.append(
+                {
+                    "message_id": f"m-{uuid4().hex[:8]}",
+                    "thread_id": thread_id,
+                    "author_id": created_by,
+                    "author_name": created_by_name,
+                    "author_trust": "trusted",
+                    "content": str(body.content or "").strip(),
+                    "message_type": "comment",
+                    "created_at": now,
+                    "upvotes": 0,
+                }
+            )
+        runtime.thread_messages[thread_id] = initial_msgs
         _emit_usage(
             runtime,
             event_type="thread.create",
@@ -4028,19 +4381,25 @@ def create_app() -> FastAPI:
         thread = getattr(runtime.service.community, "store", None).get_thread(thread_id)
         if thread:
             thread.metadata["resolution_note"] = body.note
+        res_now = _now_iso()
+        res_author = str(principal_user["user_id"] if principal_user else "u-001").strip()
         runtime.thread_messages.setdefault(thread_id, []).append(
             {
                 "message_id": f"m-{uuid4().hex[:8]}",
                 "thread_id": thread_id,
-                "author_id": principal_user["user_id"] if principal_user else "u-001",
+                "author_id": res_author,
                 "author_name": principal_user["name"] if principal_user else "Moderator",
                 "author_trust": "verified",
                 "content": f"Resolution: {body.note}",
                 "message_type": "resolution",
-                "created_at": _now_iso(),
+                "created_at": res_now,
                 "upvotes": 0,
             }
         )
+        meta_res = runtime.thread_meta.setdefault(thread_id, {})
+        prev_pr = [str(x).strip() for x in (meta_res.get("participant_ids") or []) if str(x).strip()]
+        meta_res["participant_ids"] = list(dict.fromkeys([*prev_pr, res_author]))
+        meta_res["updated_at"] = res_now
         _emit_usage(
             runtime,
             event_type="thread.resolve",
@@ -4072,6 +4431,7 @@ def create_app() -> FastAPI:
         _apply_rate_limit(runtime, request, bucket="threads.write")
         meta = _visible_thread_meta(runtime, principal, thread_id)
         principal_user = runtime.users.get(principal.get("user_id", ""))
+        now = _now_iso()
         message = {
             "message_id": f"m-{uuid4().hex[:8]}",
             "thread_id": thread_id,
@@ -4080,10 +4440,14 @@ def create_app() -> FastAPI:
             "author_trust": "trusted",
             "content": body.content,
             "message_type": "comment",
-            "created_at": _now_iso(),
+            "created_at": now,
             "upvotes": 0,
         }
         runtime.thread_messages.setdefault(thread_id, []).append(message)
+        uid = str(message["author_id"]).strip()
+        prev_p = [str(x).strip() for x in (meta.get("participant_ids") or []) if str(x).strip()]
+        meta["participant_ids"] = list(dict.fromkeys([*prev_p, uid]))
+        meta["updated_at"] = now
         if "@expertease" in body.content.lower():
             assistant = {
                 "message_id": f"m-{uuid4().hex[:8]}",

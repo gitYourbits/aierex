@@ -20,13 +20,17 @@ export const threadService = {
     ensureBackend();
     return apiClient.get<ThreadMessage[]>(`/threads/${thread_id}/messages`);
   },
-  createThread: async (data: Partial<Thread>): Promise<Thread> => {
+  createThread: async (
+    data: Partial<Thread> & { discussion_source?: "community" | "idea_post"; content?: string },
+  ): Promise<Thread> => {
     ensureBackend();
     return apiClient.post<Thread>("/threads", {
       title: data.title ?? "New Thread",
       kb_ids: data.kb_ids ?? [],
       atom_ids: data.atom_ids ?? [],
       tags: data.tags ?? [],
+      discussion_source: data.discussion_source ?? "community",
+      content: data.content,
       kb_author_id: data.metadata?.references?.kb_author_id,
       chat_id: data.metadata?.references?.chat_id,
       chat_message_id: data.metadata?.references?.chat_message_id,
@@ -38,11 +42,10 @@ export const threadService = {
     ensureBackend();
     return apiClient.post<Thread>(`/threads/${thread_id}/resolve`, { note });
   },
-  postMessage: async (thread_id: string, content: string, authorId = "u-001"): Promise<ThreadMessage> => {
+  postMessage: async (thread_id: string, content: string): Promise<ThreadMessage> => {
     ensureBackend();
     return apiClient.post<ThreadMessage>(`/threads/${thread_id}/messages`, {
       content,
-      author_id: authorId,
     });
   },
 };

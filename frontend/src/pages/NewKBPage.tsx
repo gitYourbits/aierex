@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
+import { categoryService } from "@/services/categoryService";
+import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
+import type { CategoryOption } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,12 +24,20 @@ export default function NewKBPage() {
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
   const [creating, setCreating] = useState(false);
+  const [categorySuggestions, setCategorySuggestions] = useState<CategoryOption[]>([]);
+
+  useEffect(() => {
+    categoryService
+      .list()
+      .then(setCategorySuggestions)
+      .catch(() => setCategorySuggestions(BUILTIN_CATEGORY_FALLBACK));
+  }, []);
 
   const addTag = () => {
-    const next = tagInput.trim();
-    if (!next || tags.includes(next)) {
-      return;
-    }
+    const next = tagInput.trim().replace(/^#+/u, "").trim();
+    if (!next) return;
+    const dup = tags.some((t) => t.trim().toLowerCase() === next.toLowerCase());
+    if (dup) return;
     setTags((prev) => [...prev, next]);
     setTagInput("");
   };
@@ -105,7 +116,29 @@ export default function NewKBPage() {
         </div>
 
         <div className="space-y-2">
-          <Label>Tags</Label>
+          <Label>Tags / categories</Label>
+          <p className="text-xs text-muted-foreground">
+            Optional hashtags. Similar spellings and casing merge into one category for the whole platform (e.g.{" "}
+            <span className="font-medium text-foreground">#Career</span>, <span className="font-medium text-foreground">career</span>).
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {(categorySuggestions.length ? categorySuggestions : BUILTIN_CATEGORY_FALLBACK).map((c) => {
+              const taken = tags.some((t) => t.trim().toLowerCase() === c.label.toLowerCase());
+              return (
+                <Button
+                  key={c.slug}
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 text-xs"
+                  disabled={taken}
+                  onClick={() => setTags((prev) => [...prev, c.label])}
+                >
+                  + {c.label}
+                </Button>
+              );
+            })}
+          </div>
           <div className="flex gap-2">
             <Input
               value={tagInput}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { threadService } from "@/services/threadService";
 import type { Thread, ThreadMessage } from "@/types";
 import { ThreadStatusPill } from "@/components/shared/ThreadStatusPill";
@@ -8,12 +8,25 @@ import { Button } from "@/components/ui/button";
 import { SkeletonList } from "@/components/shared/StateComponents";
 import { cn } from "@/lib/utils";
 import { ArrowLeft, CheckCircle, XCircle, GitMerge, ThumbsUp, Send } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+
+type DiscussionLocationState = { discussionBack?: string };
 
 export default function ThreadDetailPage() {
   const { thread_id } = useParams<{ thread_id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { toast } = useToast();
+  const discussionBack = (location.state as DiscussionLocationState | null)?.discussionBack ?? "/community";
+  const backLabel =
+    discussionBack === "/home"
+      ? "Home feed"
+      : discussionBack === "/threads"
+        ? "Threads"
+        : discussionBack === "/discussions"
+          ? "Author discussions"
+          : "Discussions";
   const [thread, setThread] = useState<Thread | null>(null);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,19 +80,47 @@ export default function ThreadDetailPage() {
   if (!thread) return <div className="p-6 text-muted-foreground">Thread not found.</div>;
   const canResolve = Boolean(thread.can_resolve);
 
+  const src = String(thread.discussion_source ?? "community");
+
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-6">
-      <button onClick={() => navigate("/community")} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
-        <ArrowLeft className="h-4 w-4" />Back to Threads
+    <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-6">
+      <button
+        type="button"
+        onClick={() => navigate(discussionBack)}
+        className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Back to {backLabel}
       </button>
 
-      <div className="rounded-xl border bg-card p-6 space-y-4">
+      <div className="rounded-xl border border-border bg-card p-5 md:p-6 space-y-4 shadow-sm">
         <div className="flex items-start justify-between gap-3 flex-wrap">
-          <h1 className="text-xl font-bold leading-snug flex-1">{thread.title}</h1>
+          <div className="space-y-2 min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {src === "idea_post" ? (
+                <Badge variant="secondary" className="text-[10px] font-medium">
+                  Thread post
+                </Badge>
+              ) : null}
+              {(thread.kb_ids ?? []).length > 0 ? (
+                <Badge variant="outline" className="text-[10px] font-medium">
+                  KB-linked
+                </Badge>
+              ) : null}
+            </div>
+            <h1 className="text-xl font-bold leading-snug text-foreground">{thread.title}</h1>
+          </div>
           <ThreadStatusPill status={thread.status} />
         </div>
         <div className="flex gap-2 flex-wrap">
-          {thread.tags.map((tag) => <span key={tag} className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">{tag}</span>)}
+          {thread.tags.map((tag) => (
+            <span
+              key={tag}
+              className="text-xs border border-border bg-muted/50 text-muted-foreground px-2.5 py-0.5 rounded-full"
+            >
+              {tag}
+            </span>
+          ))}
         </div>
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <span>{thread.participant_count} participants</span>
@@ -134,12 +175,19 @@ export default function ThreadDetailPage() {
 
       {/* Messages */}
       <div className="space-y-3">
-        <h2 className="font-semibold">Discussion ({messages.length})</h2>
+        <h2 className="font-semibold text-foreground">Discussion ({messages.length})</h2>
         {messages.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground text-sm">No messages yet. Start the discussion.</div>
         ) : (
           messages.map((msg) => (
-            <div key={msg.message_id} className={cn("rounded-xl border bg-card p-4 space-y-2", msg.message_type === "validation" && "border-l-4", msg.validation?.accepted ? "border-l-confidence-high" : msg.validation?.accepted === false ? "border-l-confidence-low" : "")}>
+            <div
+              key={msg.message_id}
+              className={cn(
+                "rounded-xl border border-border bg-card p-4 space-y-2 shadow-sm",
+                msg.message_type === "validation" && "border-l-4",
+                msg.validation?.accepted ? "border-l-confidence-high" : msg.validation?.accepted === false ? "border-l-confidence-low" : "",
+              )}
+            >
               <div className="flex items-center gap-2 flex-wrap">
                 <div className="w-6 h-6 rounded-full bg-gradient-primary flex items-center justify-center text-xs font-bold text-white">{msg.author_name[0]}</div>
                 <span className="text-sm font-medium">{msg.author_name}</span>
@@ -164,10 +212,11 @@ export default function ThreadDetailPage() {
 
       {/* Reply composer */}
       {thread.status !== "resolved" && thread.status !== "closed" && (
-        <div className="rounded-xl border bg-card p-4 space-y-3">
-          <h3 className="text-sm font-semibold">Add to Discussion</h3>
-          <p className="text-xs text-muted-foreground">
-            Mention <code>@expertease</code> in a message to trigger the bounded thread helper with thread and linked-KB context.
+        <div className="rounded-xl border border-border bg-card p-4 space-y-3 shadow-sm">
+          <h3 className="text-sm font-semibold text-foreground">Add to discussion</h3>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Mention <code className="text-foreground bg-muted px-1 rounded">@expertease</code> for the bounded thread helper
+            (linked KB context when applicable). A dedicated in-discussion assistant is planned next.
           </p>
           <textarea
             value={newMessage}

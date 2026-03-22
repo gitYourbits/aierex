@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { threadService } from "@/services/threadService";
-import { apiClient } from "@/services/apiClient";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import type { Thread, Knowledgebase, KBDocument } from "@/types";
 import { DiscussionThreadCard } from "@/components/shared/DiscussionThreadCard";
@@ -12,9 +11,8 @@ import { cn } from "@/lib/utils";
 import { MessageSquare, Plus, Search } from "lucide-react";
 
 /**
- * Combined public discussions/threads page. Same view as the Discussions section
- * on the Home feed: platform-wide threads for the current tenant. Accessible from
- * Social → Discussions in the sidebar.
+ * Social → Discussions: threads you have participated in (started or replied).
+ * Platform-wide discovery lives on Home → Discussions; short standalone posts live under Social → Threads.
  */
 export default function CommunityPage() {
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -32,11 +30,14 @@ export default function CommunityPage() {
   const navigate = useNavigate();
   const basePath = "/community";
 
+  const kbNameMap = useMemo(() => new Map(kbs.map((kb) => [kb.kb_id, kb.name])), [kbs]);
+
   useEffect(() => {
-    apiClient
-      .get<Thread[]>("/feed/threads")
+    setLoading(true);
+    knowledgebaseService
+      .feedThreads({ view: "social" })
       .then((data) => setThreads(data))
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load threads."))
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load discussions."))
       .finally(() => setLoading(false));
     knowledgebaseService
       .list()
@@ -57,7 +58,10 @@ export default function CommunityPage() {
   }, [selectedKbId]);
 
   const filtered = threads.filter((t) => {
-    const matchesSearch = t.title.toLowerCase().includes(search.toLowerCase()) || t.tags.some((tag) => tag.toLowerCase().includes(search.toLowerCase()));
+    const matchesSearch =
+      t.title.toLowerCase().includes(search.toLowerCase()) ||
+      (t.body_preview ?? "").toLowerCase().includes(search.toLowerCase()) ||
+      t.tags.some((tag) => tag.toLowerCase().includes(search.toLowerCase()));
     const matchesStatus = statusFilter === "all" || t.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -65,10 +69,11 @@ export default function CommunityPage() {
   const handleCreate = async () => {
     if (!newTitle.trim()) return;
     try {
-      const payload: Partial<Thread> = {
-        title: newTitle,
+      const thread = await threadService.createThread({
+        title: newTitle.trim(),
+        discussion_source: "community",
         kb_ids: selectedKbId ? [selectedKbId] : [],
-        tags: ["community"],
+        tags: selectedKbId ? ["community", "kb-linked"] : ["community"],
         metadata: {
           priority: "medium",
           references: {
@@ -76,17 +81,16 @@ export default function CommunityPage() {
             reference_note: referenceNote.trim() || undefined,
           },
         },
-      };
-      const thread = await threadService.createThread(payload);
+      });
       setThreads((prev) => [thread, ...prev]);
       setShowCreate(false);
       setNewTitle("");
       setSelectedKbId("");
       setSelectedDocId("");
       setReferenceNote("");
-      navigate(`${basePath}/${thread.thread_id}`);
+      navigate(`${basePath}/${thread.thread_id}`, { state: { discussionBack: "/community" } });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create thread.");
+      setError(err instanceof Error ? err.message : "Failed to create discussion.");
     }
   };
 
@@ -95,25 +99,44 @@ export default function CommunityPage() {
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
           <h1 className="text-xl font-bold text-foreground">Discussions</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Platform-wide discussions and threads. Same view as the Discussions section on your Home feed.
+          <p className="text-sm text-muted-foreground mt-1 max-w-xl leading-relaxed">
+            Conversations you&apos;ve joined — as starter or participant. To browse everything on the platform before
+            joining, use{" "}
+            <Link to="/home" className="text-primary font-medium hover:underline">
+              Home → Discussions
+            </Link>
+            . For short standalone posts, use{" "}
+            <Link to="/threads" className="text-primary font-medium hover:underline">
+              Social → Threads
+            </Link>
+            .
           </p>
         </div>
-        <Button onClick={() => setShowCreate(true)} className="gap-2"><Plus className="h-4 w-4" />New Thread</Button>
+        <Button onClick={() => setShowCreate(true)} className="gap-2 shrink-0">
+          <Plus className="h-4 w-4" />
+          Start discussion
+        </Button>
       </div>
-      {error && <p className="text-sm text-confidence-low">{error}</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
 
       {showCreate && (
-        <div className="rounded-xl border bg-card p-5 space-y-3 animate-fade-in">
-          <h3 className="font-semibold">Create New Thread</h3>
-          <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Thread title — describe the claim or dispute..." />
+        <div className="rounded-xl border border-border bg-card p-5 space-y-3 shadow-sm animate-fade-in">
+          <h3 className="font-semibold text-foreground">Start a discussion</h3>
+          <p className="text-xs text-muted-foreground">
+            Optional links to a knowledge base or document. For ideas without KBs, use Threads instead.
+          </p>
+          <Input
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder="Title — what are you opening for discussion?"
+          />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             <select
-              className="w-full border rounded px-3 py-2 bg-background text-sm"
+              className="w-full border border-border rounded-md px-3 py-2 bg-background text-sm text-foreground"
               value={selectedKbId}
               onChange={(e) => setSelectedKbId(e.target.value)}
             >
-              <option value="">Optional: Reference knowledgebase</option>
+              <option value="">Optional: link a knowledge base</option>
               {kbs.map((kb) => (
                 <option key={kb.kb_id} value={kb.kb_id}>
                   {kb.name}
@@ -121,12 +144,12 @@ export default function CommunityPage() {
               ))}
             </select>
             <select
-              className="w-full border rounded px-3 py-2 bg-background text-sm"
+              className="w-full border border-border rounded-md px-3 py-2 bg-background text-sm text-foreground"
               value={selectedDocId}
               onChange={(e) => setSelectedDocId(e.target.value)}
               disabled={!selectedKbId}
             >
-              <option value="">Optional: Reference specific document</option>
+              <option value="">Optional: link a document</option>
               {docs.map((doc) => (
                 <option key={doc.doc_id} value={doc.doc_id}>
                   {doc.title}
@@ -134,14 +157,19 @@ export default function CommunityPage() {
               ))}
             </select>
             <Input
+              className="md:col-span-2"
               value={referenceNote}
               onChange={(e) => setReferenceNote(e.target.value)}
-              placeholder="Optional: caveat / claim reference note"
+              placeholder="Optional context or claim note"
             />
           </div>
           <div className="flex gap-2">
-            <Button onClick={handleCreate} disabled={!newTitle.trim()}>Create Thread</Button>
-            <Button variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>
+            <Button onClick={handleCreate} disabled={!newTitle.trim()}>
+              Create
+            </Button>
+            <Button variant="outline" onClick={() => setShowCreate(false)}>
+              Cancel
+            </Button>
           </div>
         </div>
       )}
@@ -149,29 +177,45 @@ export default function CommunityPage() {
       <div className="flex flex-wrap gap-3">
         <div className="relative flex-1 max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input placeholder="Search threads..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 h-9" />
+          <Input placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 h-9" />
         </div>
         <div className="flex gap-2 flex-wrap">
           {["all", "open", "contested", "resolved", "closed"].map((s) => (
-            <button key={s} onClick={() => setStatusFilter(s)}
-              className={cn("px-3 h-9 text-sm rounded-lg border transition-colors capitalize",
-                statusFilter === s ? "bg-primary text-primary-foreground border-primary" : "bg-background text-muted-foreground border-border hover:bg-muted"
-              )}>
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStatusFilter(s)}
+              className={cn(
+                "px-3 h-9 text-sm rounded-lg border transition-colors capitalize",
+                statusFilter === s
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-background text-muted-foreground border-border hover:bg-muted",
+              )}
+            >
               {s}
             </button>
           ))}
         </div>
       </div>
 
-      {loading ? <SkeletonList count={4} /> : filtered.length === 0 ? (
-        <EmptyState icon={MessageSquare} title="No threads found" description="Be the first to open a discussion thread." action={{ label: "Create Thread", onClick: () => setShowCreate(true) }} />
+      {loading ? (
+        <SkeletonList count={4} />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          icon={MessageSquare}
+          title="No discussions yet"
+          description="When you start or reply to a thread, it appears here. Explore open topics from Home, or post a thread from Social → Threads."
+          action={{ label: "Go to Home", onClick: () => navigate("/home") }}
+        />
       ) : (
         <div className="space-y-3">
           {filtered.map((t) => (
             <DiscussionThreadCard
               key={t.thread_id}
               thread={t}
-              onClick={() => navigate(`${basePath}/${t.thread_id}`)}
+              kbNameMap={kbNameMap}
+              detailed
+              onClick={() => navigate(`${basePath}/${t.thread_id}`, { state: { discussionBack: "/community" } })}
             />
           ))}
         </div>

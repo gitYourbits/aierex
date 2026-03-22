@@ -1,4 +1,4 @@
-import type { Knowledgebase, KBDocument, KBIngestionEvent, LinkedAuthor, PublicAuthorCard, TrustSignal } from "@/types";
+import type { Knowledgebase, KBDocument, KBIngestionEvent, LinkedAuthor, PublicAuthorCard, Thread, TrustSignal } from "@/types";
 import { apiClient } from "./apiClient";
 import { getOrCreateViewerFingerprint } from "@/utils/viewerFingerprint";
 
@@ -9,9 +9,22 @@ function ensureBackend(): void {
 }
 
 export const knowledgebaseService = {
-  feed: async (): Promise<Knowledgebase[]> => {
+  feed: async (params?: { category?: string }): Promise<Knowledgebase[]> => {
     ensureBackend();
-    return apiClient.get<Knowledgebase[]>("/feed/knowledgebases");
+    const c = params?.category?.trim();
+    const q = c ? `?category=${encodeURIComponent(c)}` : "";
+    return apiClient.get<Knowledgebase[]>(`/feed/knowledgebases${q}`);
+  },
+  /**
+   * Thread feeds: explore (Home, not participated), social (participated), author (your KB-linked), my_ideas (your thread posts).
+   */
+  feedThreads: async (params?: { category?: string; view?: "explore" | "social" | "author" | "my_ideas" }): Promise<Thread[]> => {
+    ensureBackend();
+    const sp = new URLSearchParams();
+    if (params?.category?.trim()) sp.set("category", params.category.trim());
+    if (params?.view) sp.set("view", params.view);
+    const q = sp.toString();
+    return apiClient.get<Thread[]>(`/feed/threads${q ? `?${q}` : ""}`);
   },
   getPublicLanding: async (): Promise<{ hot_kbs: Knowledgebase[]; hot_authors: LinkedAuthor[]; discussion_topics: { topic: string; score: number }[] }> => {
     ensureBackend();

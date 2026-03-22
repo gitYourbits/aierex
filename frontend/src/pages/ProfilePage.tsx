@@ -5,6 +5,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 import { ProfileFieldsForm } from "@/components/profile/ProfileFieldsForm";
+import { ReaderPreferencesForm } from "@/components/profile/ReaderPreferencesForm";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { subscriptionService } from "@/services/subscriptionService";
 import { cn } from "@/lib/utils";
@@ -124,6 +125,15 @@ export default function ProfilePage() {
           </div>
         </div>
         <ProfileFieldsForm title="" />
+      </div>
+
+      <div
+        className={cn(
+          "rounded-xl border bg-card p-5 md:p-6 shadow-sm space-y-4",
+          "border-border",
+        )}
+      >
+        <ReaderPreferencesForm />
       </div>
     </div>
   );

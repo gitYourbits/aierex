@@ -15,6 +15,21 @@ export type KBStatus = "active" | "indexing" | "draft" | "error";
 
 export type TrustTier = "verified" | "trusted" | "provisional" | "contested";
 
+/** Platform category (slug in URLs, canonical label for display). */
+export interface CategoryOption {
+  slug: string;
+  label: string;
+  builtin: boolean;
+}
+
+/** Saved defaults for core-RAG / KB Q&A (merged into query options for reader flows). */
+export interface ReaderRagPreferences {
+  tone?: "beginner" | "concise" | "expert";
+  step_by_step?: boolean;
+  opposing_views?: boolean;
+  assistant_mode?: QueryOptions["assistant_mode"];
+}
+
 // ---- Auth ----
 export interface AuthUser {
   user_id: string;
@@ -33,6 +48,14 @@ export interface AuthUser {
   author_opted_in_at?: string;
   created_at?: string;
   memberships?: UserMembership[];
+  /** Free-text interests for deterministic category affinity (feed personalization). */
+  reader_interests_narrative?: string;
+  /** Why the user is on the platform (merged into affinity signals). */
+  reader_platform_goals?: string;
+  /** Explicit category slugs to boost in the reader feed. */
+  reader_preferred_category_slugs?: string[];
+  /** Defaults merged into KB Q&A / core-RAG options. */
+  reader_rag_preferences?: ReaderRagPreferences;
 }
 
 export interface UserMembership {
@@ -258,6 +281,10 @@ export interface Knowledgebase {
   personalization_score?: number;
   ranking_reason?: string;
   ranking_reason_detail?: string;
+  /** Platform-wide daily trending snapshot (UTC). */
+  is_platform_trending?: boolean;
+  /** True when this KB matches the current reader's affinity signals. */
+  reader_affinity_match?: boolean;
   tenant_id: string;
   created_at: string;
   updated_at: string;
@@ -278,6 +305,8 @@ export interface ThreadMessage {
   upvotes: number;
 }
 
+export type DiscussionSource = "community" | "idea_post";
+
 export interface Thread {
   thread_id: string;
   title: string;
@@ -294,6 +323,13 @@ export interface Thread {
   validation_count: number;
   rejection_count: number;
   linked_claims: string[];
+  /** How the discussion was started (idea_post = Social → Threads). */
+  discussion_source?: DiscussionSource | string;
+  /** First human message preview for cards. */
+  body_preview?: string;
+  /** Present in feed payloads for filtering (optional on detail). */
+  user_participates?: boolean;
+  linked_author_work?: boolean;
   is_public?: boolean;
   can_resolve?: boolean;
   resolution_note?: string;

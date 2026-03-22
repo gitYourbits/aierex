@@ -1,4 +1,4 @@
-import type { AuthUser, Tenant, UserMembership } from "@/types";
+import type { AuthUser, ReaderRagPreferences, Tenant, UserMembership } from "@/types";
 import { apiClient } from "./apiClient";
 
 const DEFAULT_USER: AuthUser = {
@@ -158,7 +158,15 @@ export const authService = {
     notify();
     return user;
   },
-  updateProfile: async (body: { name?: string; bio?: string; location?: string }): Promise<AuthUser> => {
+  updateProfile: async (body: {
+    name?: string;
+    bio?: string;
+    location?: string;
+    reader_interests_narrative?: string;
+    reader_platform_goals?: string;
+    reader_preferred_category_slugs?: string[];
+    reader_rag_preferences?: Partial<ReaderRagPreferences> & { tone?: ReaderRagPreferences["tone"] | null };
+  }): Promise<AuthUser> => {
     ensureBackend();
     const payload = await apiClient.patch<{
       user: AuthUser;

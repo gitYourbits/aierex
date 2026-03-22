@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { threadService } from "@/services/threadService";
-import { authService } from "@/services/authService";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import type { Thread, Knowledgebase } from "@/types";
-import { ThreadCard } from "@/components/shared/ThreadCard";
+import { DiscussionThreadCard } from "@/components/shared/DiscussionThreadCard";
 import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
 import { Input } from "@/components/ui/input";
 import { MessageSquare, Search } from "lucide-react";
 
+/**
+ * Author Studio → Discussions: threads linked to this author's knowledge bases or reader chats on those KBs.
+ */
 export default function AuthorDiscussionsPage() {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [loading, setLoading] = useState(true);
@@ -17,13 +18,15 @@ export default function AuthorDiscussionsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [kbs, setKbs] = useState<Knowledgebase[]>([]);
   const navigate = useNavigate();
-  const user = authService.getCurrentUser();
 
   const kbNameMap = useMemo(() => new Map(kbs.map((kb) => [kb.kb_id, kb.name])), [kbs]);
-  const myKbIds = useMemo(() => new Set(kbs.map((kb) => kb.kb_id)), [kbs]);
 
   useEffect(() => {
-    Promise.all([threadService.list(), knowledgebaseService.list()])
+    setLoading(true);
+    Promise.all([
+      knowledgebaseService.feedThreads({ view: "author" }),
+      knowledgebaseService.list({ scope: "owned" }),
+    ])
       .then(([threadList, kbList]) => {
         setThreads(threadList);
         setKbs(kbList);
@@ -32,40 +35,33 @@ export default function AuthorDiscussionsPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const authorDiscussions = useMemo(() => {
-    return threads.filter((t) => {
-      const createdByMe = String(t.created_by) === String(user.user_id);
-      const touchesMyKb = (t.kb_ids ?? []).some((kbId) => myKbIds.has(kbId));
-      const mentionsMe =
-        t.metadata?.references?.kb_author_id != null &&
-        String(t.metadata.references.kb_author_id) === String(user.user_id);
-      return createdByMe || touchesMyKb || mentionsMe;
-    });
-  }, [threads, user.user_id, myKbIds]);
-
-  const filtered = authorDiscussions.filter((t) => {
+  const filtered = threads.filter((t) => {
     const matchesSearch =
       t.title.toLowerCase().includes(search.toLowerCase()) ||
+      (t.body_preview ?? "").toLowerCase().includes(search.toLowerCase()) ||
       t.tags.some((tag) => tag.toLowerCase().includes(search.toLowerCase()));
     const matchesStatus = statusFilter === "all" || t.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl mx-auto">
+    <div className="p-4 md:p-6 max-w-5xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">Author Discussions</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Discussions that start with your knowledge bases or mention you as the author.
+        <h1 className="text-2xl font-bold text-foreground tracking-tight">Discussions on your work</h1>
+        <p className="text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
+          Discussions that reference your knowledge bases or reader chats scoped to them — including platform-wide
+          questions that surfaced from your content. This is separate from{" "}
+          <span className="text-foreground font-medium">Social → Discussions</span> (what you joined as a reader) and{" "}
+          <span className="text-foreground font-medium">Home → Discussions</span> (open exploration).
         </p>
       </div>
-      {error && <p className="text-sm text-confidence-low">{error}</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
 
       <div className="flex flex-wrap gap-3">
         <div className="relative flex-1 max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search discussions..."
+            placeholder="Search…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9 h-9"
@@ -75,6 +71,7 @@ export default function AuthorDiscussionsPage() {
           {["all", "open", "contested", "resolved", "closed"].map((s) => (
             <button
               key={s}
+              type="button"
               onClick={() => setStatusFilter(s)}
               className={`px-3 h-9 text-sm rounded-lg border transition-colors capitalize ${
                 statusFilter === s
@@ -93,17 +90,18 @@ export default function AuthorDiscussionsPage() {
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={MessageSquare}
-          title="No discussions yet"
-          description="Discussions tied to your knowledge bases or that mention you will appear here."
+          title="No discussions on your work yet"
+          description="When readers link chats or discussions to your KBs, they will show up here."
         />
       ) : (
         <div className="space-y-3">
           {filtered.map((t) => (
-            <ThreadCard
+            <DiscussionThreadCard
               key={t.thread_id}
               thread={t}
               kbNameMap={kbNameMap}
-              onClick={() => navigate(`/community/${t.thread_id}`)}
+              detailed
+              onClick={() => navigate(`/community/${t.thread_id}`, { state: { discussionBack: "/discussions" } })}
             />
           ))}
         </div>

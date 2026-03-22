@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
+import { categoryService } from "@/services/categoryService";
 import { trustService } from "@/services/trustService";
-import { apiClient } from "@/services/apiClient";
 import { likesService } from "@/services/likesService";
 import { savedService } from "@/services/savedService";
 import { useAuth } from "@/hooks/useAuth";
@@ -16,19 +16,10 @@ import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
 import { ChevronUp, ChevronDown, ChevronRight, Search, MessageSquare, Bookmark, Share2, Users, Zap, CheckCircle, ShieldCheck, Upload, AlertTriangle, Sparkles, Heart } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
+import type { CategoryOption } from "@/types";
 
-const CATEGORY_ALL = "All";
-const DEFAULT_CATEGORIES = [
-  CATEGORY_ALL,
-  "Career",
-  "Relationships",
-  "Health",
-  "Money",
-  "Education",
-  "Immigration",
-  "Technology",
-  "Business",
-];
+const CATEGORY_ALL_LABEL = "All";
 
 type HomeSection = "knowledgebases" | "discussions" | "authors";
 
@@ -77,11 +68,13 @@ function typeLabelForActivity(type: ActivityItem["type"]) {
 }
 
 export default function HomeFeedPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const historyMode = searchParams.get("sort") === "history";
 
   const navigate = useNavigate();
   const { tenant } = useAuth();
+
+  const categorySlug = (searchParams.get("category") ?? "").trim().toLowerCase();
 
   const [items, setItems] = useState<Knowledgebase[]>([]);
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -91,7 +84,7 @@ export default function HomeFeedPage() {
   const [historyLoading, setHistoryLoading] = useState(false);
 
   const [search, setSearch] = useState(searchParams.get("q") ?? "");
-  const [category, setCategory] = useState(searchParams.get("category") ?? CATEGORY_ALL);
+  const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([]);
 
   const [section, setSection] = useState<HomeSection>("knowledgebases");
   const [likeBusyKbId, setLikeBusyKbId] = useState<string | null>(null);
@@ -99,21 +92,32 @@ export default function HomeFeedPage() {
 
   useEffect(() => {
     setSearch(searchParams.get("q") ?? "");
-    setCategory(searchParams.get("category") ?? CATEGORY_ALL);
   }, [searchParams]);
+
+  useEffect(() => {
+    categoryService
+      .list()
+      .then(setCategoryOptions)
+      .catch(() => setCategoryOptions(BUILTIN_CATEGORY_FALLBACK));
+  }, []);
 
   useEffect(() => {
     if (historyMode) return;
     void Promise.all([
-      knowledgebaseService.feed().catch(() => [] as Knowledgebase[]),
-      apiClient.get<Thread[]>("/feed/threads").catch(() => [] as Thread[]),
+      knowledgebaseService.feed(categorySlug ? { category: categorySlug } : undefined).catch(() => [] as Knowledgebase[]),
+      knowledgebaseService
+        .feedThreads({
+          view: "explore",
+          ...(categorySlug ? { category: categorySlug } : {}),
+        })
+        .catch(() => [] as Thread[]),
       trustService.getAuthorTrust({ discovery: true }).catch(() => [] as AuthorTrust[]),
     ]).then(([kbs, th, auth]) => {
       setItems(kbs);
       setThreads(th);
       setAuthors(auth);
     });
-  }, [historyMode, tenant?.tenant_id]);
+  }, [historyMode, tenant?.tenant_id, categorySlug]);
 
   useEffect(() => {
     if (!historyMode) return;
@@ -126,35 +130,30 @@ export default function HomeFeedPage() {
       .finally(() => setHistoryLoading(false));
   }, [historyMode, tenant?.tenant_id]);
 
-  const categories = useMemo(() => {
-    const fromData = new Set<string>();
-    items.forEach((kb) => {
-      if (kb.domain?.trim()) fromData.add(kb.domain.trim());
-      (kb.tags ?? []).forEach((t) => t.trim() && fromData.add(t.trim()));
-    });
-    const combined = [CATEGORY_ALL, ...DEFAULT_CATEGORIES.filter((c) => c !== CATEGORY_ALL), ...Array.from(fromData)];
-    return Array.from(new Set(combined));
-  }, [items]);
+  const setCategoryInUrl = (slug: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        const s = slug.trim().toLowerCase();
+        if (!s || s === "all") next.delete("category");
+        else next.set("category", s);
+        return next;
+      },
+      { replace: true },
+    );
+  };
 
   const filteredKnowledgebases = useMemo(() => {
     const q = search.trim().toLowerCase();
     let list = items.filter((kb) =>
       `${kb.name} ${kb.description ?? ""} ${kb.domain ?? ""} ${(kb.tags ?? []).join(" ")}`.toLowerCase().includes(q),
     );
-    if (category !== CATEGORY_ALL) {
-      list = list.filter(
-        (kb) =>
-          kb.domain?.toLowerCase() === category.toLowerCase() ||
-          (kb.tags ?? []).some((t) => t.toLowerCase() === category.toLowerCase()),
-      );
-    }
-    // Feed ordering placeholder: use personalization_score if present, otherwise fallback to query_count.
     list = [...list].sort(
       (a, b) =>
         (b.personalization_score ?? b.query_count ?? 0) - (a.personalization_score ?? a.query_count ?? 0),
     );
     return list;
-  }, [items, search, category]);
+  }, [items, search]);
 
   const handleFeedLike = async (e: React.MouseEvent, kb: Knowledgebase) => {
     e.preventDefault();
@@ -198,14 +197,9 @@ export default function HomeFeedPage() {
       const hay = `${t.title ?? ""} ${t.created_by_name ?? ""} ${(t.tags ?? []).join(" ")}`.toLowerCase();
       return q ? hay.includes(q) : true;
     });
-    if (category !== CATEGORY_ALL) {
-      const cat = category.toLowerCase();
-      list = list.filter((t) => (t.tags ?? []).some((tag) => tag.toLowerCase() === cat));
-    }
-    // Threads ordering placeholder: discussion momentum.
     list = [...list].sort((a, b) => (b.message_count + b.validation_count) - (a.message_count + a.validation_count));
     return list;
-  }, [threads, search, category]);
+  }, [threads, search]);
 
   const filteredAuthors = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -303,18 +297,29 @@ export default function HomeFeedPage() {
           }
         }}
       >
-        {categories.slice(0, 14).map((cat) => (
+        <button
+          type="button"
+          onClick={() => setCategoryInUrl("")}
+          className={`shrink-0 rounded-full border px-3 py-1 text-xs transition-colors ${
+            !categorySlug
+              ? "bg-background text-foreground border-foreground/30"
+              : "bg-muted/50 text-muted-foreground border-transparent hover:bg-muted hover:text-foreground"
+          }`}
+        >
+          {CATEGORY_ALL_LABEL}
+        </button>
+        {(categoryOptions.length ? categoryOptions : BUILTIN_CATEGORY_FALLBACK).slice(0, 24).map((c) => (
           <button
-            key={cat}
+            key={c.slug}
             type="button"
-            onClick={() => setCategory(cat)}
+            onClick={() => setCategoryInUrl(c.slug)}
             className={`shrink-0 rounded-full border px-3 py-1 text-xs transition-colors ${
-              category === cat
+              categorySlug === c.slug.toLowerCase()
                 ? "bg-background text-foreground border-foreground/30"
                 : "bg-muted/50 text-muted-foreground border-transparent hover:bg-muted hover:text-foreground"
             }`}
           >
-            {cat}
+            {c.label}
           </button>
         ))}
       </div>
@@ -373,7 +378,19 @@ export default function HomeFeedPage() {
                       <p className="text-xs text-muted-foreground">
                         {kb.domain || "General"} · {kb.owner_name || "Author"} · {formatDate(kb.updated_at)}
                       </p>
-                      <p className="font-medium text-foreground mt-0.5">{kb.name}</p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                        <p className="font-medium text-foreground">{kb.name}</p>
+                        {kb.is_platform_trending ? (
+                          <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-medium">
+                            Trending
+                          </Badge>
+                        ) : null}
+                        {kb.reader_affinity_match ? (
+                          <Badge variant="outline" className="h-5 px-1.5 text-[10px] font-medium">
+                            For you
+                          </Badge>
+                        ) : null}
+                      </div>
                       <div className="flex flex-wrap gap-1.5 mt-2">
                         {(kb.tags ?? []).slice(0, 4).map((tag) => (
                           <span key={tag} className="text-xs rounded-full border bg-muted px-2.5 py-0.5 text-muted-foreground">
@@ -431,16 +448,23 @@ export default function HomeFeedPage() {
 
         {section === "discussions" && (
           <>
+            <p className="text-sm text-muted-foreground -mt-1 mb-3 max-w-2xl leading-relaxed">
+              Explore platform-wide discussions you haven&apos;t joined yet. After you participate, they appear under{" "}
+              <span className="text-foreground font-medium">Social → Discussions</span>. Short standalone posts start in{" "}
+              <span className="text-foreground font-medium">Social → Threads</span>.
+            </p>
             {filteredThreads.map((t) => (
               <DiscussionThreadCard
                 key={t.thread_id}
                 thread={t}
-                onClick={() => navigate(`/community/${t.thread_id}`)}
+                detailed
+                onClick={() => navigate(`/community/${t.thread_id}`, { state: { discussionBack: "/home" } })}
               />
             ))}
             {filteredThreads.length === 0 && (
-              <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
-                No discussions match your filters. Try a different category or search.
+              <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+                No discussions to explore with the current filters. Try another category or check Social → Discussions for
+                threads you&apos;ve joined.
               </div>
             )}
           </>
