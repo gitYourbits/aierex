@@ -31,6 +31,7 @@ import LikesPage from "./pages/LikesPage";
 import SavedPage from "./pages/SavedPage";
 import SettingsPage from "./pages/SettingsPage";
 import ProfilePage from "./pages/ProfilePage";
+import NotificationsPage from "./pages/NotificationsPage";
 import { RequireAuthorStudio } from "./components/auth/RequireAuthorStudio";
 import NotFound from "./pages/NotFound";
 import LoginPage from "./pages/LoginPage";
@@ -168,6 +169,7 @@ const App = () => {
                   <Route path="/likes" element={<LikesPage />} />
                   <Route path="/saved" element={<SavedPage />} />
                   <Route path="/profile" element={<ProfilePage />} />
+                  <Route path="/notifications" element={<NotificationsPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="/explore" element={<AuthorExplorePage />} />
 

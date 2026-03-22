@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+from pathlib import Path
 import time
 from urllib import error as urllib_error
 from urllib import request as urllib_request
@@ -39,6 +40,7 @@ from expertease.impl import (
 from expertease.document_extract import extract_upload_text
 from expertease.public_guide import get_public_guide_context, public_guide_answer
 from expertease.trust_store import SqliteTrustStore
+from expertease.notification_store import SqliteNotificationStore
 from expertease.trust_reputation_engine import (
     append_daily_history,
     auth_viewer_key,
@@ -396,6 +398,10 @@ class ResolveThreadBody(BaseModel):
     note: str = "Resolved by reviewer."
 
 
+class NotificationReadBody(BaseModel):
+    read: bool = True
+
+
 class PostMessageBody(BaseModel):
     content: str
     author_id: str = "u-001"
@@ -448,6 +454,7 @@ class WebApiState:
     user_likes: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     user_saved: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     trust_store: Optional[SqliteTrustStore] = None
+    notification_store: Optional[SqliteNotificationStore] = None
     chat_rooms: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     chat_messages: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     state_file: str = ""
@@ -520,6 +527,10 @@ def _build_service() -> WebApiState:
     state.state_file = os.getenv("EXPERTEASE_STATE_FILE", "").strip()
     trust_db_path = os.getenv("EXPERTEASE_TRUST_DB_PATH", ".tmp/expertease_trust.db")
     state.trust_store = SqliteTrustStore(trust_db_path)
+    notifications_db = os.getenv("EXPERTEASE_NOTIFICATIONS_DB_PATH", "").strip()
+    if not notifications_db:
+        notifications_db = str(Path(trust_db_path).resolve().parent / "expertease_notifications.db")
+    state.notification_store = SqliteNotificationStore(notifications_db)
     loaded = _load_runtime_state(state)
     if not loaded:
         if _env_true("EXPERTEASE_SEED_AUTH_DEMO", default=not _strict_production()):
@@ -1369,6 +1380,96 @@ def _thread_updated_at_iso(runtime: "WebApiState", thread_id: str, meta: Dict[st
         if last_t and last_t > base:
             return last_t
     return base
+
+
+def _thread_record_title(runtime: "WebApiState", thread_id: str) -> str:
+    store = getattr(runtime.service.community, "store", None)
+    if not store:
+        return "Discussion"
+    th = store.get_thread(thread_id)
+    if th:
+        return str(th.title or "Discussion").strip() or "Discussion"
+    return "Discussion"
+
+
+def _emit_discussion_notifications(
+    runtime: "WebApiState",
+    *,
+    thread_id: str,
+    meta: Dict[str, Any],
+    actor_id: str,
+    actor_name: str,
+    content: str,
+    kind: str = "discussion_message",
+) -> None:
+    """Notify participants (except actor) and linked KB owners when a human posts or resolves."""
+    ns = runtime.notification_store
+    if not ns:
+        return
+    aid = str(actor_id).strip()
+    if not aid or aid == "assistant-expertease":
+        return
+    recipients: Set[str] = set()
+    for uid in _thread_participant_ids(runtime, thread_id, meta):
+        u = str(uid).strip()
+        if u and u != aid and u != "assistant-expertease":
+            recipients.add(u)
+    for kb_id in meta.get("kb_ids") or []:
+        kb = runtime.kb_records.get(str(kb_id))
+        if kb:
+            oid = str(kb.get("owner_id", "")).strip()
+            if oid and oid != aid:
+                recipients.add(oid)
+    if not recipients:
+        return
+    title_display = _thread_record_title(runtime, thread_id)
+    preview = _truncate_text(str(content or "").strip(), max_chars=220)
+    card_title = _truncate_text(f"{actor_name or 'Someone'} · {title_display}", 120)
+    card_detail = preview if preview else "Open the discussion to read more."
+    href = f"/community/{thread_id}"
+    for rid in recipients:
+        if rid not in runtime.users:
+            continue
+        ns.insert(
+            user_id=rid,
+            kind=str(kind)[:64],
+            title=card_title,
+            body=card_detail,
+            href=href,
+            context={"thread_id": thread_id, "actor_id": aid, "thread_title": title_display},
+        )
+
+
+def _emit_document_indexed_notification(
+    runtime: "WebApiState",
+    *,
+    kb_id: str,
+    doc_id: str,
+    doc_title: str,
+    owner_id: str,
+    extraction_status: str = "ok",
+) -> None:
+    ns = runtime.notification_store
+    if not ns:
+        return
+    oid = str(owner_id).strip()
+    if not oid:
+        return
+    kb = runtime.kb_records.get(kb_id) or {}
+    kb_name = str(kb.get("name", kb_id))
+    title = _truncate_text(f"Document ready · {kb_name}", 120)
+    detail = f"“{_truncate_text(doc_title, 100)}” is indexed and ready to query."
+    if extraction_status == "fallback_no_text":
+        detail += " Text extraction was limited — review the document if retrieval seems weak."
+    href = f"/knowledgebases/{kb_id}/manage"
+    ns.insert(
+        user_id=oid,
+        kind="document_ready",
+        title=title,
+        body=detail,
+        href=href,
+        context={"kb_id": kb_id, "doc_id": doc_id},
+    )
 
 
 def _thread_helper_message(runtime: "WebApiState", *, thread_id: str, trigger_text: str) -> str:
@@ -3501,6 +3602,16 @@ def create_app() -> FastAPI:
         runtime.kb_records[kb_id]["status"] = "active"
         runtime.kb_records[kb_id]["updated_at"] = _now_iso()
         runtime.kb_records[kb_id]["last_activity"] = _now_iso()
+        owner_uid = str(runtime.kb_records[kb_id].get("owner_id", "") or principal.get("user_id", "") or "").strip()
+        if owner_uid:
+            _emit_document_indexed_notification(
+                runtime,
+                kb_id=kb_id,
+                doc_id=doc_id,
+                doc_title=str(payload["title"]),
+                owner_id=owner_uid,
+                extraction_status=extraction_status,
+            )
         _emit_usage(
             runtime,
             event_type="ingest.document",
@@ -4400,6 +4511,15 @@ def create_app() -> FastAPI:
         prev_pr = [str(x).strip() for x in (meta_res.get("participant_ids") or []) if str(x).strip()]
         meta_res["participant_ids"] = list(dict.fromkeys([*prev_pr, res_author]))
         meta_res["updated_at"] = res_now
+        _emit_discussion_notifications(
+            runtime,
+            thread_id=thread_id,
+            meta=meta_res,
+            actor_id=res_author,
+            actor_name=str(principal_user["name"] if principal_user else "Moderator"),
+            content=f"Resolution: {body.note}",
+            kind="discussion_resolution",
+        )
         _emit_usage(
             runtime,
             event_type="thread.resolve",
@@ -4461,6 +4581,14 @@ def create_app() -> FastAPI:
                 "upvotes": 0,
             }
             runtime.thread_messages.setdefault(thread_id, []).append(assistant)
+        _emit_discussion_notifications(
+            runtime,
+            thread_id=thread_id,
+            meta=meta,
+            actor_id=str(message["author_id"]),
+            actor_name=str(message.get("author_name") or "Someone"),
+            content=str(message.get("content") or ""),
+        )
         _emit_usage(
             runtime,
             event_type="thread.message",
@@ -4478,6 +4606,57 @@ def create_app() -> FastAPI:
         )
         _persist_runtime_state(runtime)
         return message
+
+    @app.get("/api/notifications")
+    def list_notifications(
+        request: Request,
+        limit: int = Query(40, ge=1, le=200),
+        unread_only: bool = Query(False),
+    ) -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="notifications.read")
+        ns = runtime.notification_store
+        if not ns:
+            return []
+        uid = str(principal.get("user_id", "")).strip()
+        return ns.list_for_user(uid, limit=limit, unread_only=unread_only)
+
+    @app.get("/api/notifications/unread-count")
+    def notifications_unread_count(request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="notifications.read")
+        ns = runtime.notification_store
+        uid = str(principal.get("user_id", "")).strip()
+        n = ns.unread_count(uid) if ns else 0
+        return {"unread_count": n}
+
+    @app.patch("/api/notifications/{notification_id}")
+    def patch_notification(notification_id: str, body: NotificationReadBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="notifications.write")
+        ns = runtime.notification_store
+        if not ns:
+            raise HTTPException(status_code=503, detail="Notifications unavailable")
+        uid = str(principal.get("user_id", "")).strip()
+        if body.read:
+            ok = ns.mark_read(uid, notification_id)
+            return {"updated": ok}
+        return {"updated": False}
+
+    @app.post("/api/notifications/read-all")
+    def notifications_read_all(request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="notifications.write")
+        ns = runtime.notification_store
+        if not ns:
+            raise HTTPException(status_code=503, detail="Notifications unavailable")
+        uid = str(principal.get("user_id", "")).strip()
+        n = ns.mark_all_read(uid)
+        return {"marked": n}
 
     @app.get("/api/trust/authors")
     def trust_authors(

@@ -14,14 +14,14 @@ import { useTheme } from "@/lib/theme";
 import { useAuth } from "@/hooks/useAuth";
 import { authService } from "@/services/authService";
 import { apiClient } from "@/services/apiClient";
-
-const NOTIFICATION_COUNT = 0; // TBS: backend notification count
+import { useNotificationUnread } from "@/hooks/useNotificationUnread";
 
 export function TopBar() {
   const [searchQuery, setSearchQuery] = useState("");
   const { user } = useAuth();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
+  const unreadNotifications = useNotificationUnread(40000);
   const searchPlaceholder = "Search experiences, communities, people...";
 
   const handleSearch = async (e: React.FormEvent) => {
@@ -66,11 +66,16 @@ export function TopBar() {
         </form>
 
         <div className="flex items-center gap-0.5 shrink-0 ml-auto">
-          <Button variant="ghost" size="icon" className="relative h-9 w-9 shrink-0" onClick={() => { /* TBS: notifications */ }}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="relative h-9 w-9 shrink-0"
+            onClick={() => navigate("/notifications")}
+          >
             <Bell className="h-4 w-4" />
-            {NOTIFICATION_COUNT > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-medium text-destructive-foreground">
-                {NOTIFICATION_COUNT}
+            {unreadNotifications > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 px-0.5 items-center justify-center rounded-full bg-destructive text-[10px] font-medium text-destructive-foreground tabular-nums">
+                {unreadNotifications > 9 ? "9+" : unreadNotifications}
               </span>
             )}
             <span className="sr-only">Notifications</span>

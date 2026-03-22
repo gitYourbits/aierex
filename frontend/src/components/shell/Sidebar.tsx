@@ -7,6 +7,7 @@ import {
   Bookmark,
   Heart,
   MessageCircle,
+  Bell,
   Database,
   BarChart3,
   Shield,
@@ -125,7 +126,9 @@ export function Sidebar() {
           ? "discussions"
           : path.startsWith("/community")
             ? "community"
-            : path === "/subscriptions"
+            : path === "/notifications"
+          ? "notifications"
+          : path === "/subscriptions"
               ? "subscriptions"
               : path === "/likes"
                 ? "likes"
@@ -201,6 +204,7 @@ export function Sidebar() {
 
         <CollapsibleSection id="personal" label="Personal" open={sections.personal} onToggle={() => toggle("personal")}>
           <SidebarMenu>
+            {link("/notifications", "notifications", Bell, "Notifications")}
             {link("/subscriptions", "subscriptions", Bookmark, "Subscriptions")}
             {link("/likes", "likes", Heart, "Likes")}
             {link("/saved", "saved", Bookmark, "Saved")}

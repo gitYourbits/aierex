@@ -347,6 +347,23 @@ export interface Thread {
   };
 }
 
+/** In-app notification row from ``GET /api/notifications`` (no explicit “type” in UI). */
+export interface AppNotification {
+  notification_id: string;
+  created_at: string;
+  read: boolean;
+  title: string;
+  detail: string;
+  href: string;
+  context?: {
+    thread_id?: string;
+    thread_title?: string;
+    kb_id?: string;
+    doc_id?: string;
+    actor_id?: string;
+  };
+}
+
 /** You subscribe to an author (channel), not a separate workspace entity. */
 export interface Subscription {
   author_id: string;
