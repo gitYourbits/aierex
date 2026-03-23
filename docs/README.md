@@ -18,6 +18,7 @@ Modular docs aligned with the current product UX and backend. Start here, then o
 | Doc | Purpose |
 |-----|---------|
 | [`architecture.md`](./architecture.md) | System shape, modules, pipelines |
+| [`core_rag_current.md`](./core_rag_current.md) | Current core KB-doc pipeline (ingestion -> retrieval -> response) |
 | [`pageindex_core_rag_integration.md`](./pageindex_core_rag_integration.md) | PageIndex / RAG integration notes |
 
 ## API & SDK
@@ -33,9 +34,11 @@ Modular docs aligned with the current product UX and backend. Start here, then o
 |-----|---------|
 | [`env.md`](./env.md) | Environment variables |
 | [`production_setup.md`](./production_setup.md) | Production wiring |
+| [`local_end_to_end_runbook.md`](./local_end_to_end_runbook.md) | Local API+worker+DB end-to-end run instructions |
 | [`security_checklist.md`](./security_checklist.md) | Security review items |
 | [`launch_checklist.md`](./launch_checklist.md) | Go-live checklist |
 | [`production_fallbacks_and_limitations.md`](./production_fallbacks_and_limitations.md) | Fallback vs resilience vs stubs; strict-prod checklist |
+| [`core_rag_deployment_smoke_checklist.md`](./core_rag_deployment_smoke_checklist.md) | Deterministic deployment smoke checklist |
 
 ## Other
 

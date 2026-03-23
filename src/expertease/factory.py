@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from expertease.adapters import (
+    PostgresCoreStore,
     LocalSentenceTransformerEmbedder,
     Neo4jGraphIndex,
     OpenAIEmbedder,
     PostgresMetadataStore,
     QdrantVectorIndex,
+    RedisJobQueue,
     SqliteMetadataStore,
 )
 from expertease.config import AdapterConfig
@@ -77,4 +79,20 @@ def build_production_pipeline(config: AdapterConfig) -> DefaultPipeline:
         analysis_engine=SimpleAnalysis(),
         brain=SimpleBrain(),
         community=SimpleCommunity(),
+    )
+
+
+def build_core_store(config: AdapterConfig) -> PostgresCoreStore:
+    if not config.postgres_dsn:
+        raise NotImplementedError("EXPERTEASE_POSTGRES_DSN is required for core store.")
+    return PostgresCoreStore(config.postgres_dsn)
+
+
+def build_ingestion_queue(config: AdapterConfig) -> RedisJobQueue:
+    if not config.redis_url:
+        raise NotImplementedError("EXPERTEASE_REDIS_URL is required for ingestion queue.")
+    return RedisJobQueue(
+        config.redis_url,
+        queue_key=config.redis_jobs_key or "expertease:jobs:ingestion",
+        dlq_key=config.redis_jobs_dlq_key or "expertease:jobs:ingestion:dlq",
     )

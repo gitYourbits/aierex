@@ -224,13 +224,20 @@ export default function ChatListPage() {
         ) : (
           <div className="space-y-2">
             {filteredChats.map((chat) => (
-              <button
+              <div
                 key={chat.chat_id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={() => navigate(`/chats/${chat.chat_id}`)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    navigate(`/chats/${chat.chat_id}`);
+                  }
+                }}
                 className={cn(
                   "w-full rounded-xl border bg-card p-4 text-left shadow-sm transition-colors",
-                  "hover:border-primary/40 hover:bg-primary/5 flex items-center gap-3"
+                  "hover:border-primary/40 hover:bg-primary/5 flex items-center gap-3 cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring"
                 )}
               >
                 <div className="flex-1 min-w-0">
@@ -248,7 +255,7 @@ export default function ChatListPage() {
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>
-              </button>
+              </div>
             ))}
           </div>
         )}

@@ -1,26 +1,77 @@
-$env:PYTHONPATH = "src"
-$env:EXPERTEASE_SEED_AUTH_DEMO = "false"
-$env:EXPERTEASE_SEED_DEMO_DATA = "false"
-$env:EXPERTEASE_STRICT_TRUST_READS = "true"
-$env:EXPERTEASE_TRUST_DB_PATH = ".tmp/expertease_trust.db"
-$env:EXPERTEASE_STATE_FILE = ".tmp/expertease_state.json"
-$env:EXPERTEASE_REQUIRE_AUTH = "true"
-$env:EXPERTEASE_API_KEYS = "sdk-writer:t-001:writer,sdk-reader:t-001:reader"
-$env:EXPERTEASE_RATE_LIMIT_PER_MIN = "120"
-$env:EXPERTEASE_POSTGRES_DSN = "postgresql://expertease:expertease@localhost:5433/expertease"
-$env:EXPERTEASE_QDRANT_URL = "http://localhost:6333"
-$env:EXPERTEASE_QDRANT_COLLECTION = "expertease_prod"
-$env:EXPERTEASE_NEO4J_URI = "bolt://localhost:7687"
-$env:EXPERTEASE_NEO4J_USER = "neo4j"
-$env:EXPERTEASE_NEO4J_PASSWORD = "expertease123"
-$env:EXPERTEASE_LOCAL_EMBED_MODEL = "all-MiniLM-L6-v2"
+param(
+    [string]$EnvFile = ".env.local.backend",
+    [string]$BindHost = "127.0.0.1",
+    [int]$Port = 8000
+)
 
-$env:EXPERTEASE_ENABLE_LLM_SYNTHESIS = "true"
-$env:EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE = "hybrid"
-$env:EXPERTEASE_OPENAI_MODEL = "gpt-4.1-mini"
-$env:OPENAI_API_KEY = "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"
+$ErrorActionPreference = "Stop"
 
-$env:EXPERTEASE_ENABLE_PUBLIC_GUIDE_LLM = "true"
-$env:EXPERTEASE_PUBLIC_GUIDE_LLM_MODEL = "gpt-4.1-mini"
+function Set-EnvFromFile {
+    param([string]$Path)
+    if (-not (Test-Path $Path)) {
+        Write-Host "Env file not found: $Path" -ForegroundColor Yellow
+        return
+    }
+    Write-Host "Loading env from $Path" -ForegroundColor Cyan
+    Get-Content $Path | ForEach-Object {
+        $line = $_.Trim()
+        if (-not $line -or $line.StartsWith("#")) { return }
+        $parts = $line -split "=", 2
+        if ($parts.Count -ne 2) { return }
+        $key = $parts[0].Trim()
+        $value = $parts[1].Trim()
+        [Environment]::SetEnvironmentVariable($key, $value, "Process")
+    }
+}
 
-python -m uvicorn expertease.web_api:app --host 127.0.0.1 --port 8000
+function Set-EnvDefault {
+    param(
+        [string]$Key,
+        [string]$Value
+    )
+    $current = [Environment]::GetEnvironmentVariable($Key, "Process")
+    if ([string]::IsNullOrWhiteSpace($current)) {
+        [Environment]::SetEnvironmentVariable($Key, $Value, "Process")
+    }
+}
+
+Write-Host "Starting strict backend runner..." -ForegroundColor Green
+Set-EnvFromFile -Path $EnvFile
+
+# Required defaults for your local flow (containers up first, backend separate)
+Set-EnvDefault -Key "PYTHONPATH" -Value "src"
+Set-EnvDefault -Key "EXPERTEASE_SEED_AUTH_DEMO" -Value "false"
+Set-EnvDefault -Key "EXPERTEASE_SEED_DEMO_DATA" -Value "false"
+Set-EnvDefault -Key "EXPERTEASE_STRICT_TRUST_READS" -Value "true"
+Set-EnvDefault -Key "EXPERTEASE_REQUIRE_AUTH" -Value "true"
+Set-EnvDefault -Key "EXPERTEASE_RATE_LIMIT_PER_MIN" -Value "120"
+Set-EnvDefault -Key "EXPERTEASE_TRUST_DB_PATH" -Value ".tmp/expertease_trust.db"
+Set-EnvDefault -Key "EXPERTEASE_STATE_FILE" -Value ".tmp/expertease_state.json"
+
+# Core production path defaults
+Set-EnvDefault -Key "EXPERTEASE_POSTGRES_DSN" -Value "postgresql://expertease:expertease@localhost:5433/expertease"
+Set-EnvDefault -Key "EXPERTEASE_REDIS_URL" -Value "redis://localhost:6379/0"
+Set-EnvDefault -Key "EXPERTEASE_REDIS_JOBS_KEY" -Value "expertease:jobs:ingestion"
+Set-EnvDefault -Key "EXPERTEASE_REDIS_JOBS_DLQ_KEY" -Value "expertease:jobs:ingestion:dlq"
+Set-EnvDefault -Key "EXPERTEASE_ASYNC_INGESTION_ENABLED" -Value "true"
+Set-EnvDefault -Key "EXPERTEASE_QUERY_ROUTER_SPECIAL_FLOWS_ENABLED" -Value "true"
+Set-EnvDefault -Key "EXPERTEASE_OCR_ENABLED" -Value "true"
+Set-EnvDefault -Key "EXPERTEASE_OCR_PROVIDER" -Value "local_ocr"
+Set-EnvDefault -Key "EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE" -Value "hybrid"
+
+# Optional (leave empty unless needed)
+Set-EnvDefault -Key "EXPERTEASE_ENABLE_LLM_SYNTHESIS" -Value "false"
+Set-EnvDefault -Key "EXPERTEASE_OPENAI_MODEL" -Value "gpt-4.1-mini"
+Set-EnvDefault -Key "EXPERTEASE_ENABLE_PUBLIC_GUIDE_LLM" -Value "false"
+Set-EnvDefault -Key "EXPERTEASE_PUBLIC_GUIDE_LLM_MODEL" -Value "gpt-4.1-mini"
+
+# Never hardcode secrets here. Put OPENAI_API_KEY and API keys in env file.
+if ($env:EXPERTEASE_ENABLE_LLM_SYNTHESIS -eq "true" -and [string]::IsNullOrWhiteSpace($env:OPENAI_API_KEY)) {
+    Write-Host "Warning: LLM synthesis is enabled but OPENAI_API_KEY is empty." -ForegroundColor Yellow
+}
+
+Write-Host "Running DB migrations..." -ForegroundColor Cyan
+python scripts/run_migrations.py
+
+Write-Host "Starting API on $BindHost`:$Port" -ForegroundColor Cyan
+python -m uvicorn expertease.web_api:app --host $BindHost --port $Port

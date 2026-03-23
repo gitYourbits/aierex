@@ -1,4 +1,18 @@
 services:
+  redis:
+    image: redis:7
+    container_name: expertease-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   postgres:
     image: postgres:16
     container_name: expertease-postgres
@@ -40,8 +54,65 @@ services:
       timeout: 10s
       retries: 15
 
+  api:
+    image: python:3.12-slim
+    container_name: expertease-api
+    working_dir: /app
+    command: >
+      sh -c "pip install -e . &&
+             python scripts/run_migrations.py &&
+             uvicorn expertease.web_api:app --host 0.0.0.0 --port 8000"
+    volumes:
+      - ./:/app
+    environment:
+      PYTHONPATH: src
+      EXPERTEASE_POSTGRES_DSN: postgresql://expertease:expertease@postgres:5432/expertease
+      EXPERTEASE_REDIS_URL: redis://redis:6379/0
+      EXPERTEASE_ASYNC_INGESTION_ENABLED: "true"
+      EXPERTEASE_QUERY_ROUTER_SPECIAL_FLOWS_ENABLED: "true"
+      EXPERTEASE_OCR_ENABLED: "true"
+      EXPERTEASE_OCR_PROVIDER: local_ocr
+      EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE: hybrid
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/live', timeout=5)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  ingestion-worker:
+    image: python:3.12-slim
+    container_name: expertease-ingestion-worker
+    working_dir: /app
+    command: >
+      sh -c "pip install -e . &&
+             python -m expertease.workers.ingestion_worker --poll-interval-s 0.5"
+    volumes:
+      - ./:/app
+    environment:
+      PYTHONPATH: src
+      EXPERTEASE_POSTGRES_DSN: postgresql://expertease:expertease@postgres:5432/expertease
+      EXPERTEASE_REDIS_URL: redis://redis:6379/0
+      EXPERTEASE_REDIS_JOBS_KEY: expertease:jobs:ingestion
+      EXPERTEASE_REDIS_JOBS_DLQ_KEY: expertease:jobs:ingestion:dlq
+      EXPERTEASE_ASYNC_INGESTION_ENABLED: "true"
+      EXPERTEASE_OCR_ENABLED: "true"
+      EXPERTEASE_OCR_PROVIDER: local_ocr
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
 volumes:
   postgres_data:
+  redis_data:
   qdrant_data:
   neo4j_data:
 

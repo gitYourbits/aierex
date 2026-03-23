@@ -12,6 +12,7 @@ class Job:
     payload: dict
     attempts: int = 0
     last_error: Optional[str] = None
+    idempotency_key: Optional[str] = None
 
 
 @dataclass
@@ -35,6 +36,8 @@ class JobRunner:
     handler: Callable[[Job], None]
     max_attempts: int = 3
     retry_delay: float = 0.2
+    backoff_factor: float = 2.0
+    dead_letter_handler: Optional[Callable[[Job], None]] = None
     _failed: List[Job] = field(default_factory=list)
 
     def run(self, queue: JobQueue) -> None:
@@ -48,11 +51,19 @@ class JobRunner:
                 job.attempts += 1
                 job.last_error = str(exc)
                 if job.attempts < self.max_attempts:
-                    time.sleep(self.retry_delay)
+                    wait = self.retry_delay * (self.backoff_factor ** max(0, job.attempts - 1))
+                    time.sleep(wait)
                     queue.enqueue(job)
                 else:
                     self._failed.append(job)
+                    if self.dead_letter_handler:
+                        self.dead_letter_handler(job)
 
     @property
     def failed(self) -> List[Job]:
         return list(self._failed)
+
+    def drain_failed(self) -> List[Job]:
+        items = list(self._failed)
+        self._failed.clear()
+        return items

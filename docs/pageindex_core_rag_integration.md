@@ -1,5 +1,9 @@
 # PageIndex-Enhanced Core RAG Integration
 
+> Current implementation details have evolved beyond this initial contract.
+> Read `docs/core_rag_current.md` first for the latest end-to-end behavior,
+> then use this document as focused PageIndex integration notes.
+
 This document defines the implementation contract for integrating PageIndex-style
 reasoning into Expertease core RAG only (no product-wide scope changes).
 

@@ -9,6 +9,11 @@ dependencies = [
     "uvicorn",
     "python-multipart",
     "pypdf",
+    "psycopg[binary]",
+    "redis",
+    "pillow",
+    "pytesseract",
+    "pymupdf",
 ]
 
 [build-system]

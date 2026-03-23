@@ -1,0 +1,125 @@
+# Local End-to-End Runbook (API + Worker + Core RAG)
+
+Use this runbook for a full local setup with async ingestion, Redis worker, PostgreSQL persistence, and readiness checks.
+
+## 1) Prerequisites
+
+- Python 3.12+
+- Docker Desktop
+- `pip` available
+
+## 2) Start infra and services
+
+From repo root:
+
+```bash
+docker compose -f docker-compose.production.yml up -d postgres redis
+```
+
+Optional (if you also need legacy graph/vector experiments):
+
+```bash
+docker compose -f docker-compose.production.yml up -d qdrant neo4j
+```
+
+## 3) Install dependencies
+
+```bash
+python -m pip install -e .
+python -m pip install pytest
+```
+
+## 4) Export local env vars
+
+Use `.env.production.example` as baseline, then ensure these are set:
+
+- `PYTHONPATH=src`
+- `EXPERTEASE_POSTGRES_DSN=postgresql://expertease:expertease@localhost:5433/expertease`
+- `EXPERTEASE_REDIS_URL=redis://localhost:6379/0`
+- `EXPERTEASE_ASYNC_INGESTION_ENABLED=true`
+- `EXPERTEASE_QUERY_ROUTER_SPECIAL_FLOWS_ENABLED=true`
+- `EXPERTEASE_OCR_ENABLED=true`
+- `EXPERTEASE_OCR_PROVIDER=local_ocr` (or `paddle` or `http`)
+
+Auth/dev policy (recommended local strict mode):
+
+- `EXPERTEASE_REQUIRE_AUTH=true`
+- `EXPERTEASE_SEED_AUTH_DEMO=false`
+- `EXPERTEASE_SEED_DEMO_DATA=false`
+
+## 5) Apply migrations
+
+```bash
+python scripts/run_migrations.py
+```
+
+## 6) Start backend API
+
+```bash
+python -m uvicorn expertease.web_api:app --host 127.0.0.1 --port 8000
+```
+
+Preferred script-based backend startup (PowerShell):
+
+1. Copy `.env.local.backend.example` -> `.env.local.backend`
+2. Run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start_backend_strict.ps1
+```
+
+The script loads `.env.local.backend`, applies safe defaults, runs migrations, then starts uvicorn.
+
+## 7) Start ingestion worker (second terminal)
+
+```bash
+python -m expertease.workers.ingestion_worker --poll-interval-s 0.5
+```
+
+## 8) Validate health and readiness
+
+```bash
+curl http://127.0.0.1:8000/api/health/live
+curl http://127.0.0.1:8000/api/health
+curl http://127.0.0.1:8000/api/health/ready
+```
+
+Readiness should report `ready=true`.
+
+## 9) Run deterministic smoke checks
+
+```bash
+python scripts/smoke_production_core.py
+```
+
+Then run targeted tests:
+
+```bash
+python -m pytest tests/test_query_router.py tests/test_document_extract_ocr.py tests/test_pageindex_engine.py
+```
+
+## 10) End-to-end usage flow
+
+1. Create/authenticate a user (or use configured API key/session flow).
+2. Create a KB.
+3. Upload one doc (or bundle):
+   - `POST /api/knowledgebases/{kb_id}/documents`
+   - `POST /api/knowledgebases/{kb_id}/documents/bundle`
+4. Confirm queued job and poll:
+   - `GET /api/ingestion/jobs/{job_id}`
+5. When indexed, query:
+   - `POST /api/query/ask`
+6. Validate metadata:
+   - pageindex selected docs/sections for default retrieval
+   - query router route for specialized query types
+
+## 11) Common local issues
+
+- `ready=false` for postgres:
+  - verify DSN, container health, and migrations.
+- `ready=false` for redis:
+  - verify Redis container and `EXPERTEASE_REDIS_URL`.
+- upload stays queued:
+  - ingestion worker is not running or cannot access Redis/Postgres.
+- OCR returns weak text:
+  - install OCR engine binaries/language packs or switch provider.

@@ -11,6 +11,9 @@ This project uses environment variables to configure adapters and embeddings.
 - `EXPERTEASE_NEO4J_PASSWORD`: Neo4j password.
 - `EXPERTEASE_POSTGRES_DSN`: Postgres DSN for metadata store.
 - `EXPERTEASE_SQLITE_PATH`: SQLite metadata DB path.
+- `EXPERTEASE_REDIS_URL`: Redis URL for async ingestion queue.
+- `EXPERTEASE_REDIS_JOBS_KEY`: Redis list key for ingestion queue.
+- `EXPERTEASE_REDIS_JOBS_DLQ_KEY`: Redis list key for dead-letter queue.
 
 ## Embeddings
 
@@ -31,6 +34,15 @@ This project uses environment variables to configure adapters and embeddings.
 - If neither is set, the deterministic hash embedder is used for testing.
 - In production pipeline wiring, vector/graph/metadata adapters must be explicitly configured; no in-memory index fallback is used.
 - Tenant metadata strategy: service-level tenant guards stamp `tenant_id` into payload metadata, and the Postgres adapter mirrors it into a dedicated `tenant_id` column for indexing and audits.
+
+## Core pipeline toggles
+
+- `EXPERTEASE_ASYNC_INGESTION_ENABLED`: Enable async queue-backed ingestion path.
+- `EXPERTEASE_QUERY_ROUTER_SPECIAL_FLOWS_ENABLED`: Enable deterministic special query workflows (list docs, full-doc summarize/rewrite, compare).
+- `EXPERTEASE_OCR_ENABLED`: Enable OCR fallback for scanned/image docs.
+- `EXPERTEASE_OCR_PROVIDER`: OCR provider (`local_ocr`, `paddle`, `http`, or `none`).
+- `EXPERTEASE_OCR_ENDPOINT`: Endpoint for HTTP OCR provider.
+- `EXPERTEASE_OCR_API_KEY`: API key for HTTP OCR provider.
 
 ## Enterprise/API hardening
 

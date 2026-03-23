@@ -20,6 +20,9 @@ from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from expertease.adapters.pageindex_adapter import PageIndexAdapter
+from expertease.adapters.postgres_core_store import PostgresCoreStore
+from expertease.adapters.redis_queue import RedisJobQueue
+from expertease.adapters.ocr import HttpOcrProvider, LocalPaddleOcrProvider, LocalTesseractOcrProvider, OcrProvider
 
 from expertease.api import (
     ExperteaseService,
@@ -39,6 +42,7 @@ from expertease.impl import (
     build_indexed_pipeline,
 )
 from expertease.document_extract import extract_upload_text
+from expertease.core.query_router import DeterministicQueryRouter
 from expertease.public_guide import get_public_guide_context, public_guide_answer
 from expertease.trust_store import SqliteTrustStore
 from expertease.notification_store import SqliteNotificationStore
@@ -76,10 +80,12 @@ from expertease.reader_personalization import (
     sort_key_all,
     trend_rank_and_boost,
 )
+from expertease.jobs import Job
 
 logger = logging.getLogger("expertease.web_api")
 
 _PAGEINDEX_ADAPTER = PageIndexAdapter()
+_QUERY_ROUTER = DeterministicQueryRouter()
 
 
 def _now_iso() -> str:
@@ -97,6 +103,34 @@ def _strict_production() -> bool:
     return _env_true("EXPERTEASE_STRICT_PRODUCTION", default=False) or _env_true(
         "EXPERTEASE_STRICT_TRUST_READS", default=False
     )
+
+
+def _async_ingestion_enabled() -> bool:
+    return _env_true("EXPERTEASE_ASYNC_INGESTION_ENABLED", default=True)
+
+
+def _query_router_special_flows_enabled() -> bool:
+    return _env_true("EXPERTEASE_QUERY_ROUTER_SPECIAL_FLOWS_ENABLED", default=True)
+
+
+def _ocr_enabled() -> bool:
+    return _env_true("EXPERTEASE_OCR_ENABLED", default=True)
+
+
+def _build_ocr_provider() -> Optional[OcrProvider]:
+    if not _ocr_enabled():
+        return None
+    provider = os.getenv("EXPERTEASE_OCR_PROVIDER", "local_ocr").strip().lower()
+    if provider == "none":
+        return None
+    if provider in {"http", "api"}:
+        endpoint = os.getenv("EXPERTEASE_OCR_ENDPOINT", "").strip()
+        if not endpoint:
+            return None
+        return HttpOcrProvider(endpoint=endpoint, api_key=os.getenv("EXPERTEASE_OCR_API_KEY"))
+    if provider == "paddle":
+        return LocalPaddleOcrProvider(language=os.getenv("EXPERTEASE_OCR_LANG", "en"))
+    return LocalTesseractOcrProvider(language=os.getenv("EXPERTEASE_OCR_LANG", "eng"))
 
 
 def _canonical_role(role: str) -> str:
@@ -480,6 +514,8 @@ class WebApiState:
     category_registry: Dict[str, str] = field(default_factory=dict)
     # Daily platform trending (UTC); refreshed lazily when serving feeds
     feed_trending_snapshot: Dict[str, Any] = field(default_factory=dict)
+    core_store: Optional[PostgresCoreStore] = None
+    ingestion_queue: Optional[RedisJobQueue] = None
 
 
 def _sync_categories_state(runtime: WebApiState) -> None:
@@ -534,6 +570,22 @@ def _build_service() -> WebApiState:
         memory_store=InMemoryLayeredMemoryStore(),
     )
     state = WebApiState(service=service)
+    postgres_dsn = os.getenv("EXPERTEASE_POSTGRES_DSN", "").strip()
+    if postgres_dsn:
+        try:
+            state.core_store = PostgresCoreStore(postgres_dsn)
+        except Exception:
+            logger.exception("Failed to initialize PostgresCoreStore")
+    redis_url = os.getenv("EXPERTEASE_REDIS_URL", "").strip()
+    if redis_url:
+        try:
+            state.ingestion_queue = RedisJobQueue(
+                redis_url,
+                queue_key=os.getenv("EXPERTEASE_REDIS_JOBS_KEY", "expertease:jobs:ingestion"),
+                dlq_key=os.getenv("EXPERTEASE_REDIS_JOBS_DLQ_KEY", "expertease:jobs:ingestion:dlq"),
+            )
+        except Exception:
+            logger.exception("Failed to initialize Redis ingestion queue")
     state.state_file = os.getenv("EXPERTEASE_STATE_FILE", "").strip()
     trust_db_path = os.getenv("EXPERTEASE_TRUST_DB_PATH", ".tmp/expertease_trust.db")
     state.trust_store = SqliteTrustStore(trust_db_path)
@@ -3150,8 +3202,47 @@ def create_app() -> FastAPI:
         return {"status": "removed"}
 
     @app.get("/api/health")
-    def health() -> Dict[str, str]:
-        return {"status": "ok"}
+    def health() -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        return {
+            "status": "ok",
+            "service": "expertease-web-api",
+            "time": _now_iso(),
+            "core_store_configured": bool(runtime.core_store),
+            "ingestion_queue_configured": bool(runtime.ingestion_queue),
+        }
+
+    @app.get("/api/health/live")
+    def health_live() -> Dict[str, Any]:
+        return {"status": "ok", "service": "expertease-web-api", "time": _now_iso()}
+
+    @app.get("/api/health/ready")
+    def health_ready() -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        checks: Dict[str, Dict[str, Any]] = {}
+
+        core_ok = True
+        core_reason = "not_configured"
+        if runtime.core_store:
+            core_ok = runtime.core_store.ping()
+            core_reason = "ok" if core_ok else "unreachable"
+        checks["postgres_core_store"] = {"ok": core_ok, "reason": core_reason}
+
+        redis_ok = True
+        redis_reason = "not_configured"
+        if runtime.ingestion_queue:
+            redis_ok = runtime.ingestion_queue.ping()
+            redis_reason = "ok" if redis_ok else "unreachable"
+        checks["redis_ingestion_queue"] = {"ok": redis_ok, "reason": redis_reason}
+
+        trust_ok = bool(runtime.trust_store)
+        checks["trust_store"] = {"ok": trust_ok, "reason": "ok" if trust_ok else "missing"}
+        notif_ok = bool(runtime.notification_store)
+        checks["notification_store"] = {"ok": notif_ok, "reason": "ok" if notif_ok else "missing"}
+
+        ready = all(bool(item.get("ok")) for item in checks.values())
+        status = "ready" if ready else "not_ready"
+        return {"status": status, "ready": ready, "time": _now_iso(), "checks": checks}
 
     def _get_public_landing_data(runtime: WebApiState) -> Dict[str, Any]:
         public_kbs = [kb for kb in runtime.kb_records.values() if _kb_is_public(kb)]
@@ -3529,6 +3620,28 @@ def create_app() -> FastAPI:
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="kb.read")
         _ = _get_visible_kb(runtime, principal, kb_id)
+        if runtime.core_store:
+            try:
+                rows = runtime.core_store.list_documents(kb_id)
+                out: List[Dict[str, Any]] = []
+                for row in rows:
+                    out.append(
+                        {
+                            "doc_id": row.get("doc_id"),
+                            "kb_id": row.get("kb_id"),
+                            "title": row.get("filename"),
+                            "status": row.get("status"),
+                            "content_type": row.get("content_type"),
+                            "metadata": row.get("metadata_json") or {},
+                            "extraction": row.get("extraction_json") or {},
+                            "pageindex": row.get("pageindex_json") or {},
+                            "created_at": str(row.get("created_at", "")),
+                            "updated_at": str(row.get("updated_at", "")),
+                        }
+                    )
+                return out
+            except Exception:
+                logger.exception("Failed to read documents from core store; falling back to runtime state")
         result = []
         for item in runtime.documents.get(kb_id, []):
             clone = dict(item)
@@ -3552,7 +3665,7 @@ def create_app() -> FastAPI:
         if not extraction_status:
             extraction_status = "fallback_no_text" if contains_fallback_marker else ("ok" if extracted_text.strip() else "empty")
         extracted_char_count = int(doc.get("extracted_char_count") or len(extracted_text))
-        pageindex = _ensure_pageindex_artifact(doc)
+        pageindex = _ensure_pageindex_artifact(kb_id, doc)
         sections = list(pageindex.get("sections", []) or [])
         retrieval_readiness = (
             "low"
@@ -3587,6 +3700,29 @@ def create_app() -> FastAPI:
         if not _kb_manageable_by(principal, kb):
             raise HTTPException(status_code=403, detail="Knowledgebase ingestion is private to the owner")
         return runtime.ingestion_events.get(kb_id, [])
+
+    @app.get("/api/ingestion/jobs/{job_id}")
+    def get_ingestion_job_status(job_id: str, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
+        if not runtime.core_store:
+            raise HTTPException(status_code=404, detail="Ingestion job store is not configured")
+        rec = runtime.core_store.get_ingestion_job(job_id)
+        if not rec:
+            raise HTTPException(status_code=404, detail="Ingestion job not found")
+        if rec.tenant_id != principal["tenant_id"]:
+            raise HTTPException(status_code=403, detail="Ingestion job is not accessible")
+        return {
+            "job_id": rec.job_id,
+            "kb_id": rec.kb_id,
+            "tenant_id": rec.tenant_id,
+            "status": rec.status,
+            "attempts": rec.attempts,
+            "last_error": rec.last_error,
+            "created_at": rec.created_at,
+            "updated_at": rec.updated_at,
+        }
 
     @app.get("/api/knowledgebases/{kb_id}/authors")
     def get_kb_authors(kb_id: str, request: Request) -> List[Dict[str, Any]]:
@@ -3654,7 +3790,8 @@ def create_app() -> FastAPI:
         )
         _apply_rate_limit(runtime, request, bucket="kb.write")
         raw = await file.read()
-        text = extract_upload_text(file.filename, raw)
+        ocr_provider = _build_ocr_provider()
+        text = extract_upload_text(file.filename, raw, content_type=file.content_type, ocr_provider=ocr_provider)
         extraction_status = "ok"
         extracted_char_count = len(text or "")
         if not text.strip():
@@ -3662,20 +3799,34 @@ def create_app() -> FastAPI:
             extraction_status = "fallback_no_text"
             extracted_char_count = 0
         doc_id = f"d-{uuid4().hex[:8]}"
-        runtime.service.ingest(
-            IngestRequest(
-                documents=[text],
-                source=f"kb:{kb_id};doc:{doc_id}",
-                tenant_id=runtime.kb_records[kb_id]["tenant_id"],
-            )
+        tenant_id = runtime.kb_records[kb_id]["tenant_id"]
+        idempotency_key = (
+            request.headers.get("Idempotency-Key")
+            or request.headers.get("X-Idempotency-Key")
+            or f"{kb_id}:{file.filename}:{len(raw)}"
         )
+        if runtime.core_store and idempotency_key:
+            existing = runtime.core_store.try_get_job_by_idempotency(
+                tenant_id=tenant_id,
+                idempotency_key=idempotency_key,
+            )
+            if existing:
+                return {
+                    "doc_id": doc_id,
+                    "kb_id": kb_id,
+                    "status": existing.status,
+                    "job_id": existing.job_id,
+                    "message": "Duplicate upload request accepted; returning existing ingestion job.",
+                }
         runtime.ingestion_events[kb_id].append(
             {
                 "event_id": f"e-{uuid4().hex[:8]}",
                 "kb_id": kb_id,
                 "doc_id": doc_id,
-                "event_type": "indexing",
-                "message": f"Indexing {file.filename} ({extraction_status}, chars={extracted_char_count})",
+                "event_type": "queued" if runtime.ingestion_queue else "indexing",
+                "message": f"Queued {file.filename} ({extraction_status}, chars={extracted_char_count})"
+                if runtime.ingestion_queue
+                else f"Indexing {file.filename} ({extraction_status}, chars={extracted_char_count})",
                 "created_at": _now_iso(),
             }
         )
@@ -3704,6 +3855,73 @@ def create_app() -> FastAPI:
             ),
             "pageindex": pageindex_artifact,
         }
+        job_id = f"job-{uuid4().hex[:12]}"
+        if runtime.core_store:
+            runtime.core_store.upsert_document(
+                doc_id=doc_id,
+                kb_id=kb_id,
+                tenant_id=tenant_id,
+                filename=str(file.filename or "uploaded"),
+                content_type=file.content_type,
+                status="queued" if runtime.ingestion_queue else "indexed",
+                metadata={
+                    "title": payload["title"],
+                    "description": pageindex_artifact.get("doc_description", ""),
+                    "summary": pageindex_artifact.get("doc_summary", ""),
+                    "file_type": payload["file_type"],
+                    "file_size_kb": payload["file_size_kb"],
+                    "uploaded_at": payload["ingested_at"],
+                },
+                extraction={
+                    "status": extraction_status,
+                    "char_count": extracted_char_count,
+                    "warning": payload["index_warning"],
+                },
+                pageindex=pageindex_artifact,
+            )
+            runtime.core_store.insert_ingestion_job(
+                job_id=job_id,
+                kb_id=kb_id,
+                tenant_id=tenant_id,
+                payload={
+                    "doc_id": doc_id,
+                    "kb_id": kb_id,
+                    "tenant_id": tenant_id,
+                    "title": payload["title"],
+                    "filename": file.filename,
+                    "content_type": file.content_type,
+                    "documents": [text],
+                    "source": f"kb:{kb_id};doc:{doc_id}",
+                    "metadata": payload,
+                },
+                status="queued" if runtime.ingestion_queue else "indexed",
+                idempotency_key=idempotency_key,
+            )
+        if _async_ingestion_enabled() and runtime.ingestion_queue:
+            runtime.ingestion_queue.enqueue(
+                Job(
+                    job_id=job_id,
+                    payload={
+                        "documents": [text],
+                        "source": f"kb:{kb_id};doc:{doc_id}",
+                        "tenant_id": tenant_id,
+                        "doc_id": doc_id,
+                        "kb_id": kb_id,
+                    },
+                    idempotency_key=idempotency_key,
+                )
+            )
+            runtime.documents[kb_id].append({**payload, "status": "queued", "job_id": job_id})
+            _persist_runtime_state(runtime)
+            return {**payload, "status": "queued", "job_id": job_id, "ingestion_mode": "async"}
+
+        runtime.service.ingest(
+            IngestRequest(
+                documents=[text],
+                source=f"kb:{kb_id};doc:{doc_id}",
+                tenant_id=tenant_id,
+            )
+        )
         runtime.documents[kb_id].append(payload)
         metadata_store = getattr(runtime.service.kb, "metadata_store", None)
         if metadata_store:
@@ -3755,7 +3973,55 @@ def create_app() -> FastAPI:
             metadata={"kb_id": kb_id, "doc_id": doc_id},
         )
         _persist_runtime_state(runtime)
-        return payload
+        return {**payload, "ingestion_mode": "sync"}
+
+    @app.post("/api/knowledgebases/{kb_id}/documents/bundle")
+    async def upload_doc_bundle(
+        kb_id: str,
+        request: Request,
+        files: List[UploadFile] = File(...),
+    ) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        if kb_id not in runtime.kb_records:
+            raise HTTPException(status_code=404, detail="Knowledgebase not found")
+        principal = _authorize(
+            request,
+            tenant_id=runtime.kb_records[kb_id]["tenant_id"],
+            require_write=True,
+        )
+        _apply_rate_limit(runtime, request, bucket="kb.write")
+        if not files:
+            raise HTTPException(status_code=400, detail="At least one file is required")
+        uploaded: List[Dict[str, Any]] = []
+        for file in files[:50]:
+            try:
+                uploaded.append(await upload_doc(kb_id=kb_id, request=request, file=file))
+            except HTTPException as exc:
+                uploaded.append(
+                    {
+                        "filename": file.filename,
+                        "status": "failed",
+                        "error": exc.detail,
+                    }
+                )
+        queued = sum(1 for item in uploaded if str(item.get("status", "")).strip() == "queued")
+        indexed = sum(1 for item in uploaded if str(item.get("status", "")).strip() == "indexed")
+        failed = sum(1 for item in uploaded if str(item.get("status", "")).strip() == "failed")
+        _emit_usage(
+            runtime,
+            event_type="ingest.bundle",
+            tenant_id=principal["tenant_id"],
+            actor_id=principal.get("user_id", "api-user"),
+            metadata={"kb_id": kb_id, "total_files": len(uploaded), "queued": queued, "indexed": indexed, "failed": failed},
+        )
+        return {
+            "kb_id": kb_id,
+            "total_files": len(uploaded),
+            "queued": queued,
+            "indexed": indexed,
+            "failed": failed,
+            "items": uploaded,
+        }
 
     def _chat_visible_to(principal: Dict[str, str], chat: Dict[str, Any]) -> bool:
         return chat.get("tenant_id") == principal["tenant_id"] and chat.get("user_id") == principal.get("user_id")
@@ -4110,6 +4376,105 @@ def create_app() -> FastAPI:
             for doc in runtime.documents.get(kb_id, [])
         }
         scoped_docs = [doc_id for doc_id in scoped_docs if doc_id in allowed_doc_ids]
+        candidate_docs: List[Dict[str, Any]] = []
+        for kb_id in scoped_kbs:
+            for doc in runtime.documents.get(kb_id, []):
+                candidate_docs.append(
+                    {
+                        "doc_id": str(doc.get("doc_id", "")),
+                        "title": str(doc.get("title", "")),
+                        "filename": str(doc.get("title", "")),
+                        "description": str((doc.get("pageindex") or {}).get("doc_description", "")),
+                        "summary": str((doc.get("pageindex") or {}).get("doc_summary", "")),
+                        "metadata": {
+                            "description": str((doc.get("pageindex") or {}).get("doc_description", "")),
+                            "summary": str((doc.get("pageindex") or {}).get("doc_summary", "")),
+                        },
+                        "pageindex": dict(doc.get("pageindex") or {}),
+                    }
+                )
+        routed_query = None
+        if _query_router_special_flows_enabled():
+            routed_query = _QUERY_ROUTER.route(
+                query_text=body.query,
+                docs=candidate_docs,
+                explicit_doc_ids=scoped_docs,
+            )
+        if routed_query and routed_query.route in {"docs_metadata_listing"}:
+            docs_payload = routed_query.payload.get("documents", [])
+            response_payload = {
+                "query_id": f"q-{uuid4().hex[:10]}",
+                "action": "answer",
+                "answer": "Available documents in this knowledgebase are listed in metadata.",
+                "confidence": 0.98,
+                "confidence_level": "high",
+                "citations": [],
+                "evidence_bundle": {"evidence": [], "contradictions": [], "metadata": {"total_sources": 0, "kb_ids": scoped_kbs}},
+                "related_thread_ids": [],
+                "human_in_loop": [],
+                "validation_summary": {"total_validators": 0, "accepted": 0, "rejected": 0, "pending": 0},
+                "metadata": {
+                    "model": "expertease-core-router",
+                    "kb_ids": scoped_kbs,
+                    "doc_ids": scoped_docs,
+                    "query_router_route": routed_query.route,
+                    "documents": docs_payload,
+                    "generated_at": _now_iso(),
+                },
+            }
+            if chat:
+                messages = runtime.chat_messages.setdefault(chat["chat_id"], [])
+                messages.append(
+                    {
+                        "message_id": f"m-{uuid4().hex[:8]}",
+                        "chat_id": chat["chat_id"],
+                        "role": "user",
+                        "content": body.query,
+                        "created_at": _now_iso(),
+                    }
+                )
+                messages.append(
+                    {
+                        "message_id": f"m-{uuid4().hex[:8]}",
+                        "chat_id": chat["chat_id"],
+                        "role": "assistant",
+                        "content": response_payload["answer"],
+                        "query_response": response_payload,
+                        "related_thread_ids": response_payload.get("related_thread_ids", []),
+                        "created_at": _now_iso(),
+                    }
+                )
+                if chat.get("title", "New chat") == "New chat":
+                    chat["title"] = body.query[:60]
+                chat["updated_at"] = _now_iso()
+                _update_chat_memory_summary(
+                    runtime,
+                    principal=principal,
+                    session_id=body.session_id or str(chat.get("chat_id")),
+                    query=body.query,
+                    answer=response_payload["answer"],
+                )
+                _persist_runtime_state(runtime)
+            return response_payload
+        if routed_query and routed_query.route in {"full_doc_summarize", "full_doc_rewrite", "doc_compare"}:
+            for doc_id in list(routed_query.payload.get("selected_doc_ids", []) or []):
+                if doc_id in allowed_doc_ids and doc_id not in scoped_docs:
+                    scoped_docs.append(doc_id)
+            if routed_query.route in {"full_doc_summarize", "full_doc_rewrite"}:
+                selected_ids = set(routed_query.payload.get("selected_doc_ids", []) or [])
+                full_doc_contexts: List[str] = []
+                for kb_id in scoped_kbs:
+                    for doc in runtime.documents.get(kb_id, []):
+                        doc_id = str(doc.get("doc_id", ""))
+                        if doc_id not in selected_ids:
+                            continue
+                        title = str(doc.get("title", doc_id))
+                        text_blob = str(doc.get("extracted_text", "") or "")
+                        if text_blob.strip():
+                            full_doc_contexts.append(f"[full-doc:{doc_id}:{title}]\n{text_blob[:50000]}")
+                if full_doc_contexts:
+                    text += "\n\n" + "\n\n".join(full_doc_contexts[:2])
+                text += f"\n\n[query-router:{routed_query.route}] {str(routed_query.payload.get('instructions', '')).strip()}"
         for kb_id in scoped_kbs:
             if f"[kb: {kb_id}]" not in text:
                 text += f" [kb: {kb_id}]"
@@ -4154,7 +4519,11 @@ def create_app() -> FastAPI:
             "created_at": _now_iso(),
         }
         bundle = runtime.service.retrieve(query_request).bundle
-        answer = runtime.service.answer(query_request).response
+        answer = runtime.service.answer_from_plan_bundle(
+            request=query_request,
+            plan=plan,
+            bundle=bundle,
+        ).response
         runtime.audit_log.append(
             {
                 "log_id": f"al-{uuid4().hex[:8]}",
@@ -4388,6 +4757,33 @@ def create_app() -> FastAPI:
                 answer=response_payload["answer"],
             )
             _persist_runtime_state(runtime)
+        if runtime.core_store:
+            try:
+                runtime.core_store.record_query_trace(
+                    query_id=query_id,
+                    tenant_id=str(principal["tenant_id"]),
+                    user_id=str(query_request.user_id or principal.get("user_id") or "u-001"),
+                    session_id=resolved_session_id,
+                    request_payload={"query": body.query, "options": dict(body.options or {})},
+                    plan_payload={"cache_key": str(plan.cache_key), "intent": str(plan.intent.value), "scope": dict(plan.scope)},
+                    retrieval_payload={"bundle_meta": dict(bundle.get("metadata") or {})},
+                    response_payload=response_payload,
+                )
+                if scoped_kbs:
+                    runtime.core_store.record_retrieval_artifact(
+                        artifact_id=f"ra-{uuid4().hex[:10]}",
+                        query_id=query_id,
+                        tenant_id=str(principal["tenant_id"]),
+                        kb_id=str(scoped_kbs[0]),
+                        doc_ids=scoped_docs,
+                        sections=list(pageindex_selected_sections),
+                        stats={
+                            "retrieval_mode": response_payload.get("metadata", {}).get("retrieval_mode"),
+                            "confidence": response_payload.get("confidence"),
+                        },
+                    )
+            except Exception:
+                logger.exception("Failed writing query trace/retrieval artifact to core store")
         return response_payload
 
     @app.post("/api/query/feedback")

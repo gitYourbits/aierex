@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional
 
-from expertease.core.models import PlanFeedback, Query, Response, StructuredQueryPlan
+from expertease.core.models import Evidence, EvidenceBundle, PlanFeedback, Query, Response, StructuredQueryPlan
 from expertease.serialization import serialize_bundle, serialize_plan, serialize_response
 from expertease.impl.simple import apply_validation_signal
 from expertease.core.community_models import Thread, ThreadStatus, ValidationRecord
@@ -14,6 +14,7 @@ from expertease.core.memory import MemoryNamespace, MemoryStore
 from expertease.core.analysis import AnalysisOrchestrator
 from expertease.core.brain import BrainPolicy
 from expertease.core.community import CommunityRouter
+from expertease.core.models import RetrievalResult
 
 
 @dataclass
@@ -153,6 +154,47 @@ class ExperteaseService:
         if request.tenant_id:
             plan.scope.setdefault("tenant", request.tenant_id)
         result = self.retrieval_engine.retrieve(plan)
+        response = self.analysis_engine.evaluate(plan, result)
+        response = self.brain.adapt(query, response)
+        response = self.community.route(response)
+        self._store_interaction(request, plan, response)
+        return AnswerResponse(response=serialize_response(response))
+
+    def answer_from_plan_bundle(
+        self,
+        *,
+        request: QueryRequest,
+        plan: StructuredQueryPlan,
+        bundle: dict,
+    ) -> AnswerResponse:
+        self._guard_tenant(request.tenant_id)
+        evidence_rows = list(bundle.get("evidence", [])) if isinstance(bundle, dict) else []
+        evidence = [
+            Evidence(
+                evidence_id=str(item.get("id", "")),
+                content=str(item.get("content", "")),
+                source=str(item.get("source", "")),
+                score=float(item.get("score", 0.0) or 0.0),
+                metadata=dict(item.get("metadata") or {}),
+            )
+            for item in evidence_rows
+        ]
+        hydrated_bundle = EvidenceBundle(
+            evidence=evidence,
+            graph_refs=list(bundle.get("graph_refs", [])) if isinstance(bundle, dict) else [],
+            contradictions=list(bundle.get("contradictions", [])) if isinstance(bundle, dict) else [],
+            confidence=float(bundle.get("confidence", 0.0) or 0.0) if isinstance(bundle, dict) else 0.0,
+            metadata=dict(bundle.get("metadata") or {}) if isinstance(bundle, dict) else {},
+        )
+        result = RetrievalResult(bundle=hydrated_bundle)
+        metadata = {"memory_context": self._memory_context(request)}
+        metadata.update(request.metadata or {})
+        query = Query(
+            text=request.text,
+            user_id=request.user_id,
+            session_id=request.session_id,
+            metadata=metadata,
+        )
         response = self.analysis_engine.evaluate(plan, result)
         response = self.brain.adapt(query, response)
         response = self.community.route(response)

@@ -61,6 +61,7 @@ set EXPERTEASE_LOCAL_EMBED_MODEL=all-MiniLM-L6-v2
 Environment configuration:
 
 - See `docs/env.md` for adapter and embedder env vars.
+- Production smoke checklist: `docs/core_rag_deployment_smoke_checklist.md`
 
 With snapshots:
 
@@ -86,6 +87,13 @@ Helper script (prints cache key + atom ids):
 
 ```
 python scripts/demo_feedback.py
+```
+
+Production migration + smoke:
+
+```
+python scripts/run_migrations.py
+python scripts/smoke_production_core.py
 ```
 
 Thread management and reputation:

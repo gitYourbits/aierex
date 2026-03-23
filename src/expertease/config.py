@@ -18,6 +18,12 @@ class AdapterConfig:
     openai_embed_model: Optional[str] = None
     local_embed_model: Optional[str] = None
     local_embed_default: Optional[str] = "all-MiniLM-L6-v2"
+    redis_url: Optional[str] = None
+    redis_jobs_key: Optional[str] = "expertease:jobs:ingestion"
+    redis_jobs_dlq_key: Optional[str] = "expertease:jobs:ingestion:dlq"
+    ocr_provider: Optional[str] = "local_ocr"
+    ocr_endpoint: Optional[str] = None
+    ocr_api_key: Optional[str] = None
 
 
 def load_adapter_config() -> AdapterConfig:
@@ -33,4 +39,10 @@ def load_adapter_config() -> AdapterConfig:
         openai_embed_model=os.getenv("EXPERTEASE_OPENAI_EMBED_MODEL"),
         local_embed_model=os.getenv("EXPERTEASE_LOCAL_EMBED_MODEL"),
         local_embed_default=os.getenv("EXPERTEASE_LOCAL_EMBED_DEFAULT", "all-MiniLM-L6-v2"),
+        redis_url=os.getenv("EXPERTEASE_REDIS_URL"),
+        redis_jobs_key=os.getenv("EXPERTEASE_REDIS_JOBS_KEY", "expertease:jobs:ingestion"),
+        redis_jobs_dlq_key=os.getenv("EXPERTEASE_REDIS_JOBS_DLQ_KEY", "expertease:jobs:ingestion:dlq"),
+        ocr_provider=os.getenv("EXPERTEASE_OCR_PROVIDER", "local_ocr"),
+        ocr_endpoint=os.getenv("EXPERTEASE_OCR_ENDPOINT"),
+        ocr_api_key=os.getenv("EXPERTEASE_OCR_API_KEY"),
     )
