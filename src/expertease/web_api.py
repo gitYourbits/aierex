@@ -43,6 +43,9 @@ from expertease.impl import (
 )
 from expertease.document_extract import extract_upload_text
 from expertease.core.query_router import DeterministicQueryRouter
+from expertease.core.prompt_contracts import build_memory_prompt_block
+from expertease.memory import MemoryManager, TurnPair
+from expertease.memory.detectors import classify_cross_chat_with_llm, detect_cross_chat_reference
 from expertease.public_guide import get_public_guide_context, public_guide_answer
 from expertease.trust_store import SqliteTrustStore
 from expertease.notification_store import SqliteNotificationStore
@@ -86,6 +89,7 @@ logger = logging.getLogger("expertease.web_api")
 
 _PAGEINDEX_ADAPTER = PageIndexAdapter()
 _QUERY_ROUTER = DeterministicQueryRouter()
+_MEMORY_MANAGER = MemoryManager(core_store=None)
 
 
 def _now_iso() -> str:
@@ -111,6 +115,10 @@ def _async_ingestion_enabled() -> bool:
 
 def _query_router_special_flows_enabled() -> bool:
     return _env_true("EXPERTEASE_QUERY_ROUTER_SPECIAL_FLOWS_ENABLED", default=True)
+
+
+def _memory_agentic_core_enabled() -> bool:
+    return _env_true("EXPERTEASE_MEMORY_AGENTIC_CORE_ENABLED", default=True)
 
 
 def _ocr_enabled() -> bool:
@@ -548,6 +556,7 @@ def _register_new_kb_categories(runtime: WebApiState, tags: List[str], domain: s
 
 
 def _build_service() -> WebApiState:
+    global _MEMORY_MANAGER
     kb = IndexedKnowledgeBase()
     thread_index = InMemoryThreadIndex()
     trust_graph = InMemoryTrustGraph()
@@ -574,6 +583,7 @@ def _build_service() -> WebApiState:
     if postgres_dsn:
         try:
             state.core_store = PostgresCoreStore(postgres_dsn)
+            _MEMORY_MANAGER = MemoryManager(core_store=state.core_store)
         except Exception:
             logger.exception("Failed to initialize PostgresCoreStore")
     redis_url = os.getenv("EXPERTEASE_REDIS_URL", "").strip()
@@ -4141,6 +4151,39 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="Chat not found")
         return runtime.chat_messages.get(chat_id, [])
 
+    @app.get("/api/chats/{chat_id}/memory")
+    def get_chat_memory(chat_id: str, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="query.read")
+        chat = runtime.chat_rooms.get(chat_id)
+        if not chat or not _chat_visible_to(principal, chat):
+            raise HTTPException(status_code=404, detail="Chat not found")
+        mem = _MEMORY_MANAGER.load_inter_memory(chat_id=chat_id)
+        return {
+            "chat_id": chat_id,
+            "token_estimate": mem.token_estimate,
+            "last_followup_text": mem.last_followup_text,
+            "memory_chunk_text": mem.chunk_text,
+            "version": mem.version,
+        }
+
+    @app.get("/api/users/{user_id}/intra-memory")
+    def get_user_intra_memory(user_id: str, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="query.read")
+        if str(principal.get("user_id", "")) != str(user_id):
+            raise HTTPException(status_code=403, detail="Intra-memory is private to the user")
+        mem = _MEMORY_MANAGER.load_intra_memory(user_id=user_id)
+        return {
+            "user_id": user_id,
+            "source_chat_count": mem.source_chat_count,
+            "stale_after": mem.stale_after,
+            "intra_chunk_text": mem.chunk_text,
+            "version": mem.version,
+        }
+
     @app.get("/api/categories")
     def list_categories(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
@@ -4393,12 +4436,56 @@ def create_app() -> FastAPI:
                         "pageindex": dict(doc.get("pageindex") or {}),
                     }
                 )
+        inter_memory = _MEMORY_MANAGER.load_inter_memory(chat_id=str(chat.get("chat_id"))) if (chat and _memory_agentic_core_enabled()) else None
+        intra_memory = None
+        intra_triggered = False
+        intra_trigger_reason = "not_requested"
+        if chat and _memory_agentic_core_enabled():
+            ref_hit, ref_reason = detect_cross_chat_reference(body.query)
+            if ref_hit:
+                intra_triggered = True
+                intra_trigger_reason = ref_reason
+            else:
+                llm_hit, llm_reason = classify_cross_chat_with_llm(body.query)
+                if llm_hit:
+                    intra_triggered = True
+                    intra_trigger_reason = llm_reason
+            if intra_triggered:
+                user_id_for_intra = str(principal.get("user_id", "") or "")
+                if user_id_for_intra:
+                    user_chats = [
+                        c for c in runtime.chat_rooms.values() if str(c.get("user_id", "")) == user_id_for_intra
+                    ]
+                    chat_summaries: List[Dict[str, Any]] = []
+                    for c in user_chats:
+                        cid = str(c.get("chat_id", ""))
+                        msgs = runtime.chat_messages.get(cid, [])
+                        last_assistant = next((m for m in reversed(msgs) if str(m.get("role", "")) == "assistant"), None)
+                        chat_summaries.append(
+                            {
+                                "chat_id": cid,
+                                "title": str(c.get("title", "")),
+                                "kb_id": str(c.get("kb_id", "")),
+                                "summary": str((last_assistant or {}).get("content", ""))[:1200],
+                            }
+                        )
+                    intra_memory = _MEMORY_MANAGER.rebuild_intra_memory(
+                        tenant_id=str(principal["tenant_id"]),
+                        user_id=user_id_for_intra,
+                        chat_summaries=chat_summaries,
+                        reason=intra_trigger_reason,
+                    )
+                else:
+                    intra_triggered = False
+                    intra_trigger_reason = "missing_user_id"
+
         routed_query = None
         if _query_router_special_flows_enabled():
             routed_query = _QUERY_ROUTER.route(
                 query_text=body.query,
                 docs=candidate_docs,
                 explicit_doc_ids=scoped_docs,
+                recent_messages=runtime.chat_messages.get(str(chat.get("chat_id", "")), []) if chat else None,
             )
         if routed_query and routed_query.route in {"docs_metadata_listing"}:
             docs_payload = routed_query.payload.get("documents", [])
@@ -4475,12 +4562,64 @@ def create_app() -> FastAPI:
                 if full_doc_contexts:
                     text += "\n\n" + "\n\n".join(full_doc_contexts[:2])
                 text += f"\n\n[query-router:{routed_query.route}] {str(routed_query.payload.get('instructions', '')).strip()}"
+        if _memory_agentic_core_enabled() and routed_query and routed_query.route == "memory_only_rethink":
+            mem_block = build_memory_prompt_block(
+                inter_recap=(inter_memory.chunk_text if inter_memory else ""),
+                intra_recap=(intra_memory.chunk_text if intra_memory else ""),
+                latest_followup=(inter_memory.last_followup_text if inter_memory else ""),
+                include_intra=bool(intra_triggered and intra_memory),
+            )
+            response_payload = {
+                "query_id": f"q-{uuid4().hex[:10]}",
+                "action": "answer",
+                "answer": "I re-evaluated based on our chat memory. Please share any missing factual doc detail if you want retrieval-backed verification.",
+                "confidence": 0.74,
+                "confidence_level": "medium",
+                "citations": [],
+                "evidence_bundle": {"evidence": [], "contradictions": [], "metadata": {"total_sources": 0, "kb_ids": scoped_kbs}},
+                "related_thread_ids": [],
+                "human_in_loop": [],
+                "validation_summary": {"total_validators": 0, "accepted": 0, "rejected": 0, "pending": 0},
+                "metadata": {
+                    "model": "expertease-memory-core",
+                    "kb_ids": scoped_kbs,
+                    "doc_ids": scoped_docs,
+                    "memory_route": "memory_only_rethink",
+                    "inter_memory_used": bool(inter_memory and inter_memory.chunk_text),
+                    "intra_memory_used": bool(intra_triggered and intra_memory and intra_memory.chunk_text),
+                    "intra_trigger_reason": intra_trigger_reason,
+                    "retriever_called": False,
+                    "memory_prompt": mem_block[:3000],
+                    "generated_at": _now_iso(),
+                },
+            }
+            if chat:
+                messages = runtime.chat_messages.setdefault(chat["chat_id"], [])
+                messages.append({"message_id": f"m-{uuid4().hex[:8]}", "chat_id": chat["chat_id"], "role": "user", "content": body.query, "created_at": _now_iso()})
+                messages.append({"message_id": f"m-{uuid4().hex[:8]}", "chat_id": chat["chat_id"], "role": "assistant", "content": response_payload["answer"], "query_response": response_payload, "related_thread_ids": [], "created_at": _now_iso()})
+                chat["updated_at"] = _now_iso()
+                _persist_runtime_state(runtime)
+                _MEMORY_MANAGER.append_successful_turn(
+                    chat_id=str(chat["chat_id"]),
+                    tenant_id=str(principal["tenant_id"]),
+                    user_id=str(principal.get("user_id", "")),
+                    turn=TurnPair(user_query=body.query, assistant_answer=response_payload["answer"]),
+                )
+            return response_payload
         for kb_id in scoped_kbs:
             if f"[kb: {kb_id}]" not in text:
                 text += f" [kb: {kb_id}]"
         for doc_id in scoped_docs:
             if f"[doc: {doc_id}]" not in text:
                 text += f" [doc: {doc_id}]"
+        if _memory_agentic_core_enabled() and inter_memory and inter_memory.chunk_text.strip():
+            mem_block = build_memory_prompt_block(
+                inter_recap=inter_memory.chunk_text,
+                intra_recap=(intra_memory.chunk_text if intra_memory else ""),
+                latest_followup=inter_memory.last_followup_text,
+                include_intra=bool(intra_triggered and intra_memory and intra_memory.chunk_text.strip()),
+            )
+            text += "\n\n" + mem_block[:12000]
 
         resolved_session_id = body.session_id or (str(chat.get("chat_id")) if chat else None)
         owner_tenant_ids = list(
@@ -4681,6 +4820,15 @@ def create_app() -> FastAPI:
                 "tone": tone or "default",
                 "tokens_used": max(120, len(text.split()) * 4),
                 "assistant_mode": assistant_mode,
+                "memory_route": (
+                    str(routed_query.route)
+                    if routed_query and routed_query.route in {"memory_plus_retrieve", "retrieve_only", "default_rag", "full_doc_summarize", "full_doc_rewrite", "doc_compare"}
+                    else "retrieve_only"
+                ),
+                "inter_memory_used": bool(inter_memory and inter_memory.chunk_text.strip()),
+                "intra_memory_used": bool(intra_triggered and intra_memory and intra_memory.chunk_text.strip()),
+                "intra_trigger_reason": intra_trigger_reason,
+                "retriever_called": True,
                 "doc_titles": [doc_titles.get(doc_id, doc_id) for doc_id in scoped_docs],
                 "retrieval_mode": _pageindex_mode() if pageindex_selected_docs else "baseline",
                 "pageindex_selected_docs": pageindex_selected_docs,
@@ -4756,6 +4904,16 @@ def create_app() -> FastAPI:
                 query=body.query,
                 answer=response_payload["answer"],
             )
+            if _memory_agentic_core_enabled():
+                _MEMORY_MANAGER.append_successful_turn(
+                    chat_id=str(chat["chat_id"]),
+                    tenant_id=str(principal["tenant_id"]),
+                    user_id=str(principal.get("user_id", "")),
+                    turn=TurnPair(
+                        user_query=body.query,
+                        assistant_answer=response_payload["answer"],
+                    ),
+                )
             _persist_runtime_state(runtime)
         if runtime.core_store:
             try:
