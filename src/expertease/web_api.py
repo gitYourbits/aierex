@@ -32,15 +32,8 @@ from expertease.api import (
     ThreadRequest,
     ThreadResolveRequest,
 )
-from expertease.impl import (
-    InMemoryCommunityStore,
-    InMemoryLayeredMemoryStore,
-    InMemoryMetadataStore,
-    InMemoryThreadIndex,
-    InMemoryTrustGraph,
-    IndexedKnowledgeBase,
-    build_indexed_pipeline,
-)
+from expertease.core_rag_stack import create_indexed_core_rag_stack
+from expertease.impl import InMemoryLayeredMemoryStore
 from expertease.document_extract import extract_upload_text
 from expertease.core.query_router import DeterministicQueryRouter
 from expertease.core.prompt_contracts import build_memory_prompt_block
@@ -557,25 +550,14 @@ def _register_new_kb_categories(runtime: WebApiState, tags: List[str], domain: s
 
 def _build_service() -> WebApiState:
     global _MEMORY_MANAGER
-    kb = IndexedKnowledgeBase()
-    thread_index = InMemoryThreadIndex()
-    trust_graph = InMemoryTrustGraph()
-    community_store = InMemoryCommunityStore()
-    metadata_store = InMemoryMetadataStore()
-    pipeline = build_indexed_pipeline(
-        kb=kb,
-        thread_index=thread_index,
-        trust_graph=trust_graph,
-        community_store=community_store,
-        metadata_store=metadata_store,
-    )
+    stack = create_indexed_core_rag_stack()
     service = ExperteaseService(
-        kb=kb,
-        query_engine=pipeline.query_engine,
-        retrieval_engine=pipeline.retrieval_engine,
-        analysis_engine=pipeline.analysis_engine,
-        brain=pipeline.brain,
-        community=pipeline.community,
+        kb=stack.kb,
+        query_engine=stack.pipeline.query_engine,
+        retrieval_engine=stack.pipeline.retrieval_engine,
+        analysis_engine=stack.pipeline.analysis_engine,
+        brain=stack.pipeline.brain,
+        community=stack.pipeline.community,
         memory_store=InMemoryLayeredMemoryStore(),
     )
     state = WebApiState(service=service)
@@ -2287,6 +2269,165 @@ def _load_runtime_state(state: WebApiState) -> bool:
     return True
 
 
+def _core_store_row_to_runtime_document(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Build the in-memory `runtime.documents` entry from a Postgres `core_documents` row."""
+    meta = row.get("metadata_json") if isinstance(row.get("metadata_json"), dict) else {}
+    ext = row.get("extraction_json") if isinstance(row.get("extraction_json"), dict) else {}
+    pin = row.get("pageindex_json") if isinstance(row.get("pageindex_json"), dict) else {}
+    filename = str(row.get("filename") or "")
+    doc_id = str(row.get("doc_id") or "").strip()
+    kb_id = str(row.get("kb_id") or "").strip()
+    title = str(meta.get("title") or (filename.rsplit(".", 1)[0] if filename else "") or doc_id).strip() or doc_id
+    file_type = str(meta.get("file_type") or (filename.rsplit(".", 1)[-1] if "." in filename else "file")).strip() or "file"
+    try:
+        file_size_kb = int(meta.get("file_size_kb") or 0)
+    except (TypeError, ValueError):
+        file_size_kb = 0
+    if file_size_kb < 1:
+        file_size_kb = 1
+    tags_raw = meta.get("tags")
+    tags: List[str] = []
+    if isinstance(tags_raw, list):
+        tags = [str(t) for t in tags_raw if str(t).strip()]
+    sections = pin.get("sections")
+    page_count: Optional[int] = None
+    if isinstance(sections, list) and sections:
+        page_count = len(sections)
+    extracted_text = str(ext.get("extracted_text", "") or "")
+    extraction_status = str(ext.get("status", "") or "unknown")
+    try:
+        extracted_char_count = int(ext.get("char_count") or len(extracted_text))
+    except (TypeError, ValueError):
+        extracted_char_count = len(extracted_text)
+    ingested_at = str(meta.get("uploaded_at") or row.get("created_at") or "")
+    return {
+        "doc_id": doc_id,
+        "kb_id": kb_id,
+        "title": title,
+        "file_type": file_type,
+        "file_size_kb": file_size_kb,
+        "status": str(row.get("status") or "pending").strip() or "pending",
+        "tags": tags,
+        "ingested_at": ingested_at,
+        "page_count": page_count,
+        "extracted_text": extracted_text,
+        "extraction_status": extraction_status,
+        "extracted_char_count": extracted_char_count,
+        "index_warning": ext.get("warning"),
+        "pageindex": pin,
+    }
+
+
+def _fallback_text_from_pageindex(pageindex: Dict[str, Any], title: str) -> str:
+    """When full extracted text was never stored, use PageIndex summaries for weak retrieval."""
+    parts: List[str] = [title]
+    for key in ("doc_summary", "doc_description", "catalog_text"):
+        v = str(pageindex.get(key, "") or "").strip()
+        if v:
+            parts.append(v)
+    for sec in pageindex.get("sections") or []:
+        if not isinstance(sec, dict):
+            continue
+        st = str(sec.get("title", "") or "").strip()
+        su = str(sec.get("summary", "") or "").strip()
+        if st or su:
+            parts.append(f"{st}: {su}".strip(": "))
+    return "\n\n".join(p for p in parts if str(p).strip())
+
+
+def _kb_has_atoms_for_doc(kb: Any, doc_id: str) -> bool:
+    """True if atoms for `doc:{doc_id}` already exist in this API process (ingestion happened here)."""
+    if not doc_id:
+        return False
+    atom_store = getattr(kb, "atom_store", None)
+    if atom_store is None or not hasattr(atom_store, "list_ids") or not hasattr(atom_store, "get"):
+        return False
+    needle = f"doc:{doc_id}"
+    try:
+        for aid in atom_store.list_ids():
+            atom = atom_store.get(aid)
+            if atom and atom.source and needle in str(atom.source):
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _merge_postgres_documents_into_runtime(runtime: WebApiState, kb_ids: List[str]) -> None:
+    """Reconcile `runtime.documents` with Postgres (source of truth for uploads when using core_store)."""
+    store = runtime.core_store
+    if not store:
+        return
+    for kb_id in kb_ids:
+        kid = str(kb_id or "").strip()
+        if not kid:
+            continue
+        try:
+            rows = store.list_documents(kid)
+        except Exception:
+            logger.exception("Postgres list_documents failed kb_id=%s", kid)
+            continue
+        existing_list = list(runtime.documents.get(kid, []))
+        by_id: Dict[str, Dict[str, Any]] = {
+            str(d.get("doc_id", "")): dict(d) for d in existing_list if str(d.get("doc_id", "")).strip()
+        }
+        for row in rows:
+            fresh = _core_store_row_to_runtime_document(row)
+            fdid = str(fresh.get("doc_id", "")).strip()
+            if not fdid:
+                continue
+            prev = by_id.get(fdid)
+            if not prev:
+                by_id[fdid] = fresh
+                continue
+            merged = dict(prev)
+            pt_new = str(fresh.get("extracted_text", "") or "").strip()
+            pt_old = str(merged.get("extracted_text", "") or "").strip()
+            if len(pt_new) > len(pt_old):
+                merged["extracted_text"] = fresh["extracted_text"]
+                merged["extraction_status"] = fresh.get("extraction_status", merged.get("extraction_status"))
+                merged["extracted_char_count"] = fresh.get("extracted_char_count", merged.get("extracted_char_count"))
+                if fresh.get("index_warning") is not None:
+                    merged["index_warning"] = fresh.get("index_warning")
+            if not merged.get("pageindex") and fresh.get("pageindex"):
+                merged["pageindex"] = fresh["pageindex"]
+            if not str(merged.get("title", "")).strip():
+                merged["title"] = fresh.get("title", fdid)
+            by_id[fdid] = merged
+        runtime.documents[kid] = list(by_id.values())
+
+
+def _ensure_scoped_documents_ingested_into_kb(runtime: WebApiState, kb_ids: List[str]) -> None:
+    """Hydrate the API process KB index from merged runtime documents (fixes async worker / multi-process gap)."""
+    for kb_id in kb_ids:
+        kid = str(kb_id or "").strip()
+        if not kid:
+            continue
+        tenant_id = str(runtime.kb_records.get(kid, {}).get("tenant_id", "") or "").strip() or None
+        for doc in runtime.documents.get(kid, []):
+            doc_id = str(doc.get("doc_id", "")).strip()
+            if not doc_id:
+                continue
+            if _kb_has_atoms_for_doc(runtime.service.kb, doc_id):
+                continue
+            text = str(doc.get("extracted_text", "") or "").strip()
+            pin = doc.get("pageindex") if isinstance(doc.get("pageindex"), dict) else {}
+            if not text:
+                text = _fallback_text_from_pageindex(pin, str(doc.get("title", doc_id))).strip()
+            if not text:
+                continue
+            try:
+                runtime.service.ingest(
+                    IngestRequest(
+                        documents=[text],
+                        source=f"kb:{kid};doc:{doc_id}",
+                        tenant_id=tenant_id,
+                    )
+                )
+            except Exception:
+                logger.exception("KB hydration ingest failed kb_id=%s doc_id=%s", kid, doc_id)
+
+
 def _ensure_user_profile_fields(state: WebApiState) -> None:
     """Backfill profile / authorship flags for persisted users (production-safe defaults)."""
     for user in state.users.values():
@@ -3624,6 +3765,15 @@ def create_app() -> FastAPI:
         _persist_runtime_state(runtime)
         return out
 
+    def _kb_document_from_core_row(row: Dict[str, Any]) -> Dict[str, Any]:
+        """Public list API: same fields as runtime docs but never expose full `extracted_text`."""
+        doc = _core_store_row_to_runtime_document(row)
+        doc.pop("extracted_text", None)
+        doc["content_type"] = row.get("content_type")
+        doc["created_at"] = str(row.get("created_at") or doc.get("ingested_at", ""))
+        doc["updated_at"] = str(row.get("updated_at") or "")
+        return doc
+
     @app.get("/api/knowledgebases/{kb_id}/documents")
     def get_kb_docs(kb_id: str, request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
@@ -3631,25 +3781,10 @@ def create_app() -> FastAPI:
         _apply_rate_limit(runtime, request, bucket="kb.read")
         _ = _get_visible_kb(runtime, principal, kb_id)
         if runtime.core_store:
+            _merge_postgres_documents_into_runtime(runtime, [kb_id])
             try:
                 rows = runtime.core_store.list_documents(kb_id)
-                out: List[Dict[str, Any]] = []
-                for row in rows:
-                    out.append(
-                        {
-                            "doc_id": row.get("doc_id"),
-                            "kb_id": row.get("kb_id"),
-                            "title": row.get("filename"),
-                            "status": row.get("status"),
-                            "content_type": row.get("content_type"),
-                            "metadata": row.get("metadata_json") or {},
-                            "extraction": row.get("extraction_json") or {},
-                            "pageindex": row.get("pageindex_json") or {},
-                            "created_at": str(row.get("created_at", "")),
-                            "updated_at": str(row.get("updated_at", "")),
-                        }
-                    )
-                return out
+                return [_kb_document_from_core_row(row) for row in rows]
             except Exception:
                 logger.exception("Failed to read documents from core store; falling back to runtime state")
         result = []
@@ -3666,6 +3801,9 @@ def create_app() -> FastAPI:
         _apply_rate_limit(runtime, request, bucket="kb.read")
         _ = _get_visible_kb(runtime, principal, kb_id)
         doc = next((item for item in runtime.documents.get(kb_id, []) if str(item.get("doc_id")) == doc_id), None)
+        if not doc and runtime.core_store:
+            _merge_postgres_documents_into_runtime(runtime, [kb_id])
+            doc = next((item for item in runtime.documents.get(kb_id, []) if str(item.get("doc_id")) == doc_id), None)
         if not doc:
             raise HTTPException(status_code=404, detail="Document not found")
         extracted_text = str(doc.get("extracted_text", "") or "")
@@ -3886,6 +4024,8 @@ def create_app() -> FastAPI:
                     "status": extraction_status,
                     "char_count": extracted_char_count,
                     "warning": payload["index_warning"],
+                    # Persist full text so the API process can hydrate its in-memory index after async worker ingest.
+                    "extracted_text": text,
                 },
                 pageindex=pageindex_artifact,
             )
@@ -4372,6 +4512,9 @@ def create_app() -> FastAPI:
             body.query,
             requested_kb_ids=scoped_kbs,
         )
+        if runtime.core_store and scoped_kbs:
+            _merge_postgres_documents_into_runtime(runtime, scoped_kbs)
+            _ensure_scoped_documents_ingested_into_kb(runtime, scoped_kbs)
         pageindex_selected_docs: List[str] = []
         pageindex_selected_sections: List[Dict[str, Any]] = []
         pageindex_ranked_docs: List[Dict[str, Any]] = []
@@ -4488,13 +4631,30 @@ def create_app() -> FastAPI:
                 recent_messages=runtime.chat_messages.get(str(chat.get("chat_id", "")), []) if chat else None,
             )
         if routed_query and routed_query.route in {"docs_metadata_listing"}:
-            docs_payload = routed_query.payload.get("documents", [])
+            docs_payload = list(routed_query.payload.get("documents", []) or [])
+            if docs_payload:
+                lines = [
+                    f"- {str(d.get('title') or d.get('doc_id') or 'Document')} (`{d.get('doc_id', '')}`)"
+                    for d in docs_payload
+                    if str(d.get("doc_id", "")).strip() or str(d.get("title", "")).strip()
+                ]
+                answer_text = (
+                    "Here are the documents in this knowledge base:\n" + "\n".join(lines)
+                    if lines
+                    else "No documents are registered for this knowledge base yet."
+                )
+                conf = 0.88 if lines else 0.35
+                conf_lvl = "high" if lines else "low"
+            else:
+                answer_text = "No documents are indexed for this knowledge base yet. Upload files from the knowledge base manage page."
+                conf = 0.35
+                conf_lvl = "low"
             response_payload = {
                 "query_id": f"q-{uuid4().hex[:10]}",
                 "action": "answer",
-                "answer": "Available documents in this knowledgebase are listed in metadata.",
-                "confidence": 0.98,
-                "confidence_level": "high",
+                "answer": answer_text,
+                "confidence": conf,
+                "confidence_level": conf_lvl,
                 "citations": [],
                 "evidence_bundle": {"evidence": [], "contradictions": [], "metadata": {"total_sources": 0, "kb_ids": scoped_kbs}},
                 "related_thread_ids": [],

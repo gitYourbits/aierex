@@ -259,6 +259,24 @@ class PostgresCoreStore:
                 )
                 return list(cur.fetchall())
 
+    def update_document_status(self, *, doc_id: str, status: str) -> None:
+        """Update indexing lifecycle status on core_documents (e.g. queued → indexed / failed)."""
+        did = str(doc_id or "").strip()
+        if not did:
+            return
+        st = str(status or "").strip() or "pending"
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE core_documents
+                    SET status = %s, updated_at = NOW()
+                    WHERE doc_id = %s
+                    """,
+                    (st, did),
+                )
+            conn.commit()
+
     def insert_ingestion_job(
         self,
         *,

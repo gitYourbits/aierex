@@ -216,12 +216,15 @@ export interface KBDocument {
   title: string;
   file_type: string;
   file_size_kb: number;
-  status: "indexed" | "indexing" | "failed" | "pending";
+  status: "indexed" | "indexing" | "failed" | "pending" | "queued" | "processing";
   author?: string;
   tags: string[];
   ingested_at?: string;
   page_count?: number;
   chunk_count?: number;
+  /** Set when upload uses async Redis ingestion; poll document list or job API for completion. */
+  job_id?: string;
+  ingestion_mode?: "async";
 }
 
 export interface KBIngestionEvent {

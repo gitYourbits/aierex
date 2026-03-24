@@ -111,4 +111,15 @@ export const knowledgebaseService = {
     form.append("file", file);
     return apiClient.postForm<KBDocument>(`/knowledgebases/${kb_id}/documents`, form);
   },
+  /** Async ingestion job status (`queued` | `processing` | `indexed` | `failed`). */
+  getIngestionJob: async (job_id: string): Promise<{
+    job_id: string;
+    kb_id: string;
+    status: string;
+    attempts: number;
+    last_error: string | null;
+  }> => {
+    ensureBackend();
+    return apiClient.get(`/ingestion/jobs/${encodeURIComponent(job_id)}`);
+  },
 };

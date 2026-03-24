@@ -23,6 +23,9 @@ class IngestionJobHandler:
                 attempts=job.attempts,
                 last_error=None,
             )
+            doc_id_proc = str(job.payload.get("doc_id") or "").strip()
+            if doc_id_proc:
+                self._core_store.update_document_status(doc_id=doc_id_proc, status="processing")
         if not documents:
             raise ValueError("Ingestion job missing documents")
         if tenant_id:
@@ -40,3 +43,6 @@ class IngestionJobHandler:
                 attempts=job.attempts,
                 last_error=None,
             )
+            doc_id = str(job.payload.get("doc_id") or "").strip()
+            if doc_id:
+                self._core_store.update_document_status(doc_id=doc_id, status="indexed")

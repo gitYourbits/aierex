@@ -7,3 +7,4 @@ frontend-replacement/
 PageIndex/
 .env
 .env.local.backend
+expertease_notifications.db

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { authService } from "@/services/authService";
@@ -28,7 +28,19 @@ const docStatusConfig = {
   indexing: { icon: Loader2, color: "text-confidence-med animate-spin", label: "Indexing" },
   failed: { icon: AlertCircle, color: "text-confidence-low", label: "Failed" },
   pending: { icon: Clock, color: "text-muted-foreground", label: "Pending" },
+  /** Async ingestion: job enqueued, worker not finished */
+  queued: { icon: Loader2, color: "text-confidence-med animate-spin", label: "Queued" },
+  /** Worker picked up the job */
+  processing: { icon: Loader2, color: "text-confidence-med animate-spin", label: "Processing" },
 };
+
+function docStatusAppearance(status: string | undefined) {
+  const key = (status ?? "").trim().toLowerCase();
+  return docStatusConfig[key] ?? docStatusConfig.pending;
+}
+
+/** Document rows still waiting on async worker or in-flight indexing. */
+const DOC_STATUS_NON_TERMINAL = new Set(["queued", "processing", "indexing", "pending"]);
 
 export default function KBDetailPage() {
   const { kb_id } = useParams<{ kb_id: string }>();
@@ -39,9 +51,6 @@ export default function KBDetailPage() {
   const user = authService.getCurrentUser();
   const viewRecordedRef = useRef(false);
 
-  useEffect(() => {
-    viewRecordedRef.current = false;
-  }, [kb_id]);
   const [kb, setKb] = useState<Knowledgebase | null>(null);
   const [docs, setDocs] = useState<KBDocument[]>([]);
   const [events, setEvents] = useState<KBIngestionEvent[]>([]);
@@ -60,6 +69,64 @@ export default function KBDetailPage() {
   const [saveBusy, setSaveBusy] = useState(false);
   const [creatingChat, setCreatingChat] = useState(false);
   const [voteBusy, setVoteBusy] = useState(false);
+  const indexPollStallWarnedRef = useRef(false);
+
+  const normalizedRoleForPoll = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
+  const isOwnerForPoll =
+    kb && String(kb.owner_id ?? "").trim() !== "" && String(kb.owner_id ?? "").trim() === String(user.user_id ?? "").trim();
+  const authorManageView = Boolean(
+    kb_id && isManageRoute && (normalizedRoleForPoll === "admin" || (normalizedRoleForPoll === "author" && isOwnerForPoll)),
+  );
+
+  const needsDocIndexPoll = useMemo(
+    () => authorManageView && Boolean(kb_id && docs.some((d) => DOC_STATUS_NON_TERMINAL.has(d.status))),
+    [authorManageView, kb_id, docs],
+  );
+
+  useEffect(() => {
+    viewRecordedRef.current = false;
+    indexPollStallWarnedRef.current = false;
+  }, [kb_id]);
+
+  useEffect(() => {
+    if (!needsDocIndexPoll || !kb_id) return;
+    let cancelled = false;
+    let pollCount = 0;
+    const maxPolls = 80;
+    const intervalMs = 2500;
+
+    const tick = async () => {
+      if (cancelled) return;
+      pollCount += 1;
+      try {
+        const fresh = await knowledgebaseService.getDocuments(kb_id);
+        if (cancelled) return;
+        setDocs(fresh);
+        const stillPending = fresh.some((d) => DOC_STATUS_NON_TERMINAL.has(d.status));
+        if (!stillPending) {
+          indexPollStallWarnedRef.current = false;
+        }
+        if (pollCount >= maxPolls && stillPending && !indexPollStallWarnedRef.current) {
+          indexPollStallWarnedRef.current = true;
+          toast({
+            title: "Indexing still in progress",
+            description:
+              "Start the ingestion worker in a second terminal: python -m expertease.workers.ingestion_worker — see docs/local_end_to_end_runbook.md.",
+            variant: "destructive",
+          });
+        }
+      } catch {
+        /* ignore transient errors while polling */
+      }
+    };
+
+    void tick();
+    const id = window.setInterval(tick, intervalMs);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [kb_id, needsDocIndexPoll, toast]);
 
   useEffect(() => {
     if (!kb_id) return;
@@ -170,7 +237,14 @@ export default function KBDetailPage() {
     try {
       const doc = await knowledgebaseService.uploadDocument(kb_id, file);
       setDocs((prev) => [doc, ...prev]);
-      toast({ title: "Upload complete", description: `${doc.title} is indexed and ready.` });
+      if (doc.status === "queued" || doc.ingestion_mode === "async") {
+        toast({
+          title: "Upload received",
+          description: "Queued for background indexing. Status updates automatically when the worker finishes.",
+        });
+      } else {
+        toast({ title: "Upload complete", description: `${doc.title} is indexed and ready.` });
+      }
     } catch (err) {
       toast({
         title: "Upload failed",
@@ -458,7 +532,8 @@ export default function KBDetailPage() {
               {uploading ? (
                 <div className="flex flex-col items-center gap-2">
                   <Loader2 className="h-8 w-8 text-primary animate-spin" />
-                  <p className="text-sm font-medium">Uploading and indexing...</p>
+                  <p className="text-sm font-medium">Uploading…</p>
+                  <p className="text-xs text-muted-foreground">Indexing may continue in the background.</p>
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-2">
@@ -476,20 +551,28 @@ export default function KBDetailPage() {
 
           <div className="space-y-2">
             {docs.map((doc) => {
-              const StatusIcon = docStatusConfig[doc.status].icon;
+              const st = docStatusAppearance(doc.status);
+              const StatusIcon = st.icon;
+              const spin =
+                doc.status === "indexing" ||
+                doc.status === "queued" ||
+                doc.status === "processing";
+              const tags = Array.isArray(doc.tags) ? doc.tags : [];
+              const ft = (doc.file_type ?? "file").toUpperCase();
+              const sizeKb = typeof doc.file_size_kb === "number" && doc.file_size_kb > 0 ? doc.file_size_kb : 1;
               return (
                 <div key={doc.doc_id} className="flex items-center gap-4 rounded-lg border bg-card p-4">
                   <FileText className="h-5 w-5 text-muted-foreground shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{doc.title}</p>
-                    <p className="text-xs text-muted-foreground">{doc.file_type.toUpperCase()} · {doc.file_size_kb}KB{doc.page_count ? ` · ${doc.page_count} pages` : ""}</p>
+                    <p className="text-xs text-muted-foreground">{ft} · {sizeKb}KB{doc.page_count ? ` · ${doc.page_count} pages` : ""}</p>
                   </div>
-                  {doc.tags.map((t) => (
+                  {tags.map((t) => (
                     <span key={t} className="hidden md:inline text-xs bg-muted px-2 py-0.5 rounded-full text-muted-foreground">{t}</span>
                   ))}
-                  <div className={cn("flex items-center gap-1.5 text-xs font-medium shrink-0", docStatusConfig[doc.status].color)}>
-                    <StatusIcon className={cn("h-4 w-4", doc.status === "indexing" && "animate-spin")} />
-                    {docStatusConfig[doc.status].label}
+                  <div className={cn("flex items-center gap-1.5 text-xs font-medium shrink-0", st.color)}>
+                    <StatusIcon className={cn("h-4 w-4", spin && "animate-spin")} />
+                    {st.label}
                   </div>
                 </div>
               );

@@ -7,10 +7,9 @@ import time
 
 from expertease.adapters import RedisJobQueue
 from expertease.adapters.postgres_core_store import PostgresCoreStore
-from expertease.api import ExperteaseService
+from expertease.core_rag_stack import create_indexed_core_rag_stack
 from expertease.job_handlers import IngestionJobHandler
 from expertease.jobs import JobRunner
-from expertease.web_api import _build_service
 
 _log = logging.getLogger("expertease.workers.ingestion")
 
@@ -29,8 +28,8 @@ def run_worker(*, poll_interval_s: float = 0.5) -> None:
         dlq_key=os.getenv("EXPERTEASE_REDIS_JOBS_DLQ_KEY", "expertease:jobs:ingestion:dlq"),
     )
     store = PostgresCoreStore(postgres_dsn)
-    service: ExperteaseService = _build_service()
-    handler = IngestionJobHandler(service.kb, core_store=store)
+    stack = create_indexed_core_rag_stack()
+    handler = IngestionJobHandler(stack.kb, core_store=store)
     runner = JobRunner(handler=handler, dead_letter_handler=queue.enqueue_dead_letter)
 
     _log.info("Ingestion worker started")
@@ -47,6 +46,9 @@ def run_worker(*, poll_interval_s: float = 0.5) -> None:
                 attempts=failed.attempts,
                 last_error=failed.last_error,
             )
+            doc_id = str(failed.payload.get("doc_id") or "").strip()
+            if doc_id:
+                store.update_document_status(doc_id=doc_id, status="failed")
 
 
 def main() -> int:

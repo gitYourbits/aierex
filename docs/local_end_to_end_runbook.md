@@ -72,6 +72,20 @@ The script loads `.env.local.backend`, applies safe defaults, runs migrations, t
 
 ## 7) Start ingestion worker (second terminal)
 
+The API accepts uploads and stores document text in Postgres immediately, and **queries** hydrate the in-process index from that store—so RAG can work even if you only restart the API. The **worker** is still required for the **async Redis queue**: it pulls each job, runs the distillation/ingest pipeline in its own process, and updates **`core_ingestion_jobs`** and **`core_documents.status`** (`queued` → `processing` → `indexed`, or `failed`). Without a running worker, jobs stay queued in Redis and the manage UI will keep showing “queued” until something consumes the queue.
+
+Implementation note: the API and worker both build the in-process KB via **`expertease.core_rag_stack.create_indexed_core_rag_stack()`**—one canonical factory so ingest wiring matches and scales as multiple worker replicas (each with its own process-local KB; durable text remains in Postgres).
+
+Keep it running in a dedicated terminal while you test uploads.
+
+**Windows (recommended):** the API script only sets env in its own process; use the worker script so `EXPERTEASE_REDIS_URL` is loaded:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start_ingestion_worker.ps1
+```
+
+**Any shell:** set `PYTHONPATH=src`, `EXPERTEASE_POSTGRES_DSN`, and `EXPERTEASE_REDIS_URL` (e.g. from `.env.local.backend`), then:
+
 ```bash
 python -m expertease.workers.ingestion_worker --poll-interval-s 0.5
 ```

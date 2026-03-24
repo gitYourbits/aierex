@@ -59,6 +59,13 @@ Set-EnvDefault -Key "EXPERTEASE_OCR_ENABLED" -Value "true"
 Set-EnvDefault -Key "EXPERTEASE_OCR_PROVIDER" -Value "local_ocr"
 Set-EnvDefault -Key "EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE" -Value "hybrid"
 
+# Memory-first core (inter/intra chat memory; Postgres migrations 0003+). Matches .env.local.backend.example.
+Set-EnvDefault -Key "EXPERTEASE_MEMORY_AGENTIC_CORE_ENABLED" -Value "true"
+
+# Assistants (platform bar + @xpert in threads); enable for full LLM paths when OPENAI_API_KEY is set.
+Set-EnvDefault -Key "EXPERTEASE_ENABLE_PLATFORM_ASSISTANT_LLM" -Value "true"
+Set-EnvDefault -Key "EXPERTEASE_ENABLE_DISCUSSION_XPERT_LLM" -Value "true"
+
 # Optional (leave empty unless needed)
 Set-EnvDefault -Key "EXPERTEASE_ENABLE_LLM_SYNTHESIS" -Value "false"
 Set-EnvDefault -Key "EXPERTEASE_OPENAI_MODEL" -Value "gpt-4.1-mini"

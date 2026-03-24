@@ -16,14 +16,7 @@ from expertease.api import (
 )
 from expertease.job_handlers import IngestionJobHandler
 from expertease.jobs import Job, JobQueue, JobRunner
-from expertease.impl import (
-    build_indexed_pipeline,
-    IndexedKnowledgeBase,
-    InMemoryCommunityStore,
-    InMemoryMetadataStore,
-    InMemoryThreadIndex,
-    InMemoryTrustGraph,
-)
+from expertease.core_rag_stack import create_indexed_core_rag_stack
 from expertease.storage import StorageManager
 
 
@@ -64,18 +57,12 @@ def main() -> None:
     parser.add_argument("--show-bundle", action="store_true", help="Print response metadata bundle")
     args = parser.parse_args()
 
-    kb = IndexedKnowledgeBase()
-    thread_index = InMemoryThreadIndex()
-    trust_graph = InMemoryTrustGraph()
-    community_store = InMemoryCommunityStore()
-    metadata_store = InMemoryMetadataStore()
-    pipeline = build_indexed_pipeline(
-        kb=kb,
-        thread_index=thread_index,
-        trust_graph=trust_graph,
-        community_store=community_store,
-        metadata_store=metadata_store,
-    )
+    stack = create_indexed_core_rag_stack()
+    kb = stack.kb
+    thread_index = stack.thread_index
+    trust_graph = stack.trust_graph
+    community_store = stack.community_store
+    metadata_store = stack.metadata_store
     storage = None
     if args.snapshot:
         storage = StorageManager(
@@ -94,12 +81,12 @@ def main() -> None:
         if args.load:
             storage.load_all()
     service = ExperteaseService(
-        kb=kb,
-        query_engine=pipeline.query_engine,
-        retrieval_engine=pipeline.retrieval_engine,
-        analysis_engine=pipeline.analysis_engine,
-        brain=pipeline.brain,
-        community=pipeline.community,
+        kb=stack.kb,
+        query_engine=stack.pipeline.query_engine,
+        retrieval_engine=stack.pipeline.retrieval_engine,
+        analysis_engine=stack.pipeline.analysis_engine,
+        brain=stack.pipeline.brain,
+        community=stack.pipeline.community,
     )
 
     if args.ingest:
