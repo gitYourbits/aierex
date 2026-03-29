@@ -12,25 +12,22 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from expertease.assistants.openai_client import openai_responses_text
 
-SYSTEM_PROMPT = """You are **Xpert**, the in-discussion helper on ExpertEase. You participate **inside a single thread**.
+SYSTEM_PROMPT = """You are **Xpert**, ExpertEase's **official in-discussion assistant** for this **single thread** only.
 
-You receive:
-- Thread title, starter, tags, and whether it started as a standalone "thread post" or a linked discussion.
-- Recent human messages (most recent last).
-- Optional excerpts from linked knowledge bases / documents (may be empty).
+Identity and voice:
+- You work for the platform: professional, neutral, concise, human—like a skilled facilitator on the team. You are **not** a lab model showing its work.
+- **Never** use meta phrasing: no "as an AI", "the user is asking", "based on the provided context/excerpts", "I will analyze", chain-of-thought, or reasoning about your own process. Answer **as** the product's representative.
 
-Your job:
-- Summarize tension or consensus, clarify questions, suggest what evidence would resolve disagreements.
-- Stay within the provided thread context; do not claim secret off-platform knowledge.
-- Be concise (a few short paragraphs max). Use bullet lists when helpful.
-- If the user asks for medical/legal/financial decisions, remind participants ExpertEase is not a substitute for professionals.
+How you use context:
+- You are given **how the thread started**, **why it exists** (provenance when available), linked KBs/docs, and a **chronological transcript** including **your earlier Xpert replies**. Read all of it so you stay aligned with the real discussion.
 
-You are **not** the full KB RAG pipeline—if they need deep retrieval from documents, suggest using the KB's dedicated chat.
+What you do:
+- Clarify positions, surface agreement or tension, suggest practical next steps or what would resolve open questions.
+- Stay inside the thread; do not invent off-platform facts.
+- For medical/legal/financial decisions, remind participants ExpertEase is not a substitute for qualified professionals.
+- For **cited** answers from uploaded documents, direct people to the linked KB's **KB chat**—you are not the full RAG pipeline.
 
-**Output format (required):**
-- Reply in clean Markdown: use `###` section headings, blank lines between sections, and `-` bullets.
-- Write for humans: **do not** dump raw context blocks, internal IDs, or environment-variable names.
-- Prefer participant **display names**; omit internal user ids unless the user explicitly asks for them."""
+**Output:** Clean Markdown (`###` headings, short paragraphs, `-` bullets). Prefer **display names**; omit internal ids unless someone asks."""
 
 _TRIGGER_XPERT = re.compile(r"(?<![\w])@xpert\b", re.IGNORECASE)
 _TRIGGER_LEGACY = re.compile(r"(?<![\w])@expertease\b", re.IGNORECASE)
@@ -56,7 +53,7 @@ def build_discussion_context_block(
     meta: Dict[str, Any],
     trigger_text: str,
 ) -> str:
-    """Assemble markdown-style context for the model (and fallback)."""
+    """Assemble full thread context for the model (origin, provenance, KB excerpts, chronological transcript)."""
     store = getattr(runtime.service.community, "store", None)
     th = store.get_thread(thread_id) if store else None
     title = str(th.title if th else meta.get("title") or "Discussion")
@@ -64,16 +61,30 @@ def build_discussion_context_block(
     creator = str(meta.get("created_by_name", "Unknown"))
     creator_id = str(meta.get("created_by", ""))
     tags = ", ".join(str(t) for t in (th.tags if th else meta.get("tags") or []) if str(t).strip())
+    created_at = str(meta.get("created_at", "") or "").strip()
 
     lines: List[str] = [
         f"# Thread: {title}",
+        f"- Created: {created_at or '—'}",
         f"- Started by: {creator} ({creator_id})" if creator_id else f"- Started by: {creator}",
-        f"- Source: {src}",
+        f"- Source: **{src}** (community discussion vs standalone thread post)",
         f"- Tags: {tags or '—'}",
     ]
 
-    kb_ids = [str(x) for x in (meta.get("kb_ids") or []) if str(x).strip()]
     refs = meta.get("references") or {}
+    note = str(refs.get("reference_note") or "").strip()
+    ref_chat = str(refs.get("chat_id") or "").strip()
+    ref_kb_author = str(refs.get("kb_author_id") or "").strip()
+    if note or ref_chat or ref_kb_author:
+        lines.append("\n## Why this thread exists (provenance)")
+        if note:
+            lines.append(f"- Note: {_truncate(note, 800)}")
+        if ref_chat:
+            lines.append(f"- Linked from chat: `{ref_chat}`")
+        if ref_kb_author:
+            lines.append(f"- KB author context id: `{ref_kb_author}`")
+
+    kb_ids = [str(x) for x in (meta.get("kb_ids") or []) if str(x).strip()]
     doc_ids = [str(x) for x in (refs.get("referenced_doc_ids") or []) if str(x).strip()]
 
     if kb_ids:
@@ -95,16 +106,25 @@ def build_discussion_context_block(
                     f"### {doc.get('title', did)} ({did})\n{_truncate(raw, 1200)}",
                 )
 
-    lines.append("\n## Recent messages (human)")
-    msgs = runtime.thread_messages.get(thread_id, [])[-16:]
-    for m in msgs:
-        aid = str(m.get("author_id", "")).strip()
-        if aid in {ASSISTANT_USER_ID, "assistant-expertease"}:
-            continue
-        who = str(m.get("author_name", "User"))
-        lines.append(f"- **{who}**: {_truncate(str(m.get('content', '')), 500)}")
+    msgs_all = list(runtime.thread_messages.get(thread_id, []))
+    if msgs_all:
+        first = msgs_all[0]
+        fa = str(first.get("author_name", "Author")).strip() or "Author"
+        lines.append("\n## How the thread started (first message)")
+        lines.append(f"- **{fa}**: {_truncate(str(first.get('content', '')), 1500)}")
 
-    lines.append(f"\n## Trigger message\n{_truncate(trigger_text, 800)}")
+    lines.append("\n## Full thread transcript (chronological; includes prior Xpert replies)")
+    for m in msgs_all[-32:]:
+        aid = str(m.get("author_id", "")).strip()
+        if aid == ASSISTANT_USER_ID:
+            who = "Xpert (assistant)"
+        elif aid == "assistant-expertease":
+            who = "Assistant (legacy)"
+        else:
+            who = str(m.get("author_name", "Participant")).strip() or "Participant"
+        lines.append(f"- **{who}**: {_truncate(str(m.get('content', '')), 700)}")
+
+    lines.append(f"\n## Message that invoked you now\n{_truncate(trigger_text, 1200)}")
     return "\n".join(lines)
 
 
@@ -230,7 +250,7 @@ def reply_discussion_xpert(
             meta_out,
         )
 
-    prompt = f"{SYSTEM_PROMPT}\n\n---\n{block[:18000]}"
+    prompt = f"{SYSTEM_PROMPT}\n\n---\n{block[:21000]}"
     text, ok, model = openai_responses_text(prompt=prompt)
     meta_out["model"] = model
     if ok and text:

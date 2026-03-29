@@ -79,11 +79,15 @@ class PageIndexAdapter:
                 break
             para_summary = _summarize(para, max_sentences=2, max_chars=220)
             token_count = len(_tokenize(para))
+            # Full paragraph text for hybrid retrieval (vector uses chunks; PageIndex uses this span).
+            span_cap = 50_000
+            span_body = para if len(para) <= span_cap else para[: span_cap - 1].rstrip() + "…"
             sections.append(
                 {
                     "node_id": str(idx).zfill(4),
                     "title": f"Section {idx}",
                     "summary": para_summary,
+                    "span_text": span_body,
                     "start_index": running_index,
                     "end_index": running_index,
                     "text_token_count": token_count,

@@ -1,26 +1,28 @@
 from __future__ import annotations
 
-from typing import Optional
-
 
 def build_memory_prompt_block(
     *,
-    inter_recap: str,
-    intra_recap: str = "",
-    latest_followup: str = "",
-    include_intra: bool = False,
+    per_chat_recap: str = "",
+    cross_chat_recap: str = "",
+    include_cross_chat: bool = False,
 ) -> str:
+    """
+    Structured memory instructions for the core path.
+
+    - ``per_chat_recap``: rolling summary of *this* chat (always available when loaded).
+    - ``cross_chat_recap``: snapshot when the user explicitly references other chats.
+    Follow-up hints are no longer persisted; vague follow-ups are handled by the query refinement step.
+    """
     parts = [
         "### Memory contract",
-        "- Use memory recap only when relevant to the current user query.",
-        "- Do not invent facts beyond retrieval evidence and memory recap.",
-        "- If uncertain, explicitly ask for clarification.",
+        "- Use memory only when it helps answer the current message.",
+        "- Do not invent facts beyond retrieval evidence and the memory below.",
+        "- If something important is missing, say so in natural language and offer a next step.",
     ]
-    if latest_followup.strip():
-        parts.append(f"- Priority continuity: last follow-up to honor -> {latest_followup.strip()[:500]}")
-    parts.append("\n### Inter-chat recap\n")
-    parts.append(inter_recap[:18000] if inter_recap else "(empty)")
-    if include_intra:
-        parts.append("\n### Intra-chat recap (cross-chat)\n")
-        parts.append(intra_recap[:24000] if intra_recap else "(empty)")
+    parts.append("\n### This conversation (rolling memory)\n")
+    parts.append(per_chat_recap[:18000] if per_chat_recap.strip() else "(empty)")
+    if include_cross_chat and cross_chat_recap.strip():
+        parts.append("\n### Other chats (cross-chat context)\n")
+        parts.append(cross_chat_recap[:24000])
     return "\n".join(parts).strip()

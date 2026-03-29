@@ -37,6 +37,7 @@ from expertease.impl import InMemoryLayeredMemoryStore
 from expertease.document_extract import extract_upload_text
 from expertease.core.query_router import DeterministicQueryRouter
 from expertease.core.prompt_contracts import build_memory_prompt_block
+from expertease.core.query_refinement import last_turn_pair_from_messages, refine_query_for_retrieval
 from expertease.memory import MemoryManager, TurnPair
 from expertease.memory.detectors import classify_cross_chat_with_llm, detect_cross_chat_reference
 from expertease.public_guide import get_public_guide_context, public_guide_answer
@@ -112,6 +113,11 @@ def _query_router_special_flows_enabled() -> bool:
 
 def _memory_agentic_core_enabled() -> bool:
     return _env_true("EXPERTEASE_MEMORY_AGENTIC_CORE_ENABLED", default=True)
+
+
+def _platform_assistant_memory_enabled() -> bool:
+    """Persist/load rolling platform-assistant memory in Postgres (separate from KB chat memory)."""
+    return _env_true("EXPERTEASE_PLATFORM_ASSISTANT_MEMORY_ENABLED", default=True)
 
 
 def _ocr_enabled() -> bool:
@@ -1088,6 +1094,7 @@ def _pageindex_stage2_select_sections(
                     [
                         str(section.get("title", "")),
                         str(section.get("summary", "")),
+                        str(section.get("span_text", ""))[:2000],
                     ]
                 )
                 tokens = set(_tokenize(haystack))
@@ -1101,9 +1108,11 @@ def _pageindex_stage2_select_sections(
                 selected.append(
                     {
                         "doc_id": doc_id,
+                        "kb_id": kb_id,
                         "node_id": section.get("node_id"),
                         "title": section.get("title"),
                         "summary": section.get("summary"),
+                        "span_text": section.get("span_text", ""),
                         "start_index": section.get("start_index"),
                         "end_index": section.get("end_index"),
                         "score": score,
@@ -1120,13 +1129,68 @@ def _inject_pageindex_hints(text: str, sections: List[Dict[str, Any]]) -> str:
     for section in sections[:4]:
         title = str(section.get("title", "")).strip()
         summary = str(section.get("summary", "")).strip()
+        span = str(section.get("span_text", "")).strip()
+        snippet = (span[:220] + "…") if len(span) > 220 else span
         if title:
             hints.append(title)
         if summary:
             hints.append(summary[:160])
+        if snippet:
+            hints.append(snippet)
     if not hints:
         return text
     return f"{text} [pageindex-hints: {' | '.join(hints)}]"
+
+
+def _enrich_pageindex_sections_with_spans(
+    state: "WebApiState",
+    kb_ids: List[str],
+    sections: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Attach kb_id and full span_text from runtime PageIndex artifacts (router sections are often summary-only)."""
+    out: List[Dict[str, Any]] = []
+    for sec in sections:
+        if not isinstance(sec, dict):
+            continue
+        row = dict(sec)
+        doc_id = str(row.get("doc_id", "")).strip()
+        node_id = str(row.get("node_id", "")).strip()
+        if not doc_id:
+            continue
+        for kb_id in kb_ids:
+            for doc in state.documents.get(kb_id, []) or []:
+                if str(doc.get("doc_id", "")).strip() != doc_id:
+                    continue
+                row.setdefault("kb_id", kb_id)
+                if not str(row.get("span_text") or "").strip():
+                    for ps in (doc.get("pageindex") or {}).get("sections") or []:
+                        if isinstance(ps, dict) and str(ps.get("node_id", "")).strip() == node_id:
+                            row["span_text"] = ps.get("span_text", "")
+                            break
+                break
+        out.append(row)
+    return out
+
+
+def _merge_pageindex_section_lists(
+    primary: List[Dict[str, Any]],
+    secondary: List[Dict[str, Any]],
+    *,
+    max_total: int = 20,
+) -> List[Dict[str, Any]]:
+    seen: Set[str] = set()
+    merged: List[Dict[str, Any]] = []
+    for sec in primary + secondary:
+        if not isinstance(sec, dict):
+            continue
+        key = f"{sec.get('doc_id', '')}|{sec.get('node_id', '')}"
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(sec)
+        if len(merged) >= max_total:
+            break
+    return merged
 
 
 def _extract_interests_from_usage(usage_events: List[Dict[str, Any]], *, user_id: str, tenant_id: str) -> Dict[str, int]:
@@ -1836,10 +1900,33 @@ def _build_chat_context_block(
     session_id: Optional[str],
     chat: Optional[Dict[str, Any]],
     policy_hints: Dict[str, Any],
+    per_chat_memory_chunk: str = "",
+    last_user_message: str = "",
+    last_assistant_message: str = "",
+    cross_chat_memory_chunk: str = "",
 ) -> Dict[str, Any]:
+    """
+    Continuity bundle for final LLM synthesis (not for embedding retrieval).
+
+    Includes: explicit previous user/assistant turn, rolling per-chat memory from Postgres,
+    recent UI turns, optional cross-chat memory, and lightweight session snapshot fields.
+    """
     budget_tokens = int(os.getenv("EXPERTEASE_LLM_CONTEXT_TOKEN_BUDGET", "1100") or "1100")
     budget_tokens = max(400, min(budget_tokens, 2400))
     budget_chars = budget_tokens * 4
+
+    pcm = (per_chat_memory_chunk or "").strip()
+    pcm_block = _truncate_text(pcm, max_chars=min(14000, budget_chars // 2)) if pcm else "(none)"
+
+    lu = (last_user_message or "").strip()
+    la = (last_assistant_message or "").strip()
+    prev_turn_block = (
+        f"Previous user message:\n{_truncate_text(lu, max_chars=900) if lu else '(none)'}\n\n"
+        f"Previous assistant reply:\n{_truncate_text(la, max_chars=1400) if la else '(none)'}"
+    )
+
+    cc = (cross_chat_memory_chunk or "").strip()
+    cross_chat_block = _truncate_text(cc, max_chars=8000) if cc else ""
 
     chat_lines: List[str] = []
     if chat:
@@ -1872,15 +1959,23 @@ def _build_chat_context_block(
         f"opposing_views={bool(policy_hints.get('opposing_views', False))}",
     ]
     assembled = (
-        "Query context for continuity.\n"
-        f"Current query: {_truncate_text(query, max_chars=260)}\n"
+        "Query context for synthesis (conversational continuity).\n"
+        f"Current user message: {_truncate_text(query, max_chars=260)}\n\n"
+        "### This chat — rolling memory (server-maintained)\n"
+        f"{pcm_block}\n\n"
+        "### Immediately previous turn (explicit)\n"
+        f"{prev_turn_block}\n\n"
+    )
+    if cross_chat_block:
+        assembled += "### Other chats (cross-chat memory — user referenced elsewhere)\n" + cross_chat_block + "\n\n"
+    assembled += (
         "Policy hints:\n"
         + "\n".join(f"- {item}" for item in policy_lines)
-        + "\nRecent chat turns:\n"
+        + "\nRecent chat turns (short):\n"
         + ("\n".join(f"- {item}" for item in chat_lines) if chat_lines else "- none")
-        + "\nCross-chat snapshots:\n"
+        + "\nCross-chat snapshots (titles):\n"
         + ("\n".join(f"- {item}" for item in cross_lines) if cross_lines else "- none")
-        + "\nMemory snapshot:\n"
+        + "\nSession / KB memory snapshot:\n"
         + "\n".join(f"- {item}" for item in memory_lines)
     )
     context_text = _truncate_text(assembled, max_chars=budget_chars)
@@ -1890,6 +1985,8 @@ def _build_chat_context_block(
         "context_tokens_used": _approx_tokens(context_text),
         "recent_turns_included": len(chat_lines),
         "cross_chat_items": len(cross_lines),
+        "per_chat_memory_chars": len(pcm),
+        "cross_chat_memory_chars": len(cc),
     }
 
 
@@ -1958,6 +2055,23 @@ def _reader_guide_response(
     """Authenticated platform assistant (personalized; separate from core KB RAG)."""
     store = getattr(runtime.service, "memory_store", None)
     session_key = session_id or f"platform-assistant:{principal.get('user_id', 'reader')}"
+    rolling_chunk = ""
+    tid = str(principal.get("tenant_id", "") or "").strip()
+    uid = str(principal.get("user_id", "") or "").strip()
+    if (
+        runtime.core_store
+        and tid
+        and uid
+        and _platform_assistant_memory_enabled()
+    ):
+        try:
+            rolling_chunk = _MEMORY_MANAGER.load_platform_assistant_memory(
+                tenant_id=tid,
+                user_id=uid,
+            ).chunk_text
+        except Exception:
+            logger.exception("load_platform_assistant_memory failed user=%s", uid)
+            rolling_chunk = ""
     try:
         user_context = _build_personal_assistant_user_context(runtime, principal)
     except Exception:
@@ -1973,6 +2087,7 @@ def _reader_guide_response(
             session_key=session_key,
             memory_store=store,
             now_iso=_now_iso(),
+            rolling_memory_chunk=rolling_chunk,
         )
     except Exception:
         logger.exception(
@@ -1992,6 +2107,21 @@ def _reader_guide_response(
     public_kbs = [kb for kb in runtime.kb_records.values() if _kb_visible_to(runtime, principal, kb)]
     public_kbs.sort(key=_kb_discoverability_score, reverse=True)
     out["suggested_kb_ids"] = [str(kb.get("kb_id", "")) for kb in public_kbs[:3]]
+    if (
+        runtime.core_store
+        and tid
+        and uid
+        and _platform_assistant_memory_enabled()
+        and not out.get("metadata", {}).get("error")
+    ):
+        try:
+            _MEMORY_MANAGER.append_platform_assistant_turn(
+                tenant_id=tid,
+                user_id=uid,
+                turn=TurnPair(user_query=query, assistant_answer=str(out.get("answer", ""))),
+            )
+        except Exception:
+            logger.exception("append_platform_assistant_turn failed user=%s", uid)
     return out
 
 
@@ -2105,14 +2235,21 @@ def _synthesize_with_openai(
     if context_block and isinstance(context_block.get("context_text"), str):
         continuity_context = context_block["context_text"]
     prompt = (
-        "You are a bounded synthesis layer for an AI knowledge platform.\n"
-        "Rules:\n"
-        "1) Ground the answer in evidence first.\n"
-        "2) Use continuity context only for conversational coherence, never as factual override.\n"
-        "3) If evidence is insufficient or conflicting, state uncertainty clearly.\n\n"
-        f"User query: {query}\n\n"
-        f"Continuity context:\n{continuity_context or 'none'}\n\n"
-        "Evidence:\n"
+        "You are the **ExpertEase knowledge assistant** for this chat: a capable human teammate who helps "
+        "the user using the organization's uploaded materials. You represent the product with ownership "
+        "and warmth—never a detached analyst.\n\n"
+        "Style and voice:\n"
+        "- Answer directly in first person where natural (I / we). No meta-commentary: never say things like "
+        "\"based on the evidence\", \"the user is asking\", \"according to the provided context\", "
+        "\"as an AI\", or \"I cannot find evidence\".\n"
+        "- When documents are thin or missing detail, say it like a colleague would: e.g. "
+        "\"I don't see that spelled out in what we have loaded—here's what I can still offer…\" "
+        "then give a careful general answer or ask one sharp clarifying question.\n"
+        "- Use the continuity block for pronouns, follow-ups, and tone; use the excerpt list as your factual "
+        "anchor for this KB. If excerpts conflict, acknowledge it briefly and help the user decide.\n\n"
+        f"User message: {query}\n\n"
+        f"Continuity (memory + prior turn + policy hints):\n{continuity_context or 'none'}\n\n"
+        "Excerpts from retrieved materials:\n"
         + "\n".join(evidence_lines)
     )
     payload = {"model": model, "input": prompt}
@@ -4515,6 +4652,36 @@ def create_app() -> FastAPI:
         if runtime.core_store and scoped_kbs:
             _merge_postgres_documents_into_runtime(runtime, scoped_kbs)
             _ensure_scoped_documents_ingested_into_kb(runtime, scoped_kbs)
+
+        ref_thread_id = str(chat.get("chat_id")) if chat else ""
+        ref_messages_list = list(runtime.chat_messages.get(ref_thread_id, []) if ref_thread_id else [])
+        last_turn_user, last_turn_assistant = last_turn_pair_from_messages(ref_messages_list)
+        refinement_meta: Dict[str, Any] = {
+            "used_llm": False,
+            "model": "expertease-core",
+            "skipped_reason": "pending",
+            "refined_query": (body.query or "").strip(),
+        }
+        if assistant_mode == "core-rag":
+            _ref = refine_query_for_retrieval(
+                current_user_message=body.query or "",
+                last_user_message=last_turn_user,
+                last_assistant_message=last_turn_assistant,
+            )
+            _rq = _ref.refined_query.strip() or (body.query or "").strip()
+            _bq = body.query or ""
+            if _bq and text.startswith(_bq):
+                text = _rq + text[len(_bq) :]
+            refinement_meta = {
+                "used_llm": _ref.used_llm,
+                "model": _ref.model,
+                "skipped_reason": _ref.skipped_reason,
+                "refined_query": _rq,
+            }
+        else:
+            refinement_meta["skipped_reason"] = "assistant_mode_not_core_rag"
+            refinement_meta["refined_query"] = (body.query or "").strip()
+
         pageindex_selected_docs: List[str] = []
         pageindex_selected_sections: List[Dict[str, Any]] = []
         pageindex_ranked_docs: List[Dict[str, Any]] = []
@@ -4525,7 +4692,7 @@ def create_app() -> FastAPI:
                 pageindex_ranked_docs = _pageindex_stage1_rank_docs(
                     runtime,
                     kb_ids=scoped_kbs,
-                    query_text=body.query,
+                    query_text=text,
                     limit=3,
                 )
                 pageindex_selected_docs = [
@@ -4546,7 +4713,7 @@ def create_app() -> FastAPI:
                     runtime,
                     kb_ids=scoped_kbs,
                     doc_ids=pageindex_selected_docs,
-                    query_text=body.query,
+                    query_text=text,
                     per_doc_limit=2,
                 )
                 text = _inject_pageindex_hints(text, pageindex_selected_sections)
@@ -4555,7 +4722,7 @@ def create_app() -> FastAPI:
                 else:
                     pageindex_reason = "stage2_selected_sections"
         if not scoped_docs and chat and chat.get("doc_scope") == "all" and scoped_kbs:
-            scoped_docs = _auto_scope_docs(runtime, kb_ids=scoped_kbs, query_text=body.query)
+            scoped_docs = _auto_scope_docs(runtime, kb_ids=scoped_kbs, query_text=text)
         allowed_doc_ids = {
             str(doc.get("doc_id", ""))
             for kb_id in scoped_kbs
@@ -4568,6 +4735,7 @@ def create_app() -> FastAPI:
                 candidate_docs.append(
                     {
                         "doc_id": str(doc.get("doc_id", "")),
+                        "kb_id": kb_id,
                         "title": str(doc.get("title", "")),
                         "filename": str(doc.get("title", "")),
                         "description": str((doc.get("pageindex") or {}).get("doc_description", "")),
@@ -4579,7 +4747,12 @@ def create_app() -> FastAPI:
                         "pageindex": dict(doc.get("pageindex") or {}),
                     }
                 )
-        inter_memory = _MEMORY_MANAGER.load_inter_memory(chat_id=str(chat.get("chat_id"))) if (chat and _memory_agentic_core_enabled()) else None
+        # Per-chat rolling memory: always load for synthesis when we have a chat (not gated on agentic flag).
+        inter_memory = (
+            _MEMORY_MANAGER.load_inter_memory(chat_id=str(chat.get("chat_id")))
+            if chat
+            else None
+        )
         intra_memory = None
         intra_triggered = False
         intra_trigger_reason = "not_requested"
@@ -4624,8 +4797,9 @@ def create_app() -> FastAPI:
 
         routed_query = None
         if _query_router_special_flows_enabled():
+            # Use refined retrieval surface (same as PageIndex/vector) so intents align with expanded follow-ups.
             routed_query = _QUERY_ROUTER.route(
-                query_text=body.query,
+                query_text=text,
                 docs=candidate_docs,
                 explicit_doc_ids=scoped_docs,
                 recent_messages=runtime.chat_messages.get(str(chat.get("chat_id", "")), []) if chat else None,
@@ -4722,17 +4896,33 @@ def create_app() -> FastAPI:
                 if full_doc_contexts:
                     text += "\n\n" + "\n\n".join(full_doc_contexts[:2])
                 text += f"\n\n[query-router:{routed_query.route}] {str(routed_query.payload.get('instructions', '')).strip()}"
+        if routed_query and routed_query.route in {"default_rag", "memory_plus_retrieve"}:
+            pay = routed_query.payload
+            for doc_id in list(pay.get("selected_doc_ids", []) or []):
+                did = str(doc_id).strip()
+                if did and did in allowed_doc_ids and did not in scoped_docs:
+                    scoped_docs.append(did)
+        if routed_query and routed_query.route in {"default_rag", "memory_plus_retrieve", "doc_compare"}:
+            rsecs = list(routed_query.payload.get("selected_sections", []) or [])
+            if rsecs:
+                enriched = _enrich_pageindex_sections_with_spans(runtime, scoped_kbs, rsecs)
+                pageindex_selected_sections = _merge_pageindex_section_lists(
+                    pageindex_selected_sections,
+                    enriched,
+                )
         if _memory_agentic_core_enabled() and routed_query and routed_query.route == "memory_only_rethink":
             mem_block = build_memory_prompt_block(
-                inter_recap=(inter_memory.chunk_text if inter_memory else ""),
-                intra_recap=(intra_memory.chunk_text if intra_memory else ""),
-                latest_followup=(inter_memory.last_followup_text if inter_memory else ""),
-                include_intra=bool(intra_triggered and intra_memory),
+                per_chat_recap=(inter_memory.chunk_text if inter_memory else ""),
+                cross_chat_recap=(intra_memory.chunk_text if intra_memory else ""),
+                include_cross_chat=bool(intra_triggered and intra_memory),
             )
             response_payload = {
                 "query_id": f"q-{uuid4().hex[:10]}",
                 "action": "answer",
-                "answer": "I re-evaluated based on our chat memory. Please share any missing factual doc detail if you want retrieval-backed verification.",
+                "answer": (
+                    "I've walked back through what we've covered in this chat. "
+                    "If you want this pinned to specific language in your documents, point me at the doc or run a normal KB question and I'll pull citations."
+                ),
                 "confidence": 0.74,
                 "confidence_level": "medium",
                 "citations": [],
@@ -4772,14 +4962,8 @@ def create_app() -> FastAPI:
         for doc_id in scoped_docs:
             if f"[doc: {doc_id}]" not in text:
                 text += f" [doc: {doc_id}]"
-        if _memory_agentic_core_enabled() and inter_memory and inter_memory.chunk_text.strip():
-            mem_block = build_memory_prompt_block(
-                inter_recap=inter_memory.chunk_text,
-                intra_recap=(intra_memory.chunk_text if intra_memory else ""),
-                latest_followup=inter_memory.last_followup_text,
-                include_intra=bool(intra_triggered and intra_memory and intra_memory.chunk_text.strip()),
-            )
-            text += "\n\n" + mem_block[:12000]
+        # Per-chat and cross-chat memory are injected at final inference only (_build_chat_context_block),
+        # not into the retrieval query string (keeps embeddings/PageIndex aligned with this KB turn).
 
         resolved_session_id = body.session_id or (str(chat.get("chat_id")) if chat else None)
         owner_tenant_ids = list(
@@ -4794,6 +4978,7 @@ def create_app() -> FastAPI:
             tenant_id=None,
             metadata={
                 "recent_turns": recent_turns,
+                "query_refinement": refinement_meta,
                 "pageindex": {
                     "mode": _pageindex_mode(),
                     "selected_docs": pageindex_selected_docs,
@@ -4989,6 +5174,7 @@ def create_app() -> FastAPI:
                 "intra_memory_used": bool(intra_triggered and intra_memory and intra_memory.chunk_text.strip()),
                 "intra_trigger_reason": intra_trigger_reason,
                 "retriever_called": True,
+                "query_router_route": str(routed_query.route) if routed_query else "none",
                 "doc_titles": [doc_titles.get(doc_id, doc_id) for doc_id in scoped_docs],
                 "retrieval_mode": _pageindex_mode() if pageindex_selected_docs else "baseline",
                 "pageindex_selected_docs": pageindex_selected_docs,
@@ -5004,8 +5190,15 @@ def create_app() -> FastAPI:
                     "requested_scope_doc_ids": list(options.get("scope_doc_ids", []) or []),
                     "resolved_scope_doc_ids": list(scoped_docs),
                 },
+                "query_refinement": refinement_meta,
             },
         }
+        per_chat_mem = (inter_memory.chunk_text or "").strip() if (chat and inter_memory) else ""
+        cross_mem = (
+            (intra_memory.chunk_text or "").strip()
+            if (_memory_agentic_core_enabled() and intra_triggered and intra_memory)
+            else ""
+        )
         context_block = _build_chat_context_block(
             runtime,
             principal=principal,
@@ -5018,6 +5211,10 @@ def create_app() -> FastAPI:
                 "opposing_views": bool(options.get("opposing_views")),
                 "assistant_mode": assistant_mode,
             },
+            per_chat_memory_chunk=per_chat_mem,
+            last_user_message=last_turn_user,
+            last_assistant_message=last_turn_assistant,
+            cross_chat_memory_chunk=cross_mem,
         )
         synthesis = _synthesize_with_openai(
             query=body.query,
@@ -5032,6 +5229,12 @@ def create_app() -> FastAPI:
         response_payload["metadata"]["llm_context_budget_tokens"] = int(context_block.get("context_budget_tokens", 0))
         response_payload["metadata"]["llm_context_recent_turns"] = int(context_block.get("recent_turns_included", 0))
         response_payload["metadata"]["llm_context_cross_chat_items"] = int(context_block.get("cross_chat_items", 0))
+        response_payload["metadata"]["llm_context_per_chat_memory_chars"] = int(
+            context_block.get("per_chat_memory_chars", 0)
+        )
+        response_payload["metadata"]["llm_context_cross_chat_memory_chars"] = int(
+            context_block.get("cross_chat_memory_chars", 0)
+        )
         if chat:
             messages = runtime.chat_messages.setdefault(chat["chat_id"], [])
             messages.append(
@@ -5098,10 +5301,40 @@ def create_app() -> FastAPI:
                         stats={
                             "retrieval_mode": response_payload.get("metadata", {}).get("retrieval_mode"),
                             "confidence": response_payload.get("confidence"),
+                            "memory_route": response_payload.get("metadata", {}).get("memory_route"),
+                            "query_router_route": response_payload.get("metadata", {}).get("query_router_route"),
+                            "evidence_ids": [
+                                str(e.get("evidence_id") or e.get("atom_id") or "")
+                                for e in response_payload.get("evidence_bundle", {}).get("evidence", [])
+                            ],
+                            "evidence_char_total": sum(
+                                len(str(e.get("claim") or ""))
+                                for e in response_payload.get("evidence_bundle", {}).get("evidence", [])
+                            ),
                         },
                     )
             except Exception:
                 logger.exception("Failed writing query trace/retrieval artifact to core store")
+
+        _ev_ids = [
+            str(e.get("evidence_id") or e.get("atom_id") or "")
+            for e in response_payload.get("evidence_bundle", {}).get("evidence", [])
+        ]
+        _ev_chars = sum(
+            len(str(e.get("claim") or ""))
+            for e in response_payload.get("evidence_bundle", {}).get("evidence", [])
+        )
+        logger.info(
+            "core_query_observability query_id=%s query_router_route=%s memory_route=%s confidence=%.4f "
+            "evidence_count=%d evidence_char_total=%d evidence_ids=%s",
+            query_id,
+            response_payload.get("metadata", {}).get("query_router_route"),
+            response_payload.get("metadata", {}).get("memory_route"),
+            float(response_payload.get("confidence", 0.0)),
+            len(_ev_ids),
+            _ev_chars,
+            _ev_ids[:24],
+        )
         return response_payload
 
     @app.post("/api/query/feedback")

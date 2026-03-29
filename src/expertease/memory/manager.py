@@ -9,8 +9,14 @@ from expertease.adapters.postgres_core_store import (
     PostgresCoreStore,
     UserIntraMemoryRecord,
 )
-from expertease.memory.models import IntraMemoryState, InterMemoryState, MemoryBudget, TurnPair
-from expertease.memory.summarizer import estimate_tokens, extract_latest_followup, summarize_chunk
+from expertease.memory.models import (
+    IntraMemoryState,
+    InterMemoryState,
+    MemoryBudget,
+    PlatformAssistantMemoryState,
+    TurnPair,
+)
+from expertease.memory.summarizer import estimate_tokens, summarize_chunk
 
 
 def _now_iso() -> str:
@@ -50,9 +56,8 @@ class MemoryManager:
             f"assistant: {turn.assistant_answer.strip()}\n"
         )
         combined = (current.chunk_text + block).strip() if current.chunk_text else block.strip()
-        latest_followup = (turn.followup_hint or extract_latest_followup(turn.assistant_answer)).strip()
-        if not latest_followup:
-            latest_followup = current.last_followup_text
+        # Follow-up continuity is handled statelessly by query refinement + last-turn context at inference.
+        latest_followup = ""
         if len(combined) > self._budget.inter_chat_max_chars:
             combined = summarize_chunk(combined, max_chars=self._budget.inter_chat_max_chars)
             event_type = "inter_memory.summarize_replace"
@@ -75,7 +80,7 @@ class MemoryManager:
                 user_id=user_id,
                 chat_id=chat_id,
                 event_type=event_type,
-                payload={"token_estimate": tokens, "has_followup": bool(latest_followup)},
+                payload={"token_estimate": tokens},
             )
         return InterMemoryState(
             chunk_text=combined,
@@ -140,5 +145,63 @@ class MemoryManager:
             chunk_text=text,
             source_chat_count=len(chat_summaries),
             stale_after=stale_after,
+            version=(current.version + 1) if current.version else 1,
+        )
+
+    def load_platform_assistant_memory(self, *, tenant_id: str, user_id: str) -> PlatformAssistantMemoryState:
+        if not self._core_store:
+            return PlatformAssistantMemoryState(chunk_text="", token_estimate=0, version=None)
+        rec = self._core_store.get_platform_assistant_memory(tenant_id=tenant_id, user_id=user_id)
+        if not rec:
+            return PlatformAssistantMemoryState(chunk_text="", token_estimate=0, version=None)
+        return PlatformAssistantMemoryState(
+            chunk_text=rec.memory_chunk_text,
+            token_estimate=rec.token_estimate,
+            version=rec.version,
+        )
+
+    def append_platform_assistant_turn(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str,
+        turn: TurnPair,
+    ) -> PlatformAssistantMemoryState:
+        """
+        Rolling memory for the authenticated platform assistant only.
+        Keyed by (tenant_id, user_id). Independent of KB chat ``core_chat_memory`` and cross-chat memory.
+        """
+        current = self.load_platform_assistant_memory(tenant_id=tenant_id, user_id=user_id)
+        block = (
+            f"\n\n[turn]\n"
+            f"user: {turn.user_query.strip()}\n"
+            f"assistant: {turn.assistant_answer.strip()}\n"
+        )
+        combined = (current.chunk_text + block).strip() if current.chunk_text else block.strip()
+        if len(combined) > self._budget.platform_assistant_max_chars:
+            combined = summarize_chunk(combined, max_chars=self._budget.platform_assistant_max_chars)
+            event_type = "platform_assistant_memory.summarize_replace"
+        else:
+            event_type = "platform_assistant_memory.append"
+        tokens = estimate_tokens(combined)
+        if self._core_store:
+            self._core_store.upsert_platform_assistant_memory(
+                tenant_id=tenant_id,
+                user_id=user_id,
+                memory_chunk_text=combined,
+                token_estimate=tokens,
+                expected_version=current.version,
+            )
+            self._core_store.append_memory_event(
+                event_id=f"me-{uuid4().hex[:12]}",
+                tenant_id=tenant_id,
+                user_id=user_id,
+                chat_id=None,
+                event_type=event_type,
+                payload={"token_estimate": tokens},
+            )
+        return PlatformAssistantMemoryState(
+            chunk_text=combined,
+            token_estimate=tokens,
             version=(current.version + 1) if current.version else 1,
         )

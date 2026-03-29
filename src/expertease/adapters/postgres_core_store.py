@@ -53,6 +53,17 @@ class UserIntraMemoryRecord:
     updated_at: str
 
 
+@dataclass(frozen=True)
+class PlatformAssistantMemoryRecord:
+    tenant_id: str
+    user_id: str
+    memory_chunk_text: str
+    token_estimate: int
+    version: int
+    created_at: str
+    updated_at: str
+
+
 class PostgresCoreStore:
     """
     Postgres-backed source of truth for ingestion/runtime query state.
@@ -175,6 +186,26 @@ class PostgresCoreStore:
                         stats_json JSONB NOT NULL DEFAULT '{}'::jsonb,
                         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     );
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS core_platform_assistant_memory (
+                        tenant_id TEXT NOT NULL,
+                        user_id TEXT NOT NULL,
+                        memory_chunk_text TEXT NOT NULL DEFAULT '',
+                        token_estimate INT NOT NULL DEFAULT 0,
+                        version INT NOT NULL DEFAULT 1,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        PRIMARY KEY (tenant_id, user_id)
+                    );
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_core_platform_assistant_memory_user_updated
+                    ON core_platform_assistant_memory (user_id, updated_at DESC);
                     """
                 )
                 conn.commit()
@@ -700,6 +731,87 @@ class PostgresCoreStore:
                             intra_chunk_text,
                             max(0, int(source_chat_count)),
                             stale_after,
+                            user_id,
+                            int(expected_version),
+                        ),
+                    )
+                    if cur.rowcount == 0:
+                        conn.rollback()
+                        return False
+                conn.commit()
+                return True
+
+    def get_platform_assistant_memory(self, *, tenant_id: str, user_id: str) -> Optional[PlatformAssistantMemoryRecord]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT tenant_id, user_id, memory_chunk_text, token_estimate, version, created_at, updated_at
+                    FROM core_platform_assistant_memory
+                    WHERE tenant_id = %s AND user_id = %s
+                    LIMIT 1
+                    """,
+                    (tenant_id, user_id),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                return PlatformAssistantMemoryRecord(
+                    tenant_id=str(row["tenant_id"]),
+                    user_id=str(row["user_id"]),
+                    memory_chunk_text=str(row.get("memory_chunk_text", "") or ""),
+                    token_estimate=int(row.get("token_estimate") or 0),
+                    version=int(row.get("version") or 1),
+                    created_at=str(row["created_at"]),
+                    updated_at=str(row["updated_at"]),
+                )
+
+    def upsert_platform_assistant_memory(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str,
+        memory_chunk_text: str,
+        token_estimate: int,
+        expected_version: Optional[int] = None,
+    ) -> bool:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                if expected_version is None:
+                    cur.execute(
+                        """
+                        INSERT INTO core_platform_assistant_memory (
+                            tenant_id, user_id, memory_chunk_text, token_estimate, version, created_at, updated_at
+                        ) VALUES (
+                            %(tenant_id)s, %(user_id)s, %(memory_chunk_text)s, %(token_estimate)s, 1, NOW(), NOW()
+                        )
+                        ON CONFLICT (tenant_id, user_id) DO UPDATE SET
+                            memory_chunk_text = EXCLUDED.memory_chunk_text,
+                            token_estimate = EXCLUDED.token_estimate,
+                            version = core_platform_assistant_memory.version + 1,
+                            updated_at = NOW();
+                        """,
+                        {
+                            "tenant_id": tenant_id,
+                            "user_id": user_id,
+                            "memory_chunk_text": memory_chunk_text,
+                            "token_estimate": max(0, int(token_estimate)),
+                        },
+                    )
+                else:
+                    cur.execute(
+                        """
+                        UPDATE core_platform_assistant_memory
+                        SET memory_chunk_text = %s,
+                            token_estimate = %s,
+                            version = version + 1,
+                            updated_at = NOW()
+                        WHERE tenant_id = %s AND user_id = %s AND version = %s
+                        """,
+                        (
+                            memory_chunk_text,
+                            max(0, int(token_estimate)),
+                            tenant_id,
                             user_id,
                             int(expected_version),
                         ),

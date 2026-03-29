@@ -59,8 +59,13 @@ Set-EnvDefault -Key "EXPERTEASE_OCR_ENABLED" -Value "true"
 Set-EnvDefault -Key "EXPERTEASE_OCR_PROVIDER" -Value "local_ocr"
 Set-EnvDefault -Key "EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE" -Value "hybrid"
 
-# Memory-first core (inter/intra chat memory; Postgres migrations 0003+). Matches .env.local.backend.example.
+# Memory-first core (KB per-chat + cross-chat; Postgres migrations 0003+).
 Set-EnvDefault -Key "EXPERTEASE_MEMORY_AGENTIC_CORE_ENABLED" -Value "true"
+# Platform assistant rolling memory (separate table; migration 0005+). Independent of KB chat memory.
+Set-EnvDefault -Key "EXPERTEASE_PLATFORM_ASSISTANT_MEMORY_ENABLED" -Value "true"
+
+# Hybrid retriever: PageIndex span evidence size cap (code clamps if unset).
+Set-EnvDefault -Key "EXPERTEASE_PAGEINDEX_SPAN_MAX_CHARS" -Value "12000"
 
 # Assistants (platform bar + @xpert in threads); enable for full LLM paths when OPENAI_API_KEY is set.
 Set-EnvDefault -Key "EXPERTEASE_ENABLE_PLATFORM_ASSISTANT_LLM" -Value "true"
@@ -71,10 +76,20 @@ Set-EnvDefault -Key "EXPERTEASE_ENABLE_LLM_SYNTHESIS" -Value "false"
 Set-EnvDefault -Key "EXPERTEASE_OPENAI_MODEL" -Value "gpt-4.1-mini"
 Set-EnvDefault -Key "EXPERTEASE_ENABLE_PUBLIC_GUIDE_LLM" -Value "false"
 Set-EnvDefault -Key "EXPERTEASE_PUBLIC_GUIDE_LLM_MODEL" -Value "gpt-4.1-mini"
+# Core query refinement: defaults on in app when OPENAI_API_KEY or EXPERTEASE_OPENAI_API_KEY is set.
+# Set EXPERTEASE_ENABLE_QUERY_REFINEMENT=false in env file to disable.
 
-# Never hardcode secrets here. Put OPENAI_API_KEY and API keys in env file.
-if ($env:EXPERTEASE_ENABLE_LLM_SYNTHESIS -eq "true" -and [string]::IsNullOrWhiteSpace($env:OPENAI_API_KEY)) {
-    Write-Host "Warning: LLM synthesis is enabled but OPENAI_API_KEY is empty." -ForegroundColor Yellow
+# Never hardcode secrets here. Put OPENAI_API_KEY / EXPERTEASE_OPENAI_API_KEY and API keys in env file.
+$openaiKey = $env:OPENAI_API_KEY
+if ([string]::IsNullOrWhiteSpace($openaiKey)) { $openaiKey = $env:EXPERTEASE_OPENAI_API_KEY }
+if ($env:EXPERTEASE_ENABLE_LLM_SYNTHESIS -eq "true" -and [string]::IsNullOrWhiteSpace($openaiKey)) {
+    Write-Host "Warning: LLM synthesis is enabled but OPENAI_API_KEY / EXPERTEASE_OPENAI_API_KEY is empty." -ForegroundColor Yellow
+}
+if ($env:EXPERTEASE_ENABLE_PLATFORM_ASSISTANT_LLM -eq "true" -and [string]::IsNullOrWhiteSpace($openaiKey)) {
+    Write-Host "Warning: Platform assistant LLM is enabled but no OpenAI key is set (fallback text will be used)." -ForegroundColor Yellow
+}
+if ($env:EXPERTEASE_ENABLE_DISCUSSION_XPERT_LLM -eq "true" -and [string]::IsNullOrWhiteSpace($openaiKey)) {
+    Write-Host "Warning: Discussion Xpert LLM is enabled but no OpenAI key is set (fallback text will be used)." -ForegroundColor Yellow
 }
 
 Write-Host "Running DB migrations..." -ForegroundColor Cyan

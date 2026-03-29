@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+import os
 import re
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -1268,6 +1269,13 @@ class PlanDrivenRetrieval(RetrievalEngine):
         pre_novelty_count = len(evidence)
         evidence = self._dedupe_evidence(evidence)
         evidence = self._novelty_filter(evidence)
+        span_limit = int(os.getenv("EXPERTEASE_PAGEINDEX_SPAN_MAX_CHARS", "12000") or "12000")
+        span_limit = max(2000, min(span_limit, 50000))
+        raw_sections = pageindex_selected_sections if isinstance(pageindex_selected_sections, list) else []
+        span_evidence = self._evidence_from_pageindex_sections(raw_sections, max_chars=span_limit)
+        evidence = self._merge_vector_with_pageindex_spans(span_evidence, evidence)
+        evidence = self._dedupe_evidence(evidence)
+        evidence = self._novelty_filter(evidence)
         evidence_ids = [e.evidence_id for e in evidence]
         if evidence_ids:
             self.kb.update_kb_memory({"co_retrieval": evidence_ids})
@@ -1346,7 +1354,7 @@ class PlanDrivenRetrieval(RetrievalEngine):
                 "conflict_clusters": clusters,
                 "novelty_ratio": novelty_ratio,
                 "ranking": {
-                    "strategy": "vector+graph+trust",
+                    "strategy": "vector+graph+trust+pageindex_spans",
                     "seed_ids": seed_evidence_ids,
                     "graph_neighbors": len(graph_neighbors),
                 },
@@ -1354,16 +1362,87 @@ class PlanDrivenRetrieval(RetrievalEngine):
                     "mode": pageindex_meta.get("mode", "off"),
                     "selected_docs": doc_scope if isinstance(doc_scope, list) else [],
                     "selected_sections": pageindex_selected_sections if isinstance(pageindex_selected_sections, list) else [],
+                    "span_evidence_count": len(span_evidence),
+                    "span_char_budget": span_limit,
                 },
             },
         )
         plan.plan_metadata["last_evidence_ids"] = evidence_ids
-        notes = {"retrieval": "plan-driven"}
+        notes = {"retrieval": "plan-driven", "pageindex_span_hits": len(span_evidence)}
         if plan.scope.get("thread_refs"):
             notes["threads"] = plan.scope.get("thread_refs", {})
         if self.kb.community_store:
             notes["validation_summary"] = self.kb.community_store.summary_for_atoms(evidence_ids)
         return RetrievalResult(bundle=bundle, notes=notes)
+
+    def _evidence_from_pageindex_sections(
+        self, sections: List[Dict[str, Any]], *, max_chars: int
+    ) -> List[Evidence]:
+        """Materialize full paragraph text for PageIndex-selected sections (hybrid with vector)."""
+        out: List[Evidence] = []
+        if not sections:
+            return out
+        seen_keys: set[str] = set()
+        for sec in sections:
+            if not isinstance(sec, dict):
+                continue
+            span = str(sec.get("span_text") or "").strip()
+            if not span:
+                continue
+            doc_id = str(sec.get("doc_id", "")).strip()
+            kb_id = str(sec.get("kb_id", "")).strip()
+            node_id = str(sec.get("node_id", "")).strip()
+            key = f"{kb_id}:{doc_id}:{node_id}"
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            body = span if len(span) <= max_chars else span[: max_chars - 1].rstrip() + "…"
+            eid = (
+                f"pageindex-span:{kb_id}:{doc_id}:{node_id}"
+                if kb_id
+                else f"pageindex-span::{doc_id}:{node_id or 'noid'}"
+            )
+            source = f"kb:{kb_id};doc:{doc_id}" if kb_id and doc_id else (f"doc:{doc_id}" if doc_id else "pageindex-span")
+            out.append(
+                Evidence(
+                    evidence_id=eid,
+                    content=body,
+                    source=source,
+                    score=0.88,
+                    metadata={
+                        "origin": "pageindex_span",
+                        "node_id": node_id,
+                        "title": str(sec.get("title", "")),
+                    },
+                )
+            )
+        return out
+
+    @staticmethod
+    def _merge_vector_with_pageindex_spans(span_hits: List[Evidence], vector_hits: List[Evidence]) -> List[Evidence]:
+        """Drop vector chunks that are already fully covered by an injected PageIndex span."""
+        if not span_hits:
+            return vector_hits
+        blobs = [e.content.casefold() for e in span_hits if len(e.content) > 40]
+        if not blobs:
+            return span_hits + vector_hits
+        kept: List[Evidence] = []
+        for e in vector_hits:
+            ec = e.content.casefold()
+            if len(ec) < 50:
+                kept.append(e)
+                continue
+            drop = False
+            for blob in blobs:
+                if ec in blob:
+                    drop = True
+                    break
+                if len(blob) > 120 and blob[:120] in ec:
+                    drop = True
+                    break
+            if not drop:
+                kept.append(e)
+        return span_hits + kept
 
     def _rank_hybrid(
         self,
@@ -1387,6 +1466,7 @@ class PlanDrivenRetrieval(RetrievalEngine):
                 [
                     str(hint.get("title", "")),
                     str(hint.get("summary", "")),
+                    str(hint.get("span_text", ""))[:1800],
                 ]
             )
             hint_tokens = {tok for tok in re.findall(r"[a-zA-Z0-9]+", hint_text.lower()) if tok}
