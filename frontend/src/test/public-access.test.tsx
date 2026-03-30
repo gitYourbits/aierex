@@ -11,6 +11,8 @@ const knowledgebaseServiceMock = vi.hoisted(() => ({
   getLinkedAuthors: vi.fn(),
   getTrustSignals: vi.fn(),
   list: vi.fn(),
+  recordView: vi.fn(),
+  recordPublicView: vi.fn(),
 }));
 
 const subscriptionServiceMock = vi.hoisted(() => ({
@@ -21,6 +23,7 @@ const subscriptionServiceMock = vi.hoisted(() => ({
 
 const authServiceMock = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
+  isAuthenticated: vi.fn(),
 }));
 
 const queryServiceMock = vi.hoisted(() => ({
@@ -61,9 +64,12 @@ vi.mock("@/hooks/use-toast", () => ({
 describe("public author/reader access UI", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    knowledgebaseServiceMock.recordView.mockResolvedValue(undefined);
+    knowledgebaseServiceMock.recordPublicView.mockResolvedValue(undefined);
   });
 
   it("hides management controls on reader KB detail pages", async () => {
+    authServiceMock.isAuthenticated.mockReturnValue(true);
     authServiceMock.getCurrentUser.mockReturnValue({
       user_id: "reader-1",
       name: "Reader One",
@@ -141,7 +147,7 @@ describe("public author/reader access UI", () => {
       human_in_loop: [],
       validation_summary: { total_validators: 0, accepted: 0, rejected: 0, pending: 0 },
       metadata: {
-        model: "expertease-core",
+        model: "xpert-core",
         kb_ids: ["kb-public"],
         query_time_ms: 120,
         generated_at: "2026-02-01T00:00:00Z",

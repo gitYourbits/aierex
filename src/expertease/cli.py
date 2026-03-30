@@ -21,7 +21,7 @@ from expertease.storage import StorageManager
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Expertease demo CLI")
+    parser = argparse.ArgumentParser(description="Xpert demo CLI")
     parser.add_argument("--ingest", nargs="*", help="Documents to ingest")
     parser.add_argument("--query", help="Query text")
     parser.add_argument("--snapshot", help="Directory for snapshot save/load")

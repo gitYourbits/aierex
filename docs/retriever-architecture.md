@@ -1,6 +1,6 @@
 # Core RAG retriever architecture
 
-This document describes how ExpertEase’s **core** retrieval path combines **PageIndex-style routing**, **dense vector search**, and **full paragraph spans**, and how those pieces stay deterministic and observable.
+This document describes how Xpert’s **core** retrieval path combines **PageIndex-style routing**, **dense vector search**, and **full paragraph spans**, and how those pieces stay deterministic and observable.
 
 ## End-to-end flow (ask → answer)
 

@@ -82,7 +82,7 @@ export default function PublicAuthorPage() {
               <ArrowLeft className="h-4 w-4" /> Back
             </button>
             <Link to="/" className="text-sm font-medium text-foreground">
-              ExpertEase
+              Xpert
             </Link>
           </div>
         </header>
@@ -116,7 +116,7 @@ export default function PublicAuthorPage() {
             <ArrowLeft className="h-4 w-4" /> Back
           </button>
           <Link to="/" className="text-sm font-medium text-foreground">
-            ExpertEase
+            Xpert
           </Link>
         </div>
       </header>
@@ -132,7 +132,7 @@ export default function PublicAuthorPage() {
               <h1 className="text-xl font-semibold text-foreground truncate">{profile.name}</h1>
               <AuthorReputationSubline score={profile.reputation_score} className="mt-2" />
               <p className="text-sm text-muted-foreground mt-2 line-clamp-3">
-                {profile.bio?.trim() || "Author on ExpertEase"}
+                {profile.bio?.trim() || "Author on Xpert"}
               </p>
               {profile.location?.trim() ? (
                 <p className="text-xs text-muted-foreground mt-2">{profile.location}</p>

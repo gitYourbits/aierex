@@ -182,10 +182,10 @@ export function Sidebar() {
               "flex items-center gap-2 font-semibold text-sidebar-foreground hover:text-sidebar-foreground/90 transition-colors",
               collapsed ? "p-2" : "min-w-0"
             )}
-            aria-label="ExpertEase Home"
+            aria-label="Xpert home"
           >
             <BookOpen className="h-5 w-5 shrink-0 text-primary" />
-            {!collapsed && <span className="truncate text-base">ExpertEase</span>}
+            {!collapsed && <span className="truncate text-base">Xpert</span>}
           </Link>
         </div>
         <CollapsibleSection id="browse" label="Browse" open={sections.browse} onToggle={() => toggle("browse")}>

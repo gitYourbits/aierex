@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 # In future: load from EXPERTEASE_PUBLIC_GUIDE_CONTENT_DIR or DB tables (public_guide_platform, public_guide_sections).
 
 PLATFORM_ABOUT = (
-    "Expertease is a reliability-first knowledge platform. "
+    "Xpert is a reliability-first knowledge platform. "
     "Authors publish structured knowledgebases (docs, policies, runbooks); "
     "readers query them with AI that is grounded in those sources. "
     "Every answer can be traced to documents, author reputation, and community validation."
@@ -20,11 +20,11 @@ PLATFORM_ABOUT = (
 
 PLATFORM_VISION = (
     "We believe trusted knowledge should be findable, queryable, and verifiable—not buried in wikis or generic chatbots. "
-    "Expertease connects expert-authored content with people who need it, through AI that stays within guardrails."
+    "Xpert connects expert-authored content with people who need it, through AI that stays within guardrails."
 )
 
 PLATFORM_WHAT_WHY = (
-    "What: ExpertEase offers knowledgebases (KBs) organized by domain, tenant, and author; "
+    "What: Xpert offers knowledgebases (KBs) organized by domain, tenant, and author; "
     "AI-powered Q&A over those KBs; community discussions; and trust/reputation signals. "
     "Why: So teams and individuals can get answers backed by real sources instead of opaque web scrapes."
 )
@@ -49,7 +49,7 @@ AUTHOR_GUIDE = (
 # --- Out-of-scope / contact hint (used in LLM prompt) ---
 CONTACT_HINT = (
     "If the visitor asks about something beyond the platform (billing, account-specific issues, custom integrations, "
-    "or anything you're not sure about), politely say you're here to help with understanding and using Expertease, "
+    "or anything you're not sure about), politely say you're here to help with understanding and using Xpert, "
     "and suggest they use the Contact section on this page so the team can help them directly."
 )
 

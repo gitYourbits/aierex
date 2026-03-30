@@ -6,8 +6,8 @@ from typing import Optional
 
 @dataclass(frozen=True)
 class MemoryBudget:
-    inter_chat_max_chars: int = 18000
-    intra_chat_max_chars: int = 24000
+    per_chat_memory_max_chars: int = 18000
+    cross_chat_memory_max_chars: int = 24000
     platform_assistant_max_chars: int = 18000
 
 
@@ -19,7 +19,7 @@ class TurnPair:
 
 
 @dataclass(frozen=True)
-class InterMemoryState:
+class PerChatMemoryState:
     chunk_text: str
     last_followup_text: str
     token_estimate: int
@@ -27,7 +27,7 @@ class InterMemoryState:
 
 
 @dataclass(frozen=True)
-class IntraMemoryState:
+class CrossChatMemoryState:
     chunk_text: str
     source_chat_count: int
     stale_after: Optional[str]

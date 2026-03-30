@@ -1,4 +1,5 @@
 import type { AuthUser, ReaderRagPreferences, Tenant, UserMembership } from "@/types";
+import { migrateLegacyLocalStorage, AUTH_TOKEN_KEY, TENANT_KEY } from "@/lib/storageKeys";
 import { apiClient } from "./apiClient";
 
 const DEFAULT_USER: AuthUser = {
@@ -20,8 +21,6 @@ const DEFAULT_TENANT: Tenant = {
 let currentUser = DEFAULT_USER;
 let currentTenant = DEFAULT_TENANT;
 let tenantList: Tenant[] = [];
-const AUTH_TOKEN_KEY = "expertease_auth_token";
-const TENANT_KEY = "expertease_tenant_id";
 let bootstrapped = false;
 const listeners: Array<() => void> = [];
 
@@ -126,6 +125,7 @@ export const authService = {
   },
   bootstrap: async (): Promise<void> => {
     ensureBackend();
+    migrateLegacyLocalStorage();
     try {
       await bootstrapBackendSession();
     } finally {

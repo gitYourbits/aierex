@@ -52,7 +52,7 @@ def run_worker(*, poll_interval_s: float = 0.5) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run expertease ingestion worker")
+    parser = argparse.ArgumentParser(description="Run Xpert ingestion worker")
     parser.add_argument("--poll-interval-s", type=float, default=0.5)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)

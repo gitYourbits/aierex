@@ -8,7 +8,6 @@ import { contactService } from "@/services/contactService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTheme } from "@/lib/theme";
-import type { PublicAuthorCard } from "@/types";
 import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
 
@@ -38,7 +37,6 @@ export default function LandingPage() {
   const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
   const [landing, setLanding] = useState<PublicLandingData>({});
-  const [discoverAuthors, setDiscoverAuthors] = useState<PublicAuthorCard[]>([]);
   const [guideQuery, setGuideQuery] = useState("");
   const [guideAnswer, setGuideAnswer] = useState("");
   const [guideLoading, setGuideLoading] = useState(false);
@@ -62,7 +60,6 @@ export default function LandingPage() {
       return;
     }
     knowledgebaseService.getPublicLanding().then(setLanding).catch(() => {});
-    knowledgebaseService.getPublicAuthors().then(setDiscoverAuthors).catch(() => []);
   }, [isAuthenticated, navigate]);
 
   const handleGuide = async () => {
@@ -100,7 +97,7 @@ export default function LandingPage() {
       setContactSubject("");
       setContactContent("");
     } catch {
-      setContactMessage({ type: "error", text: "Something went wrong. You can email us at founders@expertease.app for now." });
+      setContactMessage({ type: "error", text: "Something went wrong. You can email us at founders@xpert.app for now." });
     }
     setContactLoading(false);
   };
@@ -116,7 +113,7 @@ export default function LandingPage() {
       <header className="border-b border-border">
         <div className="max-w-6xl mx-auto flex items-center justify-between h-14 px-4">
           <div className="flex items-center gap-2 font-semibold text-lg text-foreground">
-            <BookOpen className="h-5 w-5" /> ExpertEase
+            <BookOpen className="h-5 w-5" /> Xpert
           </div>
           <div className="flex items-center gap-2">
             <Button
@@ -139,7 +136,7 @@ export default function LandingPage() {
           Trusted Knowledge,<br />Verified by Experts
         </h1>
         <p className="text-lg text-muted-foreground mb-8 max-w-2xl mx-auto">
-          ExpertEase connects you with expert-authored knowledge, AI-powered querying, and community-validated insights.
+          Xpert connects you with expert-authored knowledge, AI-powered querying, and community-validated insights.
         </p>
         <div className="flex gap-3 justify-center flex-wrap">
           <Link to="/signup"><Button size="lg">Get Started <ArrowRight className="ml-2 h-4 w-4" /></Button></Link>
@@ -167,6 +164,10 @@ export default function LandingPage() {
             />
             <Button onClick={handleGuide} disabled={guideLoading} size="icon" className="bg-info text-info-foreground hover:bg-info/90"><Send className="h-4 w-4" /></Button>
           </div>
+          <p className="mt-2.5 text-[11px] sm:text-xs text-muted-foreground/70 leading-snug">
+            Please state your <span className="text-muted-foreground/85 font-medium">complete question in one message</span>
+            —this particular guide does not remember earlier turns, so follow-ups need full context each time.
+          </p>
           {guideAnswer && (
             <div className="mt-4 p-4 rounded-lg bg-secondary/50 border border-border/60">
               <AssistantMarkdown content={guideAnswer} className="text-sm" />
@@ -242,7 +243,7 @@ export default function LandingPage() {
 
       {/* How it works */}
       <section id="how-it-works" className="max-w-5xl mx-auto px-4 pb-12">
-        <h2 className="text-lg font-semibold mb-6 text-center text-foreground">How Expertease Works</h2>
+        <h2 className="text-lg font-semibold mb-6 text-center text-foreground">How Xpert works</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
           <div className="rounded-xl border bg-card p-5 text-center space-y-2">
             <div className="mx-auto h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary text-lg">
@@ -291,7 +292,7 @@ export default function LandingPage() {
           <div className="rounded-xl border bg-card p-5 space-y-3">
             <p className="text-warning text-xs">★★★★★</p>
             <p className="text-muted-foreground">
-              “Expertease made it easy to audit complex decisions and see exactly which documents backed each answer.”
+              “Xpert made it easy to audit complex decisions and see exactly which documents backed each answer.”
             </p>
             <div className="text-xs">
               <p className="font-medium text-foreground">Maria L.</p>
@@ -389,9 +390,9 @@ export default function LandingPage() {
         <h2 className="text-lg font-semibold mb-6 text-center text-foreground">FAQ</h2>
         <div className="space-y-3 text-sm">
           <details className="rounded-lg border bg-card px-4 py-3">
-            <summary className="cursor-pointer font-medium text-foreground">What is Expertease?</summary>
+            <summary className="cursor-pointer font-medium text-foreground">What is Xpert?</summary>
             <p className="mt-2 text-muted-foreground">
-              Expertease is a platform where authors publish structured knowledgebases and readers query them with AI that is grounded in those sources.
+              Xpert is a platform where authors publish structured knowledgebases and readers query them with AI that is grounded in those sources.
             </p>
           </details>
           <details className="rounded-lg border bg-card px-4 py-3">
@@ -403,7 +404,7 @@ export default function LandingPage() {
           <details className="rounded-lg border bg-card px-4 py-3">
             <summary className="cursor-pointer font-medium text-foreground">Who can become an author?</summary>
             <p className="mt-2 text-muted-foreground">
-              Anyone who maintains reliable knowledge for a team, company, or community can opt in as an author and publish knowledgebases on their channel.
+              Anyone who maintains reliable knowledge for a team, company, or community can opt in as an author and publish knowledgebases on their account.
             </p>
           </details>
         </div>
@@ -412,7 +413,7 @@ export default function LandingPage() {
           <a href="/#contact" className="underline underline-offset-2">
             Contact us
           </a>
-          {" "}or email founders@expertease.app.
+          {" "}or email founders@xpert.app.
         </p>
       </section>
 
@@ -481,44 +482,11 @@ export default function LandingPage() {
         </section>
       )}
 
-      {/* Featured author channels (opted-in creators with public KBs) */}
-      {discoverAuthors.length > 0 && (
-        <section className="max-w-4xl mx-auto px-4 pb-12">
-          <h2 className="text-lg font-semibold mb-4">Featured author channels</h2>
-          <div className="space-y-3">
-            {discoverAuthors.slice(0, 6).map((a) => (
-              <button
-                key={a.user_id}
-                type="button"
-                onClick={() => navigate(`/public/authors/${a.user_id}`)}
-                className="w-full rounded-xl border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex gap-4"
-              >
-                <div className="flex flex-col items-center justify-center w-12 shrink-0 text-muted-foreground">
-                  <ChevronUp className="h-4 w-4" />
-                  <span className="text-lg font-semibold text-foreground">{a.kb_count ?? 0}</span>
-                  <ChevronDown className="h-4 w-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-foreground">{a.name}</p>
-                  <AuthorReputationSubline score={a.reputation_score} className="mt-1" />
-                  <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
-                    <span>{a.kb_count ?? 0} public knowledgebases</span>
-                  </div>
-                </div>
-                <div className="shrink-0 self-center">
-                  <span className="text-xs font-medium text-primary">View channel</span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
       {/* Footer */}
       <footer className="border-t bg-background">
         <div className="max-w-6xl mx-auto px-4 py-10 grid grid-cols-2 md:grid-cols-4 gap-6 text-xs">
           <div className="space-y-2">
-            <p className="text-sm font-semibold text-foreground">Expertease</p>
+            <p className="text-sm font-semibold text-foreground">Xpert</p>
             <p className="text-xs text-muted-foreground">
               Trusted knowledge execution for authors, readers, and evidence-first collaboration.
             </p>
@@ -544,7 +512,7 @@ export default function LandingPage() {
           <div className="space-y-2">
             <p className="text-xs font-semibold text-foreground">Company</p>
             <Link to="/#contact" className="block text-muted-foreground hover:text-foreground transition-colors">Contact</Link>
-            <a href="mailto:founders@expertease.app" className="block text-muted-foreground hover:text-foreground transition-colors">Email us</a>
+            <a href="mailto:founders@xpert.app" className="block text-muted-foreground hover:text-foreground transition-colors">Email us</a>
           </div>
         </div>
       </footer>

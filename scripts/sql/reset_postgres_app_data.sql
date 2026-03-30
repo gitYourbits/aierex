@@ -14,7 +14,8 @@ TRUNCATE TABLE
   core_query_traces,
   core_notifications,
   core_memory_events,
-  core_user_intra_memory,
+  core_platform_assistant_memory,
+  core_user_cross_chat_memory,
   core_chat_memory,
   core_ingestion_jobs,
   core_documents

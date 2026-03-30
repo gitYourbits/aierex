@@ -7,12 +7,12 @@ from uuid import uuid4
 from expertease.adapters.postgres_core_store import (
     ChatMemoryRecord,
     PostgresCoreStore,
-    UserIntraMemoryRecord,
+    UserCrossChatMemoryRecord,
 )
 from expertease.memory.models import (
-    IntraMemoryState,
-    InterMemoryState,
+    CrossChatMemoryState,
     MemoryBudget,
+    PerChatMemoryState,
     PlatformAssistantMemoryState,
     TurnPair,
 )
@@ -28,13 +28,13 @@ class MemoryManager:
         self._core_store = core_store
         self._budget = budget or MemoryBudget()
 
-    def load_inter_memory(self, *, chat_id: str) -> InterMemoryState:
+    def load_per_chat_memory(self, *, chat_id: str) -> PerChatMemoryState:
         if not self._core_store:
-            return InterMemoryState(chunk_text="", last_followup_text="", token_estimate=0, version=None)
+            return PerChatMemoryState(chunk_text="", last_followup_text="", token_estimate=0, version=None)
         rec: Optional[ChatMemoryRecord] = self._core_store.get_chat_memory(chat_id=chat_id)
         if not rec:
-            return InterMemoryState(chunk_text="", last_followup_text="", token_estimate=0, version=None)
-        return InterMemoryState(
+            return PerChatMemoryState(chunk_text="", last_followup_text="", token_estimate=0, version=None)
+        return PerChatMemoryState(
             chunk_text=rec.memory_chunk_text,
             last_followup_text=rec.last_followup_text,
             token_estimate=rec.token_estimate,
@@ -48,8 +48,8 @@ class MemoryManager:
         tenant_id: str,
         user_id: str,
         turn: TurnPair,
-    ) -> InterMemoryState:
-        current = self.load_inter_memory(chat_id=chat_id)
+    ) -> PerChatMemoryState:
+        current = self.load_per_chat_memory(chat_id=chat_id)
         block = (
             f"\n\n[turn]\n"
             f"user: {turn.user_query.strip()}\n"
@@ -58,11 +58,11 @@ class MemoryManager:
         combined = (current.chunk_text + block).strip() if current.chunk_text else block.strip()
         # Follow-up continuity is handled statelessly by query refinement + last-turn context at inference.
         latest_followup = ""
-        if len(combined) > self._budget.inter_chat_max_chars:
-            combined = summarize_chunk(combined, max_chars=self._budget.inter_chat_max_chars)
-            event_type = "inter_memory.summarize_replace"
+        if len(combined) > self._budget.per_chat_memory_max_chars:
+            combined = summarize_chunk(combined, max_chars=self._budget.per_chat_memory_max_chars)
+            event_type = "per_chat_memory.summarize_replace"
         else:
-            event_type = "inter_memory.append"
+            event_type = "per_chat_memory.append"
         tokens = estimate_tokens(combined)
         if self._core_store:
             self._core_store.upsert_chat_memory(
@@ -82,34 +82,34 @@ class MemoryManager:
                 event_type=event_type,
                 payload={"token_estimate": tokens},
             )
-        return InterMemoryState(
+        return PerChatMemoryState(
             chunk_text=combined,
             last_followup_text=latest_followup,
             token_estimate=tokens,
             version=(current.version + 1) if current.version else 1,
         )
 
-    def load_intra_memory(self, *, user_id: str) -> IntraMemoryState:
+    def load_cross_chat_memory(self, *, user_id: str) -> CrossChatMemoryState:
         if not self._core_store:
-            return IntraMemoryState(chunk_text="", source_chat_count=0, stale_after=None, version=None)
-        rec: Optional[UserIntraMemoryRecord] = self._core_store.get_user_intra_memory(user_id=user_id)
+            return CrossChatMemoryState(chunk_text="", source_chat_count=0, stale_after=None, version=None)
+        rec: Optional[UserCrossChatMemoryRecord] = self._core_store.get_user_cross_chat_memory(user_id=user_id)
         if not rec:
-            return IntraMemoryState(chunk_text="", source_chat_count=0, stale_after=None, version=None)
-        return IntraMemoryState(
-            chunk_text=rec.intra_chunk_text,
+            return CrossChatMemoryState(chunk_text="", source_chat_count=0, stale_after=None, version=None)
+        return CrossChatMemoryState(
+            chunk_text=rec.chunk_text,
             source_chat_count=rec.source_chat_count,
             stale_after=rec.stale_after,
             version=rec.version,
         )
 
-    def rebuild_intra_memory(
+    def rebuild_cross_chat_memory(
         self,
         *,
         tenant_id: str,
         user_id: str,
         chat_summaries: List[Dict[str, Any]],
         reason: str,
-    ) -> IntraMemoryState:
+    ) -> CrossChatMemoryState:
         lines: List[str] = ["Cross-chat memory snapshot:"]
         for item in chat_summaries:
             lines.append(
@@ -120,15 +120,15 @@ class MemoryManager:
                 + f"summary={str(item.get('summary', ''))[:800]}"
             )
         text = "\n".join(lines).strip()
-        if len(text) > self._budget.intra_chat_max_chars:
-            text = summarize_chunk(text, max_chars=self._budget.intra_chat_max_chars)
+        if len(text) > self._budget.cross_chat_memory_max_chars:
+            text = summarize_chunk(text, max_chars=self._budget.cross_chat_memory_max_chars)
         stale_after = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
-        current = self.load_intra_memory(user_id=user_id)
+        current = self.load_cross_chat_memory(user_id=user_id)
         if self._core_store:
-            self._core_store.upsert_user_intra_memory(
+            self._core_store.upsert_user_cross_chat_memory(
                 user_id=user_id,
                 tenant_id=tenant_id,
-                intra_chunk_text=text,
+                chunk_text=text,
                 source_chat_count=len(chat_summaries),
                 stale_after=stale_after,
                 expected_version=current.version,
@@ -138,10 +138,10 @@ class MemoryManager:
                 tenant_id=tenant_id,
                 user_id=user_id,
                 chat_id=None,
-                event_type="intra_memory.refresh",
+                event_type="cross_chat_memory.refresh",
                 payload={"reason": reason, "chat_count": len(chat_summaries)},
             )
-        return IntraMemoryState(
+        return CrossChatMemoryState(
             chunk_text=text,
             source_chat_count=len(chat_summaries),
             stale_after=stale_after,

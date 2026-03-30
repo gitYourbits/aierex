@@ -59,6 +59,36 @@ const LegacyRedirectWithParam = ({ to, param }: { to: string; param: string }) =
   return <Navigate to={to.replace(`:${param}`, value)} replace />;
 };
 
+const ROUTE_TITLE: Record<string, string> = {
+  login: "Sign in",
+  signup: "Sign up",
+  assistant: "Platform assistant",
+  home: "Home",
+  knowledgebases: "Knowledge bases",
+  community: "Community",
+  threads: "Threads",
+  chats: "Chats",
+  settings: "Settings",
+  profile: "Profile",
+  notifications: "Notifications",
+  explore: "Explore",
+  subscriptions: "Subscriptions",
+  likes: "Likes",
+  saved: "Saved",
+  trust: "Trust",
+  discussions: "Discussions",
+};
+
+function DocumentTitle() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const first = pathname.split("/").filter(Boolean)[0] ?? "";
+    const sub = ROUTE_TITLE[first];
+    document.title = sub ? `${sub} · Xpert` : "Xpert";
+  }, [pathname]);
+  return null;
+}
+
 const App = () => {
   const [bootstrapped, setBootstrapped] = useState(false);
 
@@ -86,6 +116,7 @@ const App = () => {
           <Toaster />
           <Sonner />
           <BrowserRouter>
+            <DocumentTitle />
             <AuthProvider>
               <Routes>
                 <Route path="/" element={<LandingPage />} />

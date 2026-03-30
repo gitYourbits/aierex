@@ -11,10 +11,10 @@ CREATE TABLE IF NOT EXISTS core_chat_memory (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS core_user_intra_memory (
+CREATE TABLE IF NOT EXISTS core_user_cross_chat_memory (
     user_id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,
-    intra_chunk_text TEXT NOT NULL DEFAULT '',
+    cross_chat_chunk_text TEXT NOT NULL DEFAULT '',
     source_chat_count INT NOT NULL DEFAULT 0,
     stale_after TIMESTAMPTZ,
     version INT NOT NULL DEFAULT 1,

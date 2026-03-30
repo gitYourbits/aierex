@@ -1,6 +1,6 @@
 # Architecture Overview
 
-This document captures the initial modular architecture for Expertease. The
+This document captures the initial modular architecture for Xpert. The
 system is designed as a **knowledge-executing platform** with a bounded,
 deterministic core and optional LLM synthesis.
 

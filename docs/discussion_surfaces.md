@@ -1,6 +1,6 @@
 # Discussions and threads (product surfaces)
 
-ExpertEase distinguishes **where** a discussion is listed in the UI. All types share the same underlying thread model and open the same detail route (`/community/:thread_id`).
+Xpert distinguishes **where** a discussion is listed in the UI. All types share the same underlying thread model and open the same detail route (`/community/:thread_id`).
 
 ## Surfaces
 

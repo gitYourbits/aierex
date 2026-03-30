@@ -1,4 +1,4 @@
-"""Expertease core package."""
+"""Xpert core package (Python module name: ``expertease``)."""
 
 from expertease.api import ExperteaseService
 from expertease.pipeline import DefaultPipeline

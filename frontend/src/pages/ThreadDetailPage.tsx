@@ -190,8 +190,8 @@ export default function ThreadDetailPage() {
               )}
             >
               <div className="flex items-center gap-2 flex-wrap">
-                {msg.author_id === "assistant-xpert" ? (
-                  <div className="w-6 h-6 rounded-full bg-primary/20 text-primary flex items-center justify-center" title="In-discussion assistant">
+                {msg.author_id === "assistant-xpert" || msg.author_id === "assistant-expertease" ? (
+                  <div className="w-6 h-6 rounded-full bg-primary/20 text-primary flex items-center justify-center" title="In-discussion assistant (Xpert)">
                     <Bot className="h-3.5 w-3.5" aria-hidden />
                   </div>
                 ) : (
@@ -229,8 +229,7 @@ export default function ThreadDetailPage() {
           <h3 className="text-sm font-semibold text-foreground">Add to discussion</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">
             Mention <code className="text-foreground bg-muted px-1 rounded">@xpert</code> in your message for the in-discussion
-            assistant. It uses this thread, linked KBs/docs when present, and recent messages. Legacy{" "}
-            <code className="text-foreground bg-muted px-1 rounded">@expertease</code> still works.
+            assistant. It uses this thread, linked KBs/docs when present, and recent messages.
           </p>
           <textarea
             value={newMessage}

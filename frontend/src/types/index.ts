@@ -1,5 +1,5 @@
 // ============================================================
-// EXPERTEASE — CORE TYPES & DATA CONTRACTS
+// Xpert — core types & data contracts (API shapes)
 // Backend API contract naming
 // ============================================================
 
@@ -446,6 +446,8 @@ export interface AuthorAnalyticsKb {
 /** Full author-only analytics payload (charts + per-KB trust series). */
 export interface AuthorAnalytics {
   algorithm_version: number;
+  /** Distinct users subscribed to this author (channel), excluding self. */
+  subscriber_count: number;
   reputation: {
     value: number;
     score: number;

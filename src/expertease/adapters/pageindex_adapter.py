@@ -96,7 +96,7 @@ class PageIndexAdapter:
             running_index += 1
 
         return {
-            "version": "expertease-pageindex-v1",
+            "version": "xpert-pageindex-v1",
             "adapter": "local-pageindex-style",
             "generated_at": _now_iso(),
             "doc_id": doc_id,

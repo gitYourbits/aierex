@@ -49,7 +49,7 @@ Legacy URLs should redirect to the new route (same path minus `/reader` or `/aut
 
 ## 3. Layout structure
 
-- **Header (top bar):** Logo + **platform assistant** entry (global help / Expertease AI), contextual search where applicable (e.g. home feed filter search), **notifications** (badge + dropdown; full list at `/notifications`), theme toggler, profile menu (**Profile** → `/profile`, **Settings**, **Sign out**). **No global “Create”** in the bar; creation lives on destination pages (e.g. threads, KBs).
+- **Header (top bar):** Logo + **platform assistant** entry (global help / Xpert AI), contextual search where applicable (e.g. home feed filter search), **notifications** (badge + dropdown; full list at `/notifications`), theme toggler, profile menu (**Profile** → `/profile`, **Settings**, **Sign out**). **No global “Create”** in the bar; creation lives on destination pages (e.g. threads, KBs).
 - **Left panel:** Collapsible sections with arrow toggles (expand/collapse). Sections:
   - **Browse:** Home (`/home`), Explore (`/explore`); optional placeholders (Popular, History) if product adds them later.
   - **Social:** **Threads** (`/threads` — create/list own threads), **Community** (`/community` — social feed).

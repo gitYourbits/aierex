@@ -110,7 +110,7 @@ export function ReaderPreferencesForm() {
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="rp-goals">Why are you on ExpertEase?</Label>
+        <Label htmlFor="rp-goals">Why are you on Xpert?</Label>
         <Textarea
           id="rp-goals"
           value={goals}

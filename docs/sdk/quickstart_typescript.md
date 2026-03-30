@@ -1,5 +1,7 @@
 # TypeScript SDK Quickstart
 
+The product is **Xpert**. The bundled client class is still named `ExperteaseClient` for API stability.
+
 ## Setup
 
 ```ts

@@ -15,13 +15,22 @@ type GuideMessage = {
   content: string;
 };
 
-const SESSION_KEY = "expertease_platform_assistant_session";
-const LEGACY_SESSION_KEY = "expertease_reader_guide_session";
+const SESSION_KEY = "xpert_platform_assistant_session";
+const LEGACY_SESSION_KEYS = ["expertease_platform_assistant_session", "expertease_reader_guide_session"] as const;
 
 function getSessionId(): string {
-  const existing = sessionStorage.getItem(SESSION_KEY) || sessionStorage.getItem(LEGACY_SESSION_KEY);
+  const legacy =
+    LEGACY_SESSION_KEYS.map((k) => sessionStorage.getItem(k)).find(Boolean) || null;
+  const existing = sessionStorage.getItem(SESSION_KEY) || legacy;
   if (existing) {
     sessionStorage.setItem(SESSION_KEY, existing);
+    for (const k of LEGACY_SESSION_KEYS) {
+      try {
+        sessionStorage.removeItem(k);
+      } catch {
+        // ignore
+      }
+    }
     return existing;
   }
   const created = `platform-assistant-${Math.random().toString(36).slice(2, 10)}`;
@@ -104,7 +113,7 @@ export default function ReaderAssistantPage() {
           <div>
             <h1 className="text-2xl font-bold text-foreground">Platform assistant</h1>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Personalized help for ExpertEase—your subscriptions, activity, and (if you author) your KBs and discussions.
+              Personalized help for Xpert—your subscriptions, activity, and (if you author) your KBs and discussions.
               This chat is <span className="text-foreground font-medium">not</span> document-grounded RAG; open a knowledge
               base and use <span className="text-foreground font-medium">KB chat</span> for cited answers from specific
               content. Session is temporary per browser tab.
@@ -121,7 +130,7 @@ export default function ReaderAssistantPage() {
             </p>
             <div className="flex flex-wrap gap-2">
               {[
-                "What should I do next on ExpertEase given my activity?",
+                "What should I do next on Xpert given my activity?",
                 "How do threads differ from KB chat?",
                 "I'm an author—what should I check today?",
               ].map((prompt) => (

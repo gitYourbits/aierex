@@ -1,8 +1,8 @@
 from expertease.memory.manager import MemoryManager
 from expertease.memory.models import (
-    IntraMemoryState,
-    InterMemoryState,
+    CrossChatMemoryState,
     MemoryBudget,
+    PerChatMemoryState,
     PlatformAssistantMemoryState,
     TurnPair,
 )
@@ -11,7 +11,7 @@ __all__ = [
     "MemoryManager",
     "MemoryBudget",
     "TurnPair",
-    "InterMemoryState",
-    "IntraMemoryState",
+    "PerChatMemoryState",
+    "CrossChatMemoryState",
     "PlatformAssistantMemoryState",
 ]

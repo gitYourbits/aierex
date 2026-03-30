@@ -53,7 +53,7 @@ class AuthSystemTests(unittest.TestCase):
         # Human login path (bearer token)
         login = client.post(
             "/api/auth/login",
-            json={"email": "aisha@expertease.ai", "password": "demo12345"},
+            json={"email": "aisha@xpert.app", "password": "demo12345"},
         )
         self.assertEqual(login.status_code, 200)
         bearer = {"Authorization": f"Bearer {login.json()['access_token']}", "x-tenant-id": "t-001"}
@@ -240,7 +240,7 @@ class AuthSystemTests(unittest.TestCase):
 
         author_login = client.post(
             "/api/auth/login",
-            json={"email": "aisha@expertease.ai", "password": "demo12345"},
+            json={"email": "aisha@xpert.app", "password": "demo12345"},
         )
         self.assertEqual(author_login.status_code, 200)
         author_headers = {"Authorization": f"Bearer {author_login.json()['access_token']}", "x-tenant-id": "t-001"}
@@ -333,7 +333,7 @@ class AuthSystemTests(unittest.TestCase):
         self.assertEqual(guide.status_code, 200)
         self.assertEqual(guide.json()["assistant_mode"], "reader-guide")
         ans = guide.json()["answer"].lower()
-        self.assertTrue("expertease" in ans or "platform" in ans or "kb" in ans, msg=ans[:200])
+        self.assertTrue("xpert" in ans or "platform" in ans or "kb" in ans, msg=ans[:200])
 
         chat = client.post(
             "/api/chats",
@@ -352,7 +352,7 @@ class AuthSystemTests(unittest.TestCase):
 
         login = client.post(
             "/api/auth/login",
-            json={"email": "aisha@expertease.ai", "password": "demo12345"},
+            json={"email": "aisha@xpert.app", "password": "demo12345"},
         )
         headers = {"Authorization": f"Bearer {login.json()['access_token']}", "x-tenant-id": "t-001"}
 
@@ -408,7 +408,7 @@ class AuthSystemTests(unittest.TestCase):
 
         login = client.post(
             "/api/auth/login",
-            json={"email": "marcus@expertease.ai", "password": "demo12345"},
+            json={"email": "marcus@xpert.app", "password": "demo12345"},
         )
         self.assertEqual(login.status_code, 200)
         headers = {"Authorization": f"Bearer {login.json()['access_token']}", "x-tenant-id": "t-001"}

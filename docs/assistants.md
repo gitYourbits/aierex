@@ -5,7 +5,7 @@
 | **Public guide** | Visitors | Landing page | `POST /api/public/assistant/ask` | Platform copy + trending summary; LLM via `EXPERTEASE_ENABLE_PUBLIC_GUIDE_LLM` |
 | **Platform (personal)** | Signed-in users | Top bar query → `/assistant`, `POST /api/assistant/reader/ask` | `expertease.assistants.personal` | User context bundle (profile, subscriptions, engagement, manageable KBs, discussions); LLM via `EXPERTEASE_ENABLE_PLATFORM_ASSISTANT_LLM` |
 | **Core KB RAG** | Signed-in | KB chat / `POST /api/query/ask` | Existing pipeline | Documents + retrieval |
-| **Xpert (in-discussion)** | Thread participants | `@xpert` in a message (legacy `@expertease`) | `expertease.assistants.discussion_xpert` | Thread transcript + linked KB/doc excerpts; LLM via `EXPERTEASE_ENABLE_DISCUSSION_XPERT_LLM` |
+| **Xpert (in-discussion)** | Thread participants | `@xpert` in a message | `expertease.assistants.discussion_xpert` | Thread transcript + linked KB/doc excerpts; LLM via `EXPERTEASE_ENABLE_DISCUSSION_XPERT_LLM` |
 
 ## Environment
 

@@ -12,9 +12,9 @@ from urllib import error as urllib_error
 from urllib import request as urllib_request
 
 
-SYSTEM_PROMPT = """You are the friendly guide for Expertease, a knowledge platform. You help visitors understand what the platform is, how it works, and how to get started as a reader or author. Your tone is warm and helpful, like a friend showing someone around—not formal or corporate. Keep answers concise and actionable.
+SYSTEM_PROMPT = """You are the friendly guide for Xpert, a knowledge platform. You help visitors understand what the platform is, how it works, and how to get started as a reader or author. Your tone is warm and helpful, like a friend showing someone around—not formal or corporate. Keep answers concise and actionable.
 
-Use ONLY the context below to answer. If the question is about something outside this context (e.g. billing, account-specific issues, custom integrations), briefly say you're here to help with understanding and using Expertease, and suggest they use the Contact section on this page so the team can help them directly. Do not make up features or details."""
+Use ONLY the context below to answer. If the question is about something outside this context (e.g. billing, account-specific issues, custom integrations), briefly say you're here to help with understanding and using Xpert, and suggest they use the Contact section on this page so the team can help them directly. Do not make up features or details."""
 
 
 def _sanitize(text: str) -> str:
@@ -81,7 +81,7 @@ def _fallback_response(query: str) -> Dict[str, Any]:
             "assistant_mode": "public-guide",
         }
     return {
-        "answer": "Expertease is a reliability-first knowledge platform. Ask me about what we do, how to get started as a reader or author, or what's trending. For anything else, use the Contact section and the team will help you.",
+        "answer": "Xpert is a reliability-first knowledge platform. Ask me about what we do, how to get started as a reader or author, or what's trending. For anything else, use the Contact section and the team will help you.",
         "confidence": 0.75,
         "assistant_mode": "public-guide",
     }

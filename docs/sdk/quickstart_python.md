@@ -1,5 +1,7 @@
 # Python SDK Quickstart
 
+The product is **Xpert**; the installable Python package remains **`expertease`** (import paths unchanged).
+
 ## Install
 
 ```bash

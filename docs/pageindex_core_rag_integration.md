@@ -5,7 +5,7 @@
 > then use this document as focused PageIndex integration notes.
 
 This document defines the implementation contract for integrating PageIndex-style
-reasoning into Expertease core RAG only (no product-wide scope changes).
+reasoning into Xpert core RAG only (no product-wide scope changes).
 
 ## Scope
 

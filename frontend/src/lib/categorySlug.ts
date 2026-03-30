@@ -1,6 +1,6 @@
 /**
  * Client-side slug for category URL/query params.
- * Must stay aligned with `expertease.category_normalize.slugify_category` (Python).
+ * Must stay aligned with `expertease.category_normalize.slugify_category` in the backend (Python package name unchanged).
  */
 export function categorySlug(text: string): string {
   const t = text

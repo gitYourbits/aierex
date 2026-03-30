@@ -17,16 +17,8 @@ const authServiceMock = vi.hoisted(() => ({
   switchTenant: vi.fn(),
 }));
 
-const apiClientMock = vi.hoisted(() => ({
-  post: vi.fn(),
-}));
-
 vi.mock("@/services/authService", () => ({
   authService: authServiceMock,
-}));
-
-vi.mock("@/services/apiClient", () => ({
-  apiClient: apiClientMock,
 }));
 
 function LocationProbe() {
@@ -34,7 +26,9 @@ function LocationProbe() {
   return <div data-testid="location-probe">{location.pathname}{location.search}</div>;
 }
 
-describe("author top bar routing", () => {
+const SEARCH_LABEL = "Platform assistant query";
+
+describe("top bar platform assistant entry", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authServiceMock.subscribe.mockReturnValue(() => {});
@@ -44,7 +38,7 @@ describe("author top bar routing", () => {
     authServiceMock.getCurrentUser.mockReturnValue({
       user_id: "u-002",
       name: "Marcus Chen",
-      email: "marcus@expertease.ai",
+      email: "marcus@xpert.app",
       role: "author",
       tenant_id: "t-001",
       reputation_score: 82,
@@ -52,19 +46,17 @@ describe("author top bar routing", () => {
     });
     authServiceMock.getCurrentTenant.mockReturnValue({
       tenant_id: "t-001",
-      name: "Expertease Labs",
+      name: "Xpert Labs",
       plan: "enterprise",
     });
     authServiceMock.getTenants.mockReturnValue([
-      { tenant_id: "t-001", name: "Expertease Labs", plan: "enterprise" },
+      { tenant_id: "t-001", name: "Xpert Labs", plan: "enterprise" },
     ]);
   });
 
-  it("routes author search intent to owned-work discovery", async () => {
-    apiClientMock.post.mockResolvedValue({ intent: "search", confidence: 0.9, reason: "search" });
-
+  it("navigates search text to the platform assistant with query string", async () => {
     render(
-      <MemoryRouter initialEntries={["/author/dashboard"]}>
+      <MemoryRouter initialEntries={["/home"]}>
         <ThemeProvider>
           <AuthProvider>
             <Routes>
@@ -83,19 +75,17 @@ describe("author top bar routing", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.change(screen.getByLabelText("Global search"), { target: { value: "risk model" } });
-    fireEvent.submit(screen.getByLabelText("Global search").closest("form")!);
+    fireEvent.change(screen.getByLabelText(SEARCH_LABEL), { target: { value: "risk model" } });
+    fireEvent.submit(screen.getByLabelText(SEARCH_LABEL).closest("form")!);
 
     await waitFor(() =>
-      expect(screen.getByTestId("location-probe").textContent).toBe("/author/knowledgebases?q=risk%20model"),
+      expect(screen.getByTestId("location-probe").textContent).toBe("/assistant?q=risk%20model"),
     );
   });
 
-  it("routes author questions to the dedicated author assistant", async () => {
-    apiClientMock.post.mockResolvedValue({ intent: "question", confidence: 0.9, reason: "question" });
-
+  it("navigates questions to the same platform assistant route", async () => {
     render(
-      <MemoryRouter initialEntries={["/author/dashboard"]}>
+      <MemoryRouter initialEntries={["/home"]}>
         <ThemeProvider>
           <AuthProvider>
             <Routes>
@@ -114,11 +104,15 @@ describe("author top bar routing", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.change(screen.getByLabelText("Global search"), { target: { value: "What needs attention today?" } });
-    fireEvent.submit(screen.getByLabelText("Global search").closest("form")!);
+    fireEvent.change(screen.getByLabelText(SEARCH_LABEL), {
+      target: { value: "What needs attention today?" },
+    });
+    fireEvent.submit(screen.getByLabelText(SEARCH_LABEL).closest("form")!);
 
     await waitFor(() =>
-      expect(screen.getByTestId("location-probe").textContent).toBe("/author/assistant?q=What%20needs%20attention%20today%3F"),
+      expect(screen.getByTestId("location-probe").textContent).toBe(
+        "/assistant?q=What%20needs%20attention%20today%3F",
+      ),
     );
   });
 });

@@ -156,7 +156,7 @@ export default function SettingsPage() {
             <div className="rounded-xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-4">
               <h2 className="text-lg font-semibold text-foreground">Authorship</h2>
               <p className="text-sm text-muted-foreground">
-                Everyone joins ExpertEase as a reader. Becoming an author is a{" "}
+                Everyone joins Xpert as a reader. Becoming an author is a{" "}
                 <span className="text-foreground font-medium">one-time, permanent</span> choice: it unlocks Author
                 Studio (knowledge bases, author discussions, trust tools) and a public author profile that anyone on
                 the platform can open.

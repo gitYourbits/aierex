@@ -69,7 +69,7 @@ export class ExperteaseClient {
       body: JSON.stringify(body),
     });
     if (!response.ok) {
-      throw new Error(`Expertease API ${response.status}: ${response.statusText}`);
+      throw new Error(`Xpert API ${response.status}: ${response.statusText}`);
     }
     return (await response.json()) as Record<string, unknown>;
   }

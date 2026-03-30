@@ -8,7 +8,7 @@ import { SkeletonList } from "@/components/shared/StateComponents";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { Link } from "react-router-dom";
-import { TrendingUp, TrendingDown, Minus, BarChart3 } from "lucide-react";
+import { TrendingUp, TrendingDown, Minus, BarChart3, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   LineChart,
@@ -70,8 +70,13 @@ function parseKbHistory(raw: KBTrust["score_history"]): { date: string; score: n
   return [];
 }
 
+/** Trust page normalizes API `score_history` (string or array) to an array for charts. */
+type KBTrustUiRow = Omit<KBTrust, "score_history"> & {
+  score_history: { date: string; score: number }[];
+};
+
 export default function TrustPage({ mode = "author" }: { mode?: "author" | "reader" }) {
-  const [kbs, setKbs] = useState<KBTrust[]>([]);
+  const [kbs, setKbs] = useState<KBTrustUiRow[]>([]);
   const [analytics, setAnalytics] = useState<AuthorAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -190,6 +195,17 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
                     <p className="text-xs text-muted-foreground mt-2">
                       Normalized index: {(rep.value * 100).toFixed(1)} / 100. Trusted authors are at 70+ on the 0–100 scale.
                     </p>
+                    {analytics != null ? (
+                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground mt-3">
+                        <Users className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        <span>
+                          <span className="font-medium tabular-nums text-foreground">
+                            {analytics.subscriber_count ?? 0}
+                          </span>{" "}
+                          subscriber{(analytics.subscriber_count ?? 0) === 1 ? "" : "s"}
+                        </span>
+                      </p>
+                    ) : null}
                   </div>
                 </div>
                 {rep.history.length > 0 ? (

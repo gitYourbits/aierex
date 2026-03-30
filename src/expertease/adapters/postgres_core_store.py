@@ -42,10 +42,12 @@ class ChatMemoryRecord:
 
 
 @dataclass(frozen=True)
-class UserIntraMemoryRecord:
+class UserCrossChatMemoryRecord:
+    """User-scoped cross-chat snapshot row (``core_user_cross_chat_memory``)."""
+
     user_id: str
     tenant_id: str
-    intra_chunk_text: str
+    chunk_text: str
     source_chat_count: int
     stale_after: Optional[str]
     version: int
@@ -654,13 +656,13 @@ class PostgresCoreStore:
                 conn.commit()
                 return True
 
-    def get_user_intra_memory(self, *, user_id: str) -> Optional[UserIntraMemoryRecord]:
+    def get_user_cross_chat_memory(self, *, user_id: str) -> Optional[UserCrossChatMemoryRecord]:
         with self._conn() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    SELECT user_id, tenant_id, intra_chunk_text, source_chat_count, stale_after, version, created_at, updated_at
-                    FROM core_user_intra_memory
+                    SELECT user_id, tenant_id, cross_chat_chunk_text, source_chat_count, stale_after, version, created_at, updated_at
+                    FROM core_user_cross_chat_memory
                     WHERE user_id = %s
                     LIMIT 1
                     """,
@@ -669,10 +671,10 @@ class PostgresCoreStore:
                 row = cur.fetchone()
                 if not row:
                     return None
-                return UserIntraMemoryRecord(
+                return UserCrossChatMemoryRecord(
                     user_id=str(row["user_id"]),
                     tenant_id=str(row["tenant_id"]),
-                    intra_chunk_text=str(row.get("intra_chunk_text", "") or ""),
+                    chunk_text=str(row.get("cross_chat_chunk_text", "") or ""),
                     source_chat_count=int(row.get("source_chat_count") or 0),
                     stale_after=str(row["stale_after"]) if row.get("stale_after") else None,
                     version=int(row.get("version") or 1),
@@ -680,12 +682,12 @@ class PostgresCoreStore:
                     updated_at=str(row["updated_at"]),
                 )
 
-    def upsert_user_intra_memory(
+    def upsert_user_cross_chat_memory(
         self,
         *,
         user_id: str,
         tenant_id: str,
-        intra_chunk_text: str,
+        chunk_text: str,
         source_chat_count: int,
         stale_after: Optional[str],
         expected_version: Optional[int] = None,
@@ -695,23 +697,23 @@ class PostgresCoreStore:
                 if expected_version is None:
                     cur.execute(
                         """
-                        INSERT INTO core_user_intra_memory (
-                            user_id, tenant_id, intra_chunk_text, source_chat_count, stale_after, version, created_at, updated_at
+                        INSERT INTO core_user_cross_chat_memory (
+                            user_id, tenant_id, cross_chat_chunk_text, source_chat_count, stale_after, version, created_at, updated_at
                         ) VALUES (
-                            %(user_id)s, %(tenant_id)s, %(intra_chunk_text)s, %(source_chat_count)s, %(stale_after)s, 1, NOW(), NOW()
+                            %(user_id)s, %(tenant_id)s, %(cross_chat_chunk_text)s, %(source_chat_count)s, %(stale_after)s, 1, NOW(), NOW()
                         )
                         ON CONFLICT (user_id) DO UPDATE SET
                             tenant_id = EXCLUDED.tenant_id,
-                            intra_chunk_text = EXCLUDED.intra_chunk_text,
+                            cross_chat_chunk_text = EXCLUDED.cross_chat_chunk_text,
                             source_chat_count = EXCLUDED.source_chat_count,
                             stale_after = EXCLUDED.stale_after,
-                            version = core_user_intra_memory.version + 1,
+                            version = core_user_cross_chat_memory.version + 1,
                             updated_at = NOW();
                         """,
                         {
                             "user_id": user_id,
                             "tenant_id": tenant_id,
-                            "intra_chunk_text": intra_chunk_text,
+                            "cross_chat_chunk_text": chunk_text,
                             "source_chat_count": max(0, int(source_chat_count)),
                             "stale_after": stale_after,
                         },
@@ -719,8 +721,8 @@ class PostgresCoreStore:
                 else:
                     cur.execute(
                         """
-                        UPDATE core_user_intra_memory
-                        SET intra_chunk_text = %s,
+                        UPDATE core_user_cross_chat_memory
+                        SET cross_chat_chunk_text = %s,
                             source_chat_count = %s,
                             stale_after = %s,
                             version = version + 1,
@@ -728,7 +730,7 @@ class PostgresCoreStore:
                         WHERE user_id = %s AND version = %s
                         """,
                         (
-                            intra_chunk_text,
+                            chunk_text,
                             max(0, int(source_chat_count)),
                             stale_after,
                             user_id,

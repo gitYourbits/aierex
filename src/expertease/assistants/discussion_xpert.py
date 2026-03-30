@@ -1,5 +1,5 @@
 """
-In-discussion assistant **Xpert**: triggered with ``@xpert`` (legacy ``@expertease`` still works).
+In-discussion assistant **Xpert**: triggered with ``@xpert`` in a message.
 
 Produces a reply using thread + optional KB/doc excerpts. Not a substitute for core RAG.
 """
@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from expertease.assistants.openai_client import openai_responses_text
 
-SYSTEM_PROMPT = """You are **Xpert**, ExpertEase's **official in-discussion assistant** for this **single thread** only.
+SYSTEM_PROMPT = """You are **Xpert**, the **official in-discussion assistant** for this **single thread** on the Xpert platform.
 
 Identity and voice:
 - You work for the platform: professional, neutral, concise, human—like a skilled facilitator on the team. You are **not** a lab model showing its work.
@@ -24,21 +24,23 @@ How you use context:
 What you do:
 - Clarify positions, surface agreement or tension, suggest practical next steps or what would resolve open questions.
 - Stay inside the thread; do not invent off-platform facts.
-- For medical/legal/financial decisions, remind participants ExpertEase is not a substitute for qualified professionals.
+- For medical/legal/financial decisions, remind participants Xpert is not a substitute for qualified professionals.
 - For **cited** answers from uploaded documents, direct people to the linked KB's **KB chat**—you are not the full RAG pipeline.
 
 **Output:** Clean Markdown (`###` headings, short paragraphs, `-` bullets). Prefer **display names**; omit internal ids unless someone asks."""
 
 _TRIGGER_XPERT = re.compile(r"(?<![\w])@xpert\b", re.IGNORECASE)
-_TRIGGER_LEGACY = re.compile(r"(?<![\w])@expertease\b", re.IGNORECASE)
 
 ASSISTANT_USER_ID = "assistant-xpert"
+# Historic rows only (before rebrand); still recognized for threading and display.
+LEGACY_ASSISTANT_USER_ID = "assistant-expertease"
+DISCUSSION_ASSISTANT_AUTHOR_IDS = frozenset({ASSISTANT_USER_ID, LEGACY_ASSISTANT_USER_ID})
 ASSISTANT_DISPLAY_NAME = "Xpert"
 
 
 def discussion_triggered(message_text: str) -> bool:
     t = message_text or ""
-    return bool(_TRIGGER_XPERT.search(t) or _TRIGGER_LEGACY.search(t))
+    return bool(_TRIGGER_XPERT.search(t))
 
 
 def _truncate(s: str, n: int) -> str:
@@ -116,10 +118,8 @@ def build_discussion_context_block(
     lines.append("\n## Full thread transcript (chronological; includes prior Xpert replies)")
     for m in msgs_all[-32:]:
         aid = str(m.get("author_id", "")).strip()
-        if aid == ASSISTANT_USER_ID:
+        if aid in DISCUSSION_ASSISTANT_AUTHOR_IDS:
             who = "Xpert (assistant)"
-        elif aid == "assistant-expertease":
-            who = "Assistant (legacy)"
         else:
             who = str(m.get("author_name", "Participant")).strip() or "Participant"
         lines.append(f"- **{who}**: {_truncate(str(m.get('content', '')), 700)}")
@@ -160,7 +160,7 @@ def _human_fallback_reply(
     msgs = runtime.thread_messages.get(thread_id, [])[-16:]
     for m in msgs:
         aid = str(m.get("author_id", "")).strip()
-        if aid in {ASSISTANT_USER_ID, "assistant-expertease"}:
+        if aid in DISCUSSION_ASSISTANT_AUTHOR_IDS:
             continue
         who = str(m.get("author_name", "Participant")).strip() or "Participant"
         raw = str(m.get("content", "")).strip()
@@ -238,7 +238,7 @@ def reply_discussion_xpert(
         trigger_text=trigger_text,
     )
     enabled = os.getenv("EXPERTEASE_ENABLE_DISCUSSION_XPERT_LLM", "").strip().lower() in ("1", "true", "yes", "on")
-    meta_out: Dict[str, Any] = {"llm_used": False, "model": "expertease-core"}
+    meta_out: Dict[str, Any] = {"llm_used": False, "model": "xpert-core"}
     if not enabled:
         return (
             _human_fallback_reply(

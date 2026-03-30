@@ -5,7 +5,7 @@ export function AuthenticatedFooter() {
     <footer className="border-t bg-background mt-auto">
       <div className="max-w-6xl mx-auto px-4 py-8 grid grid-cols-2 md:grid-cols-4 gap-6 text-xs">
         <div className="space-y-2">
-          <p className="text-sm font-semibold text-foreground">ExpertEase</p>
+          <p className="text-sm font-semibold text-foreground">Xpert</p>
           <p className="text-muted-foreground">
             Trusted knowledge execution for authors, readers, and evidence-first collaboration.
           </p>
@@ -27,7 +27,7 @@ export function AuthenticatedFooter() {
         <div className="space-y-2">
           <p className="text-xs font-semibold text-foreground">Account</p>
           <Link to="/settings" className="block text-muted-foreground hover:text-foreground transition-colors">Settings</Link>
-          <a href="mailto:founders@expertease.app" className="block text-muted-foreground hover:text-foreground transition-colors">Contact</a>
+          <a href="mailto:founders@xpert.app" className="block text-muted-foreground hover:text-foreground transition-colors">Contact</a>
         </div>
       </div>
     </footer>

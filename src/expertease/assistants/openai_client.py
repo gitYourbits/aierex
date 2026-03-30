@@ -26,7 +26,7 @@ def openai_responses_text(
     """
     api_key = (os.getenv("OPENAI_API_KEY") or os.getenv("EXPERTEASE_OPENAI_API_KEY") or "").strip()
     if not api_key:
-        return "", False, "expertease-core"
+        return "", False, "xpert-core"
     m = (model or os.getenv("EXPERTEASE_OPENAI_MODEL") or "gpt-4.1-mini").strip() or "gpt-4.1-mini"
     payload: Dict[str, Any] = {"model": m, "input": prompt[:24000]}
     req = urllib_request.Request(

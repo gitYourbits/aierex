@@ -21,7 +21,7 @@ export function TopBar() {
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const unreadNotifications = useNotificationUnread(40000);
-  const searchPlaceholder = "Ask the platform assistant about ExpertEase and your activity…";
+  const searchPlaceholder = "Ask the platform assistant about Xpert and your activity…";
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();

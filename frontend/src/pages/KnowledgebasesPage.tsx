@@ -10,7 +10,7 @@ import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { Database, Plus, Search, FileText, Zap, Clock, MessageSquare } from "lucide-react";
+import { Database, Plus, Search, FileText, Zap, Clock, MessageSquare, Eye } from "lucide-react";
 
 const STATUS_COLORS: Record<string, string> = {
   active: "bg-confidence-high-bg text-confidence-high",
@@ -48,6 +48,10 @@ function KBCard({ kb, onClick }: { kb: Knowledgebase; onClick: () => void }) {
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Zap className="h-3.5 w-3.5" />
           {kb.query_count.toLocaleString()} queries
+        </div>
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Eye className="h-3.5 w-3.5" />
+          {(kb.unique_view_count ?? 0).toLocaleString()} views
         </div>
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Clock className="h-3.5 w-3.5" />

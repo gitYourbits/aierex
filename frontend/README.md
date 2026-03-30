@@ -1,4 +1,4 @@
-# Expertease — Knowledge Execution Layer
+# Xpert — web app (Vite + React)
 
 A production-grade frontend for an advanced AI knowledge platform — evidence-first answers, trust transparency, community validation, and admin dispute resolution.
 
@@ -195,13 +195,13 @@ Tests live in `src/test/`. Covers:
 
 ## 🌙 Dark Mode
 
-Toggle via the moon/sun icon in the TopBar. State persisted to `localStorage` (`expertease-dark`). Implemented via `document.documentElement.classList.toggle("dark")` and Tailwind's `dark:` variant.
+Toggle via the moon/sun icon in the TopBar. State persisted to `localStorage` (`xpert-dark`). Implemented via `document.documentElement.classList.toggle("dark")` and Tailwind's `dark:` variant.
 
 ---
 
 ## 🏢 Multi-Tenant
 
-Tenant switching available in TopBar dropdown and Settings → Tenant tab. Three mock tenants: Expertease Labs (enterprise), BioMed Research (pro), Quantus Finance (pro).
+Tenant switching available in TopBar dropdown and Settings → Tenant tab. Three mock tenants: Xpert Labs (enterprise), BioMed Research (pro), Quantus Finance (pro).
 
 ---
 

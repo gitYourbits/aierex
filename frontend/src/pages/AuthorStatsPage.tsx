@@ -21,7 +21,7 @@ import { SkeletonList } from "@/components/shared/StateComponents";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ArrowLeft, BookOpen, Info } from "lucide-react";
+import { ArrowLeft, BookOpen, Info, Users } from "lucide-react";
 import { useTheme } from "@/lib/theme";
 
 const chartTooltipStyle = {
@@ -106,6 +106,13 @@ export default function AuthorStatsPage() {
           </CardHeader>
           <CardContent className="space-y-2">
             <TrustBadge tier={reputation.tier} score={reputation.score} showScore size="sm" />
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Users className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>
+                <span className="font-medium tabular-nums text-foreground">{data.subscriber_count ?? 0}</span>{" "}
+                subscriber{data.subscriber_count === 1 ? "" : "s"}
+              </span>
+            </p>
             <p className="text-xs text-muted-foreground">v{data.algorithm_version} engine · daily snapshots</p>
           </CardContent>
         </Card>

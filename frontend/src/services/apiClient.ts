@@ -1,8 +1,8 @@
+import { AUTH_TOKEN_KEY, TENANT_KEY } from "@/lib/storageKeys";
+
 const USE_BACKEND =
   import.meta.env.MODE !== "test" && import.meta.env.VITE_USE_BACKEND !== "false";
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
-const AUTH_TOKEN_KEY = "expertease_auth_token";
-const TENANT_KEY = "expertease_tenant_id";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = localStorage.getItem(AUTH_TOKEN_KEY);

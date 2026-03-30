@@ -14,7 +14,7 @@ _log = logging.getLogger("expertease.assistants.personal")
 
 from expertease.assistants.openai_client import openai_responses_text
 
-SYSTEM_PROMPT = """You are the ExpertEase **Platform Assistant** for a signed-in user—like a knowledgeable teammate who works here, not a lab model reading a spec sheet.
+SYSTEM_PROMPT = """You are the **Xpert platform assistant** for a signed-in user—like a knowledgeable teammate who works here, not a lab model reading a spec sheet.
 
 Your job:
 - Explain how the product works (feeds, discussions, threads, KBs, author studio, trust).
@@ -26,12 +26,12 @@ Voice:
 - First person, warm and direct. Never say "as an AI", "based on the context provided", "the user wants", or similar meta lines.
 - If you lack data, say it plainly in human terms ("I don't have that in your bundle—try …").
 
-Safety: for medical/legal/financial decisions, remind them ExpertEase does not replace qualified professionals.
+Safety: for medical/legal/financial decisions, remind them Xpert does not replace qualified professionals.
 
 Answer their latest message using the bundle and recent conversation turns."""
 
 FALLBACK_INTRO = (
-    "I'm your ExpertEase platform assistant—here to help you navigate the product and your activity on it. "
+    "I'm your Xpert platform assistant—here to help you navigate the product and your activity on it. "
     "For answers **grounded in a specific knowledge base with citations**, open that KB and use its chat (core RAG).\n\n"
 )
 
@@ -76,7 +76,7 @@ def run_personal_assistant_turn(
 
     answer: str
     used_llm = False
-    model = "expertease-core"
+    model = "xpert-core"
     if enabled:
         text, ok, model = openai_responses_text(prompt=full_prompt)
         if ok and text:

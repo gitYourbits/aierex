@@ -37,7 +37,7 @@ This project uses environment variables to configure adapters and embeddings.
 
 ## Core pipeline toggles
 
-- `EXPERTEASE_MEMORY_AGENTIC_CORE_ENABLED`: When `true` (default in examples), enables **writes** to Postgres agentic memory: appending each successful core turn to the per-chat rolling chunk, cross-chat reference detection, `rebuild_intra_memory`, and the `memory_only_rethink` short-circuit. When `false`, those paths are off; **reading** an existing per-chat chunk from Postgres for synthesis can still occur if data was written earlier. For a full memory experience in production, keep this `true` when using Postgres core store.
+- `EXPERTEASE_MEMORY_AGENTIC_CORE_ENABLED`: When `true` (default in examples), enables **writes** to Postgres agentic memory: appending each successful core turn to the per-chat rolling chunk, cross-chat reference detection, `rebuild_cross_chat_memory`, and the `memory_only_rethink` short-circuit. When `false`, those paths are off; **reading** an existing per-chat chunk from Postgres for synthesis can still occur if data was written earlier. For a full memory experience in production, keep this `true` when using Postgres core store.
 - `EXPERTEASE_PLATFORM_ASSISTANT_MEMORY_ENABLED`: When `true` (default), persists a **separate** rolling memory for the **authenticated platform assistant** per `(tenant_id, user_id)` in `core_platform_assistant_memory`. Independent of KB chat memory and cross-chat memory. Set `false` to disable reads/writes.
 - `EXPERTEASE_ASYNC_INGESTION_ENABLED`: Enable async queue-backed ingestion path.
 - `EXPERTEASE_QUERY_ROUTER_SPECIAL_FLOWS_ENABLED`: Enable deterministic special query workflows (list docs, full-doc summarize/rewrite, compare).

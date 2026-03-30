@@ -16,11 +16,18 @@ type GuideMessage = {
   content: string;
 };
 
-const SESSION_KEY = "expertease_author_guide_session";
+const SESSION_KEY = "xpert_author_guide_session";
+const LEGACY_SESSION_KEY = "expertease_author_guide_session";
 
 function getSessionId(): string {
-  const existing = sessionStorage.getItem(SESSION_KEY);
+  const existing = sessionStorage.getItem(SESSION_KEY) || sessionStorage.getItem(LEGACY_SESSION_KEY);
   if (existing) {
+    sessionStorage.setItem(SESSION_KEY, existing);
+    try {
+      sessionStorage.removeItem(LEGACY_SESSION_KEY);
+    } catch {
+      // ignore
+    }
     return existing;
   }
   const created = `author-guide-${Math.random().toString(36).slice(2, 10)}`;

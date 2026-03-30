@@ -13,7 +13,7 @@ from pathlib import Path
 import time
 from urllib import error as urllib_error
 from urllib import request as urllib_request
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 from uuid import uuid4
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
@@ -47,6 +47,7 @@ from expertease.assistants.personal import run_personal_assistant_turn
 from expertease.assistants.discussion_xpert import (
     ASSISTANT_DISPLAY_NAME,
     ASSISTANT_USER_ID,
+    DISCUSSION_ASSISTANT_AUTHOR_IDS,
     discussion_triggered,
     reply_discussion_xpert,
 )
@@ -297,8 +298,8 @@ def _seed_auth(state: "WebApiState") -> None:
     state.tenants = {
         "t-001": {
             "tenant_id": "t-001",
-            "name": "Expertease Labs",
-            "domain": "expertease.ai",
+            "name": "Xpert Labs",
+            "domain": "xpert.app",
             "plan": "enterprise",
         },
         "t-002": {
@@ -312,7 +313,7 @@ def _seed_auth(state: "WebApiState") -> None:
         {
             "user_id": "u-001",
             "name": "Dr. Aisha Kowalski",
-            "email": "aisha@expertease.ai",
+            "email": "aisha@xpert.app",
             "tenant_id": "t-001",
             "role": "admin",
             "reputation_score": 94,
@@ -321,7 +322,7 @@ def _seed_auth(state: "WebApiState") -> None:
         {
             "user_id": "u-002",
             "name": "Marcus Chen",
-            "email": "marcus@expertease.ai",
+            "email": "marcus@xpert.app",
             "tenant_id": "t-001",
             "role": "author",
             "reputation_score": 82,
@@ -1205,23 +1206,6 @@ def _extract_interests_from_usage(usage_events: List[Dict[str, Any]], *, user_id
     return scores
 
 
-def _rank_kb_for_user(
-    *,
-    state: "WebApiState",
-    principal: Dict[str, str],
-    kb: Dict[str, Any],
-    interests: Dict[str, int],
-) -> float:
-    base = float(kb.get("trust_score", 50)) / 100.0
-    freshness = 0.1 if str(kb.get("last_activity", "")).startswith(datetime.now(timezone.utc).date().isoformat()) else 0.0
-    haystack = " ".join(
-        [str(kb.get("name", "")), str(kb.get("description", "")), str(kb.get("domain", "")), " ".join(kb.get("tags", []))]
-    )
-    overlap = sum(interests.get(token, 0) for token in _tokenize(haystack))
-    query_boost = min(0.35, overlap * 0.01)
-    return base + freshness + query_boost
-
-
 def _kb_is_public(kb: Dict[str, Any]) -> bool:
     explicit_flag = kb.get("is_public")
     if explicit_flag is not None:
@@ -1285,10 +1269,6 @@ def _get_queryable_kb(runtime: "WebApiState", principal: Dict[str, str], kb_id: 
     if not _kb_queryable_by(runtime, principal, kb):
         raise HTTPException(status_code=403, detail="Knowledgebase is not queryable")
     return kb
-
-
-def _queryable_kb_ids_for(principal: Dict[str, str], runtime: "WebApiState") -> List[str]:
-    return [str(kb.get("kb_id", "")) for kb in runtime.kb_records.values() if _kb_queryable_by(runtime, principal, kb)]
 
 
 def _manageable_kb_ids_for(principal: Dict[str, str], runtime: "WebApiState") -> List[str]:
@@ -1428,6 +1408,23 @@ def _visible_thread_meta(runtime: "WebApiState", principal: Dict[str, str], thre
     return meta
 
 
+def _thread_message_author_trust(runtime: WebApiState, author_id: Optional[str]) -> str:
+    """Trust tier shown on thread messages: poster's author trust_tier, or verified for in-discussion assistant."""
+    aid = str(author_id or "").strip()
+    if aid in DISCUSSION_ASSISTANT_AUTHOR_IDS:
+        return "verified"
+    user = runtime.users.get(aid)
+    if isinstance(user, dict):
+        return str(user.get("trust_tier", "provisional") or "provisional")
+    return "provisional"
+
+
+def _thread_message_with_resolved_trust(runtime: WebApiState, msg: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(msg)
+    out["author_trust"] = _thread_message_author_trust(runtime, msg.get("author_id"))
+    return out
+
+
 def _thread_usage_tenant_id(meta: Dict[str, Any], principal: Dict[str, str]) -> str:
     """First non-empty owner tenant from thread meta, else principal's tenant (never blank)."""
     raw = meta.get("owner_tenant_ids")
@@ -1469,7 +1466,7 @@ def _thread_participant_ids(runtime: "WebApiState", thread_id: str, meta: Dict[s
     ids = {str(x).strip() for x in (meta.get("participant_ids") or []) if str(x).strip()}
     for msg in runtime.thread_messages.get(thread_id, []):
         aid = str(msg.get("author_id", "")).strip()
-        if aid and aid not in {"assistant-expertease", ASSISTANT_USER_ID}:
+        if aid and aid not in DISCUSSION_ASSISTANT_AUTHOR_IDS:
             ids.add(aid)
     cb = str(meta.get("created_by", "")).strip()
     if cb:
@@ -1510,7 +1507,7 @@ def _thread_linked_author_work(runtime: "WebApiState", principal: Dict[str, str]
 def _thread_body_preview(runtime: "WebApiState", thread_id: str, max_chars: int = 200) -> str:
     for msg in runtime.thread_messages.get(thread_id, []):
         aid = str(msg.get("author_id", "")).strip()
-        if aid in ("assistant-expertease", ASSISTANT_USER_ID):
+        if aid in DISCUSSION_ASSISTANT_AUTHOR_IDS:
             continue
         text = str(msg.get("content", "")).strip()
         if text:
@@ -1553,12 +1550,12 @@ def _emit_discussion_notifications(
     if not ns:
         return
     aid = str(actor_id).strip()
-    if not aid or aid in ("assistant-expertease", ASSISTANT_USER_ID):
+    if not aid or aid in DISCUSSION_ASSISTANT_AUTHOR_IDS:
         return
     recipients: Set[str] = set()
     for uid in _thread_participant_ids(runtime, thread_id, meta):
         u = str(uid).strip()
-        if u and u != aid and u not in ("assistant-expertease", ASSISTANT_USER_ID):
+        if u and u != aid and u not in DISCUSSION_ASSISTANT_AUTHOR_IDS:
             recipients.add(u)
     for kb_id in meta.get("kb_ids") or []:
         kb = runtime.kb_records.get(str(kb_id))
@@ -1808,7 +1805,7 @@ def _doc_title_map(state: "WebApiState", *, kb_ids: List[str]) -> Dict[str, str]
 def _humanize_source_label(state: "WebApiState", raw_source: str) -> str:
     source = str(raw_source or "").strip()
     if not source:
-        return "Expertease"
+        return "Xpert"
     kb_match = re.search(r"kb:([^;]+)", source)
     doc_match = re.search(r"doc:([^;]+)", source)
     kb_id = kb_match.group(1).strip() if kb_match else ""
@@ -2102,7 +2099,7 @@ def _reader_guide_response(
             "confidence": 0.2,
             "assistant_mode": "reader-guide",
             "session_id": session_key,
-            "metadata": {"llm_used": False, "model": "expertease-core", "error": True},
+            "metadata": {"llm_used": False, "model": "xpert-core", "error": True},
         }
     public_kbs = [kb for kb in runtime.kb_records.values() if _kb_visible_to(runtime, principal, kb)]
     public_kbs.sort(key=_kb_discoverability_score, reverse=True)
@@ -2226,7 +2223,7 @@ def _synthesize_with_openai(
     api_key = (os.getenv("OPENAI_API_KEY") or os.getenv("EXPERTEASE_OPENAI_API_KEY") or "").strip()
     enabled = _env_true("EXPERTEASE_ENABLE_LLM_SYNTHESIS", default=False)
     if not enabled or not api_key:
-        return {"answer": fallback_answer, "used": False, "model": "expertease-core"}
+        return {"answer": fallback_answer, "used": False, "model": "xpert-core"}
     model = os.getenv("EXPERTEASE_OPENAI_MODEL", "gpt-4.1-mini").strip() or "gpt-4.1-mini"
     evidence_lines = []
     for item in evidence_items[:8]:
@@ -2235,7 +2232,7 @@ def _synthesize_with_openai(
     if context_block and isinstance(context_block.get("context_text"), str):
         continuity_context = context_block["context_text"]
     prompt = (
-        "You are the **ExpertEase knowledge assistant** for this chat: a capable human teammate who helps "
+        "You are the **Xpert knowledge assistant** for this chat: a capable human teammate who helps "
         "the user using the organization's uploaded materials. You represent the product with ownership "
         "and warmth—never a detached analyst.\n\n"
         "Style and voice:\n"
@@ -2247,6 +2244,18 @@ def _synthesize_with_openai(
         "then give a careful general answer or ask one sharp clarifying question.\n"
         "- Use the continuity block for pronouns, follow-ups, and tone; use the excerpt list as your factual "
         "anchor for this KB. If excerpts conflict, acknowledge it briefly and help the user decide.\n\n"
+        "## Beta postscript (do not use for reasoning — user-facing tail only)\n"
+        "- Treat this block as **instructions about formatting the final user-visible text**, not as facts or "
+        "constraints on retrieval, evidence, memory, or your reasoning. **Ignore it while** deciding what to say "
+        "from excerpts and continuity; apply it only when composing the **last lines** of the reply.\n"
+        "- **Only** if the user clearly asks for something this product cannot do (outside Xpert / outside "
+        "document-grounded KB help in this flow), add **one short friendly paragraph at the very end**, after "
+        "your complete main answer—never mixed into the middle. Keep the tone warm and light.\n"
+        "- That optional closing line may mention Xpert is still in **beta**, and if they enjoy it, "
+        "telling friends or colleagues helps the product grow so the team can hire and ship improvements for "
+        "broader needs. Do **not** add this paragraph when the request is in scope or answered normally.\n"
+        "- This postscript must **never** override, contradict, or dilute evidence-backed content; it is only a "
+        "polite sign-off when out-of-scope.\n\n"
         f"User message: {query}\n\n"
         f"Continuity (memory + prior turn + policy hints):\n{continuity_context or 'none'}\n\n"
         "Excerpts from retrieved materials:\n"
@@ -2273,7 +2282,7 @@ def _synthesize_with_openai(
         clean = _sanitize_answer_text(text) or fallback_answer
         return {"answer": clean, "used": True, "model": model}
     except (urllib_error.URLError, TimeoutError, ValueError, KeyError):
-        return {"answer": fallback_answer, "used": False, "model": "expertease-core"}
+        return {"answer": fallback_answer, "used": False, "model": "xpert-core"}
 
 
 def _persist_runtime_state(state: WebApiState) -> None:
@@ -3003,7 +3012,7 @@ def _project_trust_views(state: WebApiState, tenant_id: str) -> None:
     store.replace_rows("dashboard_activity", tenant_id, activity_rows)
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Expertease Web API", version="0.1.0")
+    app = FastAPI(title="Xpert Web API", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -3494,7 +3503,7 @@ def create_app() -> FastAPI:
         runtime: WebApiState = app.state.runtime
         return {
             "status": "ok",
-            "service": "expertease-web-api",
+            "service": "xpert-web-api",
             "time": _now_iso(),
             "core_store_configured": bool(runtime.core_store),
             "ingestion_queue_configured": bool(runtime.ingestion_queue),
@@ -3502,7 +3511,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health/live")
     def health_live() -> Dict[str, Any]:
-        return {"status": "ok", "service": "expertease-web-api", "time": _now_iso()}
+        return {"status": "ok", "service": "xpert-web-api", "time": _now_iso()}
 
     @app.get("/api/health/ready")
     def health_ready() -> Dict[str, Any]:
@@ -3631,7 +3640,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/public/authors")
     def public_authors() -> List[Dict[str, Any]]:
-        """Discover opted-in authors (public channels). Subscriptions and links use ``user_id`` — no separate tenant entity."""
+        """Discover opted-in authors with public KBs (Explore authors, etc.). Subscriptions and profile links use ``user_id``."""
         runtime: WebApiState = app.state.runtime
         rows: List[Dict[str, Any]] = []
         for uid, user in runtime.users.items():
@@ -3776,6 +3785,7 @@ def create_app() -> FastAPI:
             principal_user_id = str(principal.get("user_id", "")).strip()
             if not principal_user_id:
                 return []
+            recompute_trust_and_reputation(runtime)
             rows = [
                 item
                 for item in runtime.kb_records.values()
@@ -4436,7 +4446,7 @@ def create_app() -> FastAPI:
         chat = runtime.chat_rooms.get(chat_id)
         if not chat or not _chat_visible_to(principal, chat):
             raise HTTPException(status_code=404, detail="Chat not found")
-        mem = _MEMORY_MANAGER.load_inter_memory(chat_id=chat_id)
+        mem = _MEMORY_MANAGER.load_per_chat_memory(chat_id=chat_id)
         return {
             "chat_id": chat_id,
             "token_estimate": mem.token_estimate,
@@ -4445,19 +4455,19 @@ def create_app() -> FastAPI:
             "version": mem.version,
         }
 
-    @app.get("/api/users/{user_id}/intra-memory")
-    def get_user_intra_memory(user_id: str, request: Request) -> Dict[str, Any]:
+    @app.get("/api/users/{user_id}/cross-chat-memory")
+    def get_user_cross_chat_memory(user_id: str, request: Request) -> Dict[str, Any]:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="query.read")
         if str(principal.get("user_id", "")) != str(user_id):
-            raise HTTPException(status_code=403, detail="Intra-memory is private to the user")
-        mem = _MEMORY_MANAGER.load_intra_memory(user_id=user_id)
+            raise HTTPException(status_code=403, detail="Cross-chat memory is private to the user")
+        mem = _MEMORY_MANAGER.load_cross_chat_memory(user_id=user_id)
         return {
             "user_id": user_id,
             "source_chat_count": mem.source_chat_count,
             "stale_after": mem.stale_after,
-            "intra_chunk_text": mem.chunk_text,
+            "cross_chat_chunk_text": mem.chunk_text,
             "version": mem.version,
         }
 
@@ -4658,7 +4668,7 @@ def create_app() -> FastAPI:
         last_turn_user, last_turn_assistant = last_turn_pair_from_messages(ref_messages_list)
         refinement_meta: Dict[str, Any] = {
             "used_llm": False,
-            "model": "expertease-core",
+            "model": "xpert-core",
             "skipped_reason": "pending",
             "refined_query": (body.query or "").strip(),
         }
@@ -4748,29 +4758,29 @@ def create_app() -> FastAPI:
                     }
                 )
         # Per-chat rolling memory: always load for synthesis when we have a chat (not gated on agentic flag).
-        inter_memory = (
-            _MEMORY_MANAGER.load_inter_memory(chat_id=str(chat.get("chat_id")))
+        per_chat_memory = (
+            _MEMORY_MANAGER.load_per_chat_memory(chat_id=str(chat.get("chat_id")))
             if chat
             else None
         )
-        intra_memory = None
-        intra_triggered = False
-        intra_trigger_reason = "not_requested"
+        cross_chat_memory = None
+        cross_chat_triggered = False
+        cross_chat_trigger_reason = "not_requested"
         if chat and _memory_agentic_core_enabled():
             ref_hit, ref_reason = detect_cross_chat_reference(body.query)
             if ref_hit:
-                intra_triggered = True
-                intra_trigger_reason = ref_reason
+                cross_chat_triggered = True
+                cross_chat_trigger_reason = ref_reason
             else:
                 llm_hit, llm_reason = classify_cross_chat_with_llm(body.query)
                 if llm_hit:
-                    intra_triggered = True
-                    intra_trigger_reason = llm_reason
-            if intra_triggered:
-                user_id_for_intra = str(principal.get("user_id", "") or "")
-                if user_id_for_intra:
+                    cross_chat_triggered = True
+                    cross_chat_trigger_reason = llm_reason
+            if cross_chat_triggered:
+                user_id_for_cross_chat = str(principal.get("user_id", "") or "")
+                if user_id_for_cross_chat:
                     user_chats = [
-                        c for c in runtime.chat_rooms.values() if str(c.get("user_id", "")) == user_id_for_intra
+                        c for c in runtime.chat_rooms.values() if str(c.get("user_id", "")) == user_id_for_cross_chat
                     ]
                     chat_summaries: List[Dict[str, Any]] = []
                     for c in user_chats:
@@ -4785,15 +4795,15 @@ def create_app() -> FastAPI:
                                 "summary": str((last_assistant or {}).get("content", ""))[:1200],
                             }
                         )
-                    intra_memory = _MEMORY_MANAGER.rebuild_intra_memory(
+                    cross_chat_memory = _MEMORY_MANAGER.rebuild_cross_chat_memory(
                         tenant_id=str(principal["tenant_id"]),
-                        user_id=user_id_for_intra,
+                        user_id=user_id_for_cross_chat,
                         chat_summaries=chat_summaries,
-                        reason=intra_trigger_reason,
+                        reason=cross_chat_trigger_reason,
                     )
                 else:
-                    intra_triggered = False
-                    intra_trigger_reason = "missing_user_id"
+                    cross_chat_triggered = False
+                    cross_chat_trigger_reason = "missing_user_id"
 
         routed_query = None
         if _query_router_special_flows_enabled():
@@ -4835,7 +4845,7 @@ def create_app() -> FastAPI:
                 "human_in_loop": [],
                 "validation_summary": {"total_validators": 0, "accepted": 0, "rejected": 0, "pending": 0},
                 "metadata": {
-                    "model": "expertease-core-router",
+                    "model": "xpert-core-router",
                     "kb_ids": scoped_kbs,
                     "doc_ids": scoped_docs,
                     "query_router_route": routed_query.route,
@@ -4912,9 +4922,9 @@ def create_app() -> FastAPI:
                 )
         if _memory_agentic_core_enabled() and routed_query and routed_query.route == "memory_only_rethink":
             mem_block = build_memory_prompt_block(
-                per_chat_recap=(inter_memory.chunk_text if inter_memory else ""),
-                cross_chat_recap=(intra_memory.chunk_text if intra_memory else ""),
-                include_cross_chat=bool(intra_triggered and intra_memory),
+                per_chat_recap=(per_chat_memory.chunk_text if per_chat_memory else ""),
+                cross_chat_recap=(cross_chat_memory.chunk_text if cross_chat_memory else ""),
+                include_cross_chat=bool(cross_chat_triggered and cross_chat_memory),
             )
             response_payload = {
                 "query_id": f"q-{uuid4().hex[:10]}",
@@ -4931,13 +4941,15 @@ def create_app() -> FastAPI:
                 "human_in_loop": [],
                 "validation_summary": {"total_validators": 0, "accepted": 0, "rejected": 0, "pending": 0},
                 "metadata": {
-                    "model": "expertease-memory-core",
+                    "model": "xpert-memory-core",
                     "kb_ids": scoped_kbs,
                     "doc_ids": scoped_docs,
                     "memory_route": "memory_only_rethink",
-                    "inter_memory_used": bool(inter_memory and inter_memory.chunk_text),
-                    "intra_memory_used": bool(intra_triggered and intra_memory and intra_memory.chunk_text),
-                    "intra_trigger_reason": intra_trigger_reason,
+                    "per_chat_memory_used": bool(per_chat_memory and per_chat_memory.chunk_text),
+                    "cross_chat_memory_used": bool(
+                        cross_chat_triggered and cross_chat_memory and cross_chat_memory.chunk_text
+                    ),
+                    "cross_chat_trigger_reason": cross_chat_trigger_reason,
                     "retriever_called": False,
                     "memory_prompt": mem_block[:3000],
                     "generated_at": _now_iso(),
@@ -5081,7 +5093,7 @@ def create_app() -> FastAPI:
                     "support_type": "neutral",
                     "citations": citations[:1],
                     "confidence": item.get("score", confidence),
-                    "source_kb": _humanize_source_label(runtime, str(item.get("source", "expertease"))),
+                    "source_kb": _humanize_source_label(runtime, str(item.get("source", "xpert"))),
                 }
             )
         contradiction_clusters = []
@@ -5157,7 +5169,7 @@ def create_app() -> FastAPI:
                 "pending": 0,
             },
             "metadata": {
-                "model": "expertease-core",
+                "model": "xpert-core",
                 "kb_ids": kb_ids,
                 "doc_ids": scoped_docs,
                 "query_time_ms": 120,
@@ -5170,9 +5182,11 @@ def create_app() -> FastAPI:
                     if routed_query and routed_query.route in {"memory_plus_retrieve", "retrieve_only", "default_rag", "full_doc_summarize", "full_doc_rewrite", "doc_compare"}
                     else "retrieve_only"
                 ),
-                "inter_memory_used": bool(inter_memory and inter_memory.chunk_text.strip()),
-                "intra_memory_used": bool(intra_triggered and intra_memory and intra_memory.chunk_text.strip()),
-                "intra_trigger_reason": intra_trigger_reason,
+                "per_chat_memory_used": bool(per_chat_memory and per_chat_memory.chunk_text.strip()),
+                "cross_chat_memory_used": bool(
+                    cross_chat_triggered and cross_chat_memory and cross_chat_memory.chunk_text.strip()
+                ),
+                "cross_chat_trigger_reason": cross_chat_trigger_reason,
                 "retriever_called": True,
                 "query_router_route": str(routed_query.route) if routed_query else "none",
                 "doc_titles": [doc_titles.get(doc_id, doc_id) for doc_id in scoped_docs],
@@ -5193,10 +5207,10 @@ def create_app() -> FastAPI:
                 "query_refinement": refinement_meta,
             },
         }
-        per_chat_mem = (inter_memory.chunk_text or "").strip() if (chat and inter_memory) else ""
+        per_chat_mem = (per_chat_memory.chunk_text or "").strip() if (chat and per_chat_memory) else ""
         cross_mem = (
-            (intra_memory.chunk_text or "").strip()
-            if (_memory_agentic_core_enabled() and intra_triggered and intra_memory)
+            (cross_chat_memory.chunk_text or "").strip()
+            if (_memory_agentic_core_enabled() and cross_chat_triggered and cross_chat_memory)
             else ""
         )
         context_block = _build_chat_context_block(
@@ -5525,7 +5539,7 @@ def create_app() -> FastAPI:
                     "thread_id": thread_id,
                     "author_id": created_by,
                     "author_name": created_by_name,
-                    "author_trust": "trusted",
+                    "author_trust": _thread_message_author_trust(runtime, created_by),
                     "content": str(body.content or "").strip(),
                     "message_type": "comment",
                     "created_at": now,
@@ -5568,7 +5582,8 @@ def create_app() -> FastAPI:
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="threads.read")
         _ = _visible_thread_meta(runtime, principal, thread_id)
-        return runtime.thread_messages.get(thread_id, [])
+        raw = runtime.thread_messages.get(thread_id, [])
+        return [_thread_message_with_resolved_trust(runtime, m) for m in raw]
 
     @app.post("/api/threads/{thread_id}/resolve")
     def resolve_thread(thread_id: str, body: ResolveThreadBody, request: Request) -> Dict[str, Any]:
@@ -5599,7 +5614,7 @@ def create_app() -> FastAPI:
                 "thread_id": thread_id,
                 "author_id": res_author,
                 "author_name": res_name,
-                "author_trust": "verified",
+                "author_trust": _thread_message_author_trust(runtime, res_author),
                 "content": f"Resolution: {body.note}",
                 "message_type": "resolution",
                 "created_at": res_now,
@@ -5661,12 +5676,13 @@ def create_app() -> FastAPI:
             else ""
         ) or str(body.author_name).strip()
         now = _now_iso()
+        poster_id = str(author_id or body.author_id).strip()
         message = {
             "message_id": f"m-{uuid4().hex[:8]}",
             "thread_id": thread_id,
             "author_id": author_id or body.author_id,
             "author_name": author_name or body.author_name,
-            "author_trust": "trusted",
+            "author_trust": _thread_message_author_trust(runtime, poster_id),
             "content": body.content,
             "message_type": "comment",
             "created_at": now,
@@ -5692,13 +5708,13 @@ def create_app() -> FastAPI:
                     "Something went wrong while generating a reply. **Your message was saved.**\n\n"
                     "Try again in a moment, or post without `@xpert` if the issue continues."
                 )
-                xpert_meta = {"llm_used": False, "model": "expertease-core", "error": True}
+                xpert_meta = {"llm_used": False, "model": "xpert-core", "error": True}
             assistant = {
                 "message_id": f"m-{uuid4().hex[:8]}",
                 "thread_id": thread_id,
                 "author_id": ASSISTANT_USER_ID,
                 "author_name": ASSISTANT_DISPLAY_NAME,
-                "author_trust": "trusted",
+                "author_trust": _thread_message_author_trust(runtime, ASSISTANT_USER_ID),
                 "content": xpert_reply,
                 "message_type": "comment",
                 "created_at": _now_iso(),
@@ -5920,6 +5936,7 @@ def create_app() -> FastAPI:
 
         return {
             "algorithm_version": 1,
+            "subscriber_count": _subscriber_count_for_author(runtime, uid),
             "reputation": {
                 "value": float(user.get("reputation_score", 50)) / 100.0,
                 "score": int(user.get("reputation_score", 50)),
@@ -6175,7 +6192,7 @@ def create_app() -> FastAPI:
                             "activity_id": f"alert-{alert.get('alert_id')}",
                             "type": "dispute",
                             "description": f"Drift alert needs review: {alert.get('kb_name', kb_id)}",
-                            "actor_name": "Expertease",
+                            "actor_name": "Xpert",
                             "created_at": alert.get("detected_at", _now_iso()),
                             "metadata": {"path": f"/author/knowledgebases/{kb_id}", "label": "Review KB trust", "kb_id": kb_id},
                         }
@@ -6239,7 +6256,7 @@ def create_app() -> FastAPI:
                         "activity_id": f"answer-{latest.get('message_id')}",
                         "type": "query",
                         "description": f"Query answered in {kb_name}",
-                        "actor_name": "Expertease",
+                        "actor_name": "Xpert",
                         "created_at": latest.get("created_at", _now_iso()),
                         "metadata": {"path": chat_path, "label": "Review answer", "chat_id": chat.get("chat_id"), "kb_id": kb_id},
                     }

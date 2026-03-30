@@ -563,7 +563,7 @@ export default function HomeFeedPage() {
               <button
                 key={a.author_id}
                 type="button"
-                onClick={() => navigate("/trust")}
+                onClick={() => navigate(`/public/authors/${a.author_id}`)}
                 className="w-full rounded-xl border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex gap-4"
               >
                 <div className="flex flex-col items-center justify-center w-12 shrink-0 text-muted-foreground">

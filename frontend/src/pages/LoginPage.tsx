@@ -34,7 +34,7 @@ export default function LoginPage() {
         <div className="text-center mb-8">
           <Link to="/" className="inline-flex items-center gap-2 font-semibold text-lg mb-2">
             <BookOpen className="h-5 w-5" />
-            Expertease
+            Xpert
           </Link>
           <h1 className="text-xl font-bold">Welcome back</h1>
           <p className="text-sm text-muted-foreground">Sign in to your account</p>
