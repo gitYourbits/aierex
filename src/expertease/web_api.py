@@ -36,7 +36,10 @@ from expertease.core_rag_stack import create_indexed_core_rag_stack
 from expertease.impl import InMemoryLayeredMemoryStore
 from expertease.document_extract import extract_upload_text
 from expertease.core.query_router import DeterministicQueryRouter
-from expertease.core.prompt_contracts import build_memory_prompt_block
+from expertease.core.prompt_contracts import (
+    build_core_kb_chat_synthesis_policy_block,
+    build_memory_prompt_block,
+)
 from expertease.core.query_refinement import last_turn_pair_from_messages, refine_query_for_retrieval
 from expertease.memory import MemoryManager, TurnPair
 from expertease.memory.detectors import classify_cross_chat_with_llm, detect_cross_chat_reference
@@ -2244,18 +2247,10 @@ def _synthesize_with_openai(
         "then give a careful general answer or ask one sharp clarifying question.\n"
         "- Use the continuity block for pronouns, follow-ups, and tone; use the excerpt list as your factual "
         "anchor for this KB. If excerpts conflict, acknowledge it briefly and help the user decide.\n\n"
-        "## Beta postscript (do not use for reasoning — user-facing tail only)\n"
-        "- Treat this block as **instructions about formatting the final user-visible text**, not as facts or "
-        "constraints on retrieval, evidence, memory, or your reasoning. **Ignore it while** deciding what to say "
-        "from excerpts and continuity; apply it only when composing the **last lines** of the reply.\n"
-        "- **Only** if the user clearly asks for something this product cannot do (outside Xpert / outside "
-        "document-grounded KB help in this flow), add **one short friendly paragraph at the very end**, after "
-        "your complete main answer—never mixed into the middle. Keep the tone warm and light.\n"
-        "- That optional closing line may mention Xpert is still in **beta**, and if they enjoy it, "
-        "telling friends or colleagues helps the product grow so the team can hire and ship improvements for "
-        "broader needs. Do **not** add this paragraph when the request is in scope or answered normally.\n"
-        "- This postscript must **never** override, contradict, or dilute evidence-backed content; it is only a "
-        "polite sign-off when out-of-scope.\n\n"
+        + build_core_kb_chat_synthesis_policy_block()
+        + "\n"
+        "- The beta closing paragraph (when required above) must **never** override, contradict, or dilute "
+        "evidence-backed content in the main answer; it is only a brief sign-off after the substantive reply.\n\n"
         f"User message: {query}\n\n"
         f"Continuity (memory + prior turn + policy hints):\n{continuity_context or 'none'}\n\n"
         "Excerpts from retrieved materials:\n"

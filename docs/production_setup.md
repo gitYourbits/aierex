@@ -4,6 +4,7 @@ This page is intentionally concise and points to the current non-redundant runbo
 
 ## Source-of-truth docs
 
+- Full VPS production deployment runbook: `docs/vps_production_deployment_guide.md`
 - Local full run path: `docs/local_end_to_end_runbook.md`
 - Deployment smoke validation: `docs/core_rag_deployment_smoke_checklist.md`
 - Current core pipeline details: `docs/core_rag_current.md`

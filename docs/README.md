@@ -33,6 +33,7 @@ Modular docs aligned with the current product UX and backend. Start here, then o
 | Doc | Purpose |
 |-----|---------|
 | [`env.md`](./env.md) | Environment variables |
+| [`vps_production_deployment_guide.md`](./vps_production_deployment_guide.md) | Full VPS production deployment (Linux, Nginx, domain/no-domain, redeploy/rollback/backups) |
 | [`production_setup.md`](./production_setup.md) | Production wiring |
 | [`local_end_to_end_runbook.md`](./local_end_to_end_runbook.md) | Local API+worker+DB end-to-end run instructions |
 | [`security_checklist.md`](./security_checklist.md) | Security review items |
