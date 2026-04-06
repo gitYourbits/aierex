@@ -4,7 +4,7 @@ __pycache__/
 
 .tmp/
 frontend-replacement/
-PageIndex/
+/PageIndex/
 .env
 .env.local.backend
 expertease_notifications.db
