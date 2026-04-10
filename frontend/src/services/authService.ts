@@ -162,6 +162,7 @@ export const authService = {
     name?: string;
     bio?: string;
     location?: string;
+    avatar_url?: string;
     reader_interests_narrative?: string;
     reader_platform_goals?: string;
     reader_preferred_category_slugs?: string[];
@@ -173,6 +174,19 @@ export const authService = {
       tenant?: Tenant;
       memberships?: UserMembership[];
     }>("/auth/profile", body);
+    applySessionUserPayload(payload);
+    notify();
+    return currentUser;
+  },
+  uploadProfileAvatar: async (file: File): Promise<AuthUser> => {
+    ensureBackend();
+    const form = new FormData();
+    form.append("file", file);
+    const payload = await apiClient.postForm<{
+      user: AuthUser;
+      tenant?: Tenant;
+      memberships?: UserMembership[];
+    }>("/auth/profile/avatar", form);
     applySessionUserPayload(payload);
     notify();
     return currentUser;

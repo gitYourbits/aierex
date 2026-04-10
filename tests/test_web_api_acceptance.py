@@ -28,10 +28,13 @@ class WebApiAcceptanceTests(unittest.TestCase):
             },
         )
         self.assertEqual(create_kb.status_code, 200)
-        kb_id = create_kb.json()["kb_id"]
+        kb_payload = create_kb.json()
+        kb_id = kb_payload["kb_id"]
+        kb_tenant = kb_payload.get("tenant_id") or "t-001"
 
         upload = self.client.post(
             f"/api/knowledgebases/{kb_id}/documents",
+            headers={"x-tenant-id": kb_tenant},
             files={"file": ("acceptance.txt", io.BytesIO(b"Testing helps quality and speed."), "text/plain")},
         )
         self.assertEqual(upload.status_code, 200)
@@ -106,10 +109,13 @@ class WebApiAcceptanceTests(unittest.TestCase):
                 },
             )
             self.assertEqual(create_kb.status_code, 200)
-            kb_id = create_kb.json()["kb_id"]
+            kb_payload = create_kb.json()
+            kb_id = kb_payload["kb_id"]
+            kb_tenant = kb_payload.get("tenant_id") or "t-001"
 
             upload = client.post(
                 f"/api/knowledgebases/{kb_id}/documents",
+                headers={"x-tenant-id": kb_tenant},
                 files={
                     "file": (
                         "hybrid.txt",

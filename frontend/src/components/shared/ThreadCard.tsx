@@ -27,7 +27,7 @@ export function ThreadCard({
       className="rounded-xl border bg-card p-5 cursor-pointer card-hover space-y-3"
     >
       <div className="flex items-start justify-between gap-3 flex-wrap">
-        <h3 className="font-semibold text-foreground leading-snug flex-1">
+        <h3 className="font-medium text-foreground leading-snug flex-1">
           {thread.title}
         </h3>
         <div className="flex items-center gap-2 shrink-0">

@@ -179,7 +179,7 @@ export function Sidebar() {
           <Link
             to="/home"
             className={cn(
-              "flex items-center gap-2 font-semibold text-sidebar-foreground hover:text-sidebar-foreground/90 transition-colors",
+              "flex items-center gap-2 font-medium text-sidebar-foreground hover:text-sidebar-foreground/90 transition-colors",
               collapsed ? "p-2" : "min-w-0"
             )}
             aria-label="Xpert home"
@@ -238,7 +238,7 @@ export function Sidebar() {
                   title="All topics"
                 >
                   {collapsed ? (
-                    <span className="text-[10px] font-semibold" aria-hidden>
+                    <span className="text-[10px] font-medium" aria-hidden>
                       ∅
                     </span>
                   ) : (
@@ -265,7 +265,7 @@ export function Sidebar() {
                       title={c.label}
                     >
                       {collapsed ? (
-                        <span className="text-[10px] font-semibold uppercase" aria-hidden>
+                        <span className="text-[10px] font-medium uppercase" aria-hidden>
                           {c.label.charAt(0)}
                         </span>
                       ) : (

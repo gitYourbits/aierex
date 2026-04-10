@@ -73,7 +73,7 @@ export default function NewKBPage() {
           <ArrowLeft className="h-4 w-4" />
           Back to Knowledgebases
         </button>
-        <h1 className="text-2xl font-bold text-foreground">New Knowledgebase</h1>
+        <h1 className="text-2xl font-medium text-foreground">New Knowledgebase</h1>
         <p className="text-sm text-muted-foreground mt-1">Create a new knowledge repository and start uploading documents.</p>
       </div>
 

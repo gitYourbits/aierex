@@ -116,7 +116,7 @@ export default function AuthorAssistantPage() {
             <Compass className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold">Author Assistant</h1>
+            <h1 className="text-2xl font-medium">Author Assistant</h1>
             <p className="text-sm text-muted-foreground">
               Personalized operations assistant for your authored KBs, discussions, trust queue, and platform rules. This is separate from legacy KB querying.
             </p>
@@ -171,7 +171,7 @@ export default function AuthorAssistantPage() {
       {(suggestedKbs.length > 0 || suggestedThreads.length > 0) && (
         <div className="grid gap-4 md:grid-cols-2">
           <div className="rounded-xl border bg-card p-5 space-y-3">
-            <h2 className="font-semibold">Relevant KBs</h2>
+            <h2 className="font-medium">Relevant KBs</h2>
             {suggestedKbs.length === 0 ? (
               <p className="text-sm text-muted-foreground">No KB suggestions yet.</p>
             ) : (
@@ -192,7 +192,7 @@ export default function AuthorAssistantPage() {
             )}
           </div>
           <div className="rounded-xl border bg-card p-5 space-y-3">
-            <h2 className="font-semibold">Active Discussions</h2>
+            <h2 className="font-medium">Active Discussions</h2>
             {suggestedThreads.length === 0 ? (
               <p className="text-sm text-muted-foreground">No discussion suggestions yet.</p>
             ) : (

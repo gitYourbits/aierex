@@ -44,7 +44,7 @@ export default function LikesPage() {
   return (
     <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-4">
       <div>
-        <h1 className="text-xl font-bold text-foreground">Likes</h1>
+        <h1 className="text-xl font-medium text-foreground">Likes</h1>
         <p className="text-sm text-muted-foreground mt-1">
           Knowledge bases you’ve liked. Like any KB from its detail page or from the Home feed.
         </p>

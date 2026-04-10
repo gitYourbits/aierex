@@ -109,7 +109,7 @@ export default function ThreadDetailPage() {
                 </Badge>
               ) : null}
             </div>
-            <h1 className="text-xl font-bold leading-snug text-foreground">{thread.title}</h1>
+            <h1 className="text-xl font-medium leading-snug text-foreground">{thread.title}</h1>
           </div>
           <ThreadStatusPill status={thread.status} />
         </div>
@@ -176,7 +176,7 @@ export default function ThreadDetailPage() {
 
       {/* Messages */}
       <div className="space-y-3">
-        <h2 className="font-semibold text-foreground">Discussion ({messages.length})</h2>
+        <h2 className="font-medium text-foreground">Discussion ({messages.length})</h2>
         {messages.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground text-sm">No messages yet. Start the discussion.</div>
         ) : (
@@ -195,7 +195,7 @@ export default function ThreadDetailPage() {
                     <Bot className="h-3.5 w-3.5" aria-hidden />
                   </div>
                 ) : (
-                  <div className="w-6 h-6 rounded-full bg-gradient-primary flex items-center justify-center text-xs font-bold text-white">
+                  <div className="w-6 h-6 rounded-full bg-gradient-primary flex items-center justify-center text-xs font-medium text-white">
                     {(msg.author_name || "?")[0]}
                   </div>
                 )}
@@ -226,7 +226,7 @@ export default function ThreadDetailPage() {
       {/* Reply composer */}
       {thread.status !== "resolved" && thread.status !== "closed" && (
         <div className="rounded-xl border border-border bg-card p-4 space-y-3 shadow-sm">
-          <h3 className="text-sm font-semibold text-foreground">Add to discussion</h3>
+          <h3 className="text-sm font-medium text-foreground">Add to discussion</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">
             Mention <code className="text-foreground bg-muted px-1 rounded">@xpert</code> in your message for the in-discussion
             assistant. It uses this thread, linked KBs/docs when present, and recent messages.

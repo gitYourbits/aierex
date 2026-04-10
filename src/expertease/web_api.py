@@ -19,6 +19,7 @@ from uuid import uuid4
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from starlette.staticfiles import StaticFiles
 from expertease.adapters.pageindex_adapter import PageIndexAdapter
 from expertease.adapters.postgres_core_store import PostgresCoreStore
 from expertease.adapters.redis_queue import RedisJobQueue
@@ -390,6 +391,7 @@ class UpdateProfileBody(BaseModel):
     name: Optional[str] = None
     bio: Optional[str] = None
     location: Optional[str] = None
+    avatar_url: Optional[str] = None
     reader_interests_narrative: Optional[str] = None
     reader_platform_goals: Optional[str] = None
     reader_preferred_category_slugs: Optional[List[str]] = None
@@ -429,6 +431,12 @@ class CreateKbBody(BaseModel):
     domain: str = "General"
     tags: List[str] = Field(default_factory=list)
     tenant_id: Optional[str] = None
+
+
+class UpdateKbPatchBody(BaseModel):
+    """Partial KB update (author-owned); vetted image URLs or cleared uploads."""
+
+    thumbnail_url: Optional[str] = None
 
 
 class CreateThreadBody(BaseModel):
@@ -602,6 +610,7 @@ def _build_service() -> WebApiState:
         if _env_true("EXPERTEASE_SEED_DEMO_DATA", default=not _strict_production()):
             _seed_data(state)
     _ensure_user_profile_fields(state)
+    _ensure_kb_thumbnail_field(state)
     _apply_author_channel_model(state)
     _sync_categories_state(state)
     recompute_trust_and_reputation(state)
@@ -652,6 +661,7 @@ def _seed_data(state: WebApiState) -> None:
             "created_at": _now_iso(),
             "updated_at": _now_iso(),
             "last_activity": _now_iso(),
+            "thumbnail_url": "",
         }
         state.documents[kb_id] = []
         state.ingestion_events[kb_id] = []
@@ -2592,6 +2602,84 @@ def _ensure_user_profile_fields(state: WebApiState) -> None:
             user["author_opted_in"] = canon == "author"
         if user.get("author_opted_in") and not str(user.get("author_opted_in_at", "")).strip():
             user["author_opted_in_at"] = str(user.get("created_at", "") or _now_iso())
+        user.setdefault("avatar_url", "")
+        user["avatar_url"] = str(user.get("avatar_url", "") or "")
+
+
+def _ensure_kb_thumbnail_field(state: WebApiState) -> None:
+    for kb in state.kb_records.values():
+        kb.setdefault("thumbnail_url", "")
+        kb["thumbnail_url"] = str(kb.get("thumbnail_url", "") or "")
+
+
+def _uploads_root() -> Path:
+    raw = os.getenv("EXPERTEASE_UPLOAD_DIR", "").strip()
+    if raw:
+        return Path(raw).expanduser().resolve()
+    return Path(__file__).resolve().parent.parent.parent / "uploads"
+
+
+def _ensure_upload_dirs() -> Path:
+    root = _uploads_root()
+    (root / "avatars").mkdir(parents=True, exist_ok=True)
+    (root / "kb_thumbnails").mkdir(parents=True, exist_ok=True)
+    return root
+
+
+_IMAGE_CT_TO_EXT = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+}
+_MAX_PROFILE_IMAGE_BYTES = 2 * 1024 * 1024
+
+
+def _validate_public_image_url(url: str) -> str:
+    s = (url or "").strip()
+    if not s:
+        return ""
+    if len(s) > 2048:
+        raise HTTPException(status_code=400, detail="URL is too long")
+    low = s.lower()
+    if low.startswith("https://"):
+        return s
+    if s.startswith("/api/uploads/") and ".." not in s and "\n" not in s and "\r" not in s:
+        return s
+    raise HTTPException(
+        status_code=400,
+        detail="Invalid image URL (use https:// or an uploaded file path)",
+    )
+
+
+def _safe_upload_stem(raw: str) -> str:
+    stem = re.sub(r"[^a-zA-Z0-9_-]+", "", str(raw).strip())
+    return stem or "id"
+
+
+def _write_uploaded_image(
+    content: bytes,
+    content_type: str,
+    dest_dir: Path,
+    base_stem: str,
+    subdir: str,
+) -> str:
+    ct = (content_type or "").split(";")[0].strip().lower()
+    ext = _IMAGE_CT_TO_EXT.get(ct)
+    if not ext:
+        raise HTTPException(status_code=400, detail="Unsupported image type")
+    if len(content) > _MAX_PROFILE_IMAGE_BYTES:
+        raise HTTPException(status_code=400, detail="Image file is too large (max 2MB)")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stem = _safe_upload_stem(base_stem)
+    for p in dest_dir.glob(f"{stem}.*"):
+        try:
+            p.unlink()
+        except OSError:
+            pass
+    out = dest_dir / f"{stem}{ext}"
+    out.write_bytes(content)
+    return f"/api/uploads/{subdir}/{out.name}"
 
 
 def _apply_author_channel_model(state: WebApiState) -> None:
@@ -3089,6 +3177,7 @@ def create_app() -> FastAPI:
             "author_opted_in_at": "",
             "password_hash": _hash_password(body.password),
             "created_at": _now_iso(),
+            "avatar_url": "",
         }
         runtime.users[user_id] = user
         runtime.memberships[user_id] = [
@@ -3198,6 +3287,8 @@ def create_app() -> FastAPI:
             if len(loc) > 200:
                 raise HTTPException(status_code=400, detail="Location is too long")
             user["location"] = loc
+        if body.avatar_url is not None:
+            user["avatar_url"] = _validate_public_image_url(body.avatar_url)
         if body.reader_interests_narrative is not None:
             nar = body.reader_interests_narrative.strip()
             if len(nar) > 8000:
@@ -3232,6 +3323,38 @@ def create_app() -> FastAPI:
                     raise HTTPException(status_code=400, detail="Invalid reader assistant_mode default")
                 pref[k] = v
             user["reader_rag_preferences"] = pref
+        _persist_runtime_state(runtime)
+        active_tenant = principal["tenant_id"]
+        active_role = _canonical_role(str(principal["role"]))
+        return {
+            "user": {
+                **_public_user(user),
+                "tenant_id": active_tenant,
+                "role": active_role,
+            },
+            "tenant": runtime.tenants.get(active_tenant, {"tenant_id": active_tenant}),
+            "memberships": _public_memberships(runtime, user["user_id"]),
+        }
+
+    @app.post("/api/auth/profile/avatar")
+    async def upload_profile_avatar(request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        user = runtime.users.get(principal["user_id"])
+        if not user:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        content = await file.read()
+        root = _uploads_root()
+        rel = _write_uploaded_image(
+            content,
+            file.content_type or "",
+            root / "avatars",
+            str(user.get("user_id", "")),
+            "avatars",
+        )
+        user["avatar_url"] = rel
         _persist_runtime_state(runtime)
         active_tenant = principal["tenant_id"]
         active_role = _canonical_role(str(principal["role"]))
@@ -3550,6 +3673,7 @@ def create_app() -> FastAPI:
                     "name": owner.get("name", "Author"),
                     "trust_score": owner.get("reputation_score", 50),
                     "trust_tier": owner.get("trust_tier", "provisional"),
+                    "avatar_url": str(owner.get("avatar_url", "") or ""),
                 }
             )
         topics: Dict[str, int] = {}
@@ -3846,6 +3970,7 @@ def create_app() -> FastAPI:
             "created_at": _now_iso(),
             "updated_at": _now_iso(),
             "last_activity": _now_iso(),
+            "thumbnail_url": "",
         }
         runtime.kb_records[kb_id] = payload
         runtime.documents[kb_id] = []
@@ -3879,6 +4004,46 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="Knowledgebase not found")
         if not _kb_visible_to(runtime, principal, kb):
             raise HTTPException(status_code=403, detail="Knowledgebase is not accessible")
+        return _annotate_kb_for_reader(runtime, principal, kb)
+
+    @app.patch("/api/knowledgebases/{kb_id}")
+    def patch_kb(kb_id: str, body: UpdateKbPatchBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=True)
+        _apply_rate_limit(runtime, request, bucket="kb.write")
+        kb = runtime.kb_records.get(kb_id)
+        if not kb:
+            raise HTTPException(status_code=404, detail="Knowledgebase not found")
+        if not _kb_manageable_by(principal, kb):
+            raise HTTPException(status_code=403, detail="You cannot edit this knowledgebase")
+        if body.thumbnail_url is not None:
+            kb["thumbnail_url"] = _validate_public_image_url(body.thumbnail_url)
+        kb["updated_at"] = _now_iso()
+        _persist_runtime_state(runtime)
+        return _annotate_kb_for_reader(runtime, principal, kb)
+
+    @app.post("/api/knowledgebases/{kb_id}/thumbnail")
+    async def upload_kb_thumbnail(kb_id: str, request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=True)
+        _apply_rate_limit(runtime, request, bucket="kb.write")
+        kb = runtime.kb_records.get(kb_id)
+        if not kb:
+            raise HTTPException(status_code=404, detail="Knowledgebase not found")
+        if not _kb_manageable_by(principal, kb):
+            raise HTTPException(status_code=403, detail="You cannot edit this knowledgebase")
+        content = await file.read()
+        root = _uploads_root()
+        rel = _write_uploaded_image(
+            content,
+            file.content_type or "",
+            root / "kb_thumbnails",
+            kb_id,
+            "kb_thumbnails",
+        )
+        kb["thumbnail_url"] = rel
+        kb["updated_at"] = _now_iso()
+        _persist_runtime_state(runtime)
         return _annotate_kb_for_reader(runtime, principal, kb)
 
     @app.post("/api/knowledgebases/{kb_id}/view")
@@ -6317,6 +6482,9 @@ def create_app() -> FastAPI:
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="webhook.read")
         return [item for item in runtime.webhook_events if item.get("tenant_id") == principal["tenant_id"]]
+
+    _ensure_upload_dirs()
+    app.mount("/api/uploads", StaticFiles(directory=str(_uploads_root())), name="user_uploads")
 
     return app
 

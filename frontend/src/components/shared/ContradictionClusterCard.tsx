@@ -29,7 +29,7 @@ export function ContradictionClusterCard({ cluster, onViewThread, className }: C
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2">
           <AlertTriangle className={cn("h-4 w-4 shrink-0", sev.icon)} />
-          <span className={cn("text-xs font-semibold px-2 py-0.5 rounded-full", sev.badge)}>
+          <span className={cn("text-xs font-medium px-2 py-0.5 rounded-full", sev.badge)}>
             {sev.label}
           </span>
         </div>

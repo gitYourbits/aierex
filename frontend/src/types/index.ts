@@ -292,6 +292,8 @@ export interface Knowledgebase {
   created_at: string;
   updated_at: string;
   last_activity: string;
+  /** Cover image: https URL or `/api/uploads/kb_thumbnails/...` from author upload. */
+  thumbnail_url?: string;
 }
 
 // ---- Thread ----

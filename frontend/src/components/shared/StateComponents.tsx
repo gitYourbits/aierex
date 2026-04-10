@@ -24,7 +24,7 @@ export function EmptyState({ icon: Icon = FileSearch, title, description, action
       <div className="w-16 h-16 rounded-2xl bg-secondary/60 flex items-center justify-center mb-4">
         <Icon className="h-8 w-8 text-muted-foreground" />
       </div>
-      <h3 className="text-base font-semibold text-foreground mb-1">{title}</h3>
+      <h3 className="text-base font-medium text-foreground mb-1">{title}</h3>
       {description && <p className="text-sm text-muted-foreground max-w-sm">{description}</p>}
       {action && (
         <Button className="mt-6" onClick={action.onClick}>
@@ -43,7 +43,7 @@ export function ErrorState({ title = "Something went wrong", description, onRetr
       <div className="w-16 h-16 rounded-2xl bg-destructive/10 flex items-center justify-center mb-4">
         <Icon className="h-8 w-8 text-destructive" />
       </div>
-      <h3 className="text-base font-semibold text-foreground mb-1">{title}</h3>
+      <h3 className="text-base font-medium text-foreground mb-1">{title}</h3>
       {description && <p className="text-sm text-muted-foreground max-w-sm">{description}</p>}
       {!offline && onRetry && (
         <Button variant="outline" className="mt-6" onClick={onRetry}>

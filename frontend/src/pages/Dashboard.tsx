@@ -46,7 +46,7 @@ function KPICard({ kpi }: { kpi: DashboardKPI }) {
         </div>
       </div>
       <div>
-        <p className="text-3xl font-bold tracking-tight text-foreground">{kpi.value}</p>
+        <p className="text-3xl font-medium tracking-tight text-foreground">{kpi.value}</p>
         {kpi.delta !== undefined && (
           <p className={cn("flex items-center gap-1 text-xs mt-1 font-medium", trendColor)}>
             <TrendIcon className="h-3 w-3" />
@@ -140,7 +140,7 @@ export default function Dashboard() {
       {/* Header */}
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Good morning, {user.name.split(" ")[0]} 👋</h1>
+          <h1 className="text-2xl font-medium text-foreground">Good morning, {user.name.split(" ")[0]} 👋</h1>
           <p className="text-sm text-muted-foreground mt-1">
             {normalizedRole === "author" || normalizedRole === "admin"
               ? "Here is the current state of your authored knowledge, discussions, and trust queue."
@@ -189,7 +189,7 @@ export default function Dashboard() {
         {/* Activity feed */}
         <div className="lg:col-span-2 rounded-xl border bg-card">
           <div className="flex items-center justify-between p-5 border-b border-border">
-            <h2 className="font-semibold text-foreground">Recent Activity</h2>
+            <h2 className="font-medium text-foreground">Recent Activity</h2>
           </div>
           <div className="p-5">
             {loading ? <SkeletonList count={4} /> : activity.length === 0 ? (
@@ -205,7 +205,7 @@ export default function Dashboard() {
           {/* Top trusted authors */}
           <div className="rounded-xl border bg-card">
             <div className="flex items-center justify-between p-4 border-b border-border">
-              <h2 className="font-semibold text-foreground text-sm">Top Trusted Authors</h2>
+              <h2 className="font-medium text-foreground text-sm">Top Trusted Authors</h2>
               <Button variant="ghost" size="sm" className="text-xs" onClick={() => navigate("/trust")}>
                 View all
               </Button>
@@ -217,13 +217,13 @@ export default function Dashboard() {
               {reputation.filter((r) => r.role === "author" || r.role === "admin").slice(0, 3).map((r) => (
                 <div key={r.user_id} className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-full bg-gradient-primary flex items-center justify-center shrink-0">
-                    <span className="text-xs font-bold text-white">{r.name[0]}</span>
+                    <span className="text-xs font-medium text-white">{r.name[0]}</span>
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{r.name}</p>
                     <TrustBadge tier={r.trust_tier} size="sm" />
                   </div>
-                  <span className="text-sm font-bold text-foreground">{r.score}</span>
+                  <span className="text-sm font-medium text-foreground">{r.score}</span>
                 </div>
               ))}
               {reputation.length === 0 && (
@@ -235,7 +235,7 @@ export default function Dashboard() {
           {/* Needs review */}
           <div className="rounded-xl border bg-card">
             <div className="p-4 border-b border-border">
-              <h2 className="font-semibold text-foreground text-sm">Needs Review</h2>
+              <h2 className="font-medium text-foreground text-sm">Needs Review</h2>
               <p className="text-xs text-muted-foreground mt-1">
                 Your action queue across disputes, drift alerts, and contested discussions tied to your authored work.
               </p>
@@ -243,17 +243,17 @@ export default function Dashboard() {
             <div className="p-4 space-y-2">
               <div className="flex items-center justify-between py-1.5">
                 <span className="text-xs text-muted-foreground">Open disputes</span>
-                <span className="text-sm font-semibold text-confidence-low">
+                <span className="text-sm font-medium text-confidence-low">
                   {disputes.filter((d) => d.status === "open" || d.status === "under_review").length}
                 </span>
               </div>
               <div className="flex items-center justify-between py-1.5">
                 <span className="text-xs text-muted-foreground">Active drift alerts</span>
-                <span className="text-sm font-semibold text-drift-warning">{alerts.filter((a) => a.status === "active").length}</span>
+                <span className="text-sm font-medium text-drift-warning">{alerts.filter((a) => a.status === "active").length}</span>
               </div>
               <div className="flex items-center justify-between py-1.5">
                 <span className="text-xs text-muted-foreground">Contested threads</span>
-                <span className="text-sm font-semibold text-trust-contested">{threads.filter((t) => t.status === "contested").length}</span>
+                <span className="text-sm font-medium text-trust-contested">{threads.filter((t) => t.status === "contested").length}</span>
               </div>
               <Button className="w-full mt-1" size="sm" variant="ghost" onClick={() => navigate("/community")}>
                 Open review queue
@@ -264,7 +264,7 @@ export default function Dashboard() {
           {/* Recently Resolved */}
           <div className="rounded-xl border bg-card">
             <div className="p-4 border-b border-border">
-              <h2 className="font-semibold text-foreground text-sm">Recently Resolved</h2>
+              <h2 className="font-medium text-foreground text-sm">Recently Resolved</h2>
               <p className="text-xs text-muted-foreground mt-1">
                 Recent closures on discussions around your workspace, useful as a short memory of what was settled and by whom.
               </p>

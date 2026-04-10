@@ -24,7 +24,7 @@ function StatCard({
       <div className="flex justify-center text-primary">
         <Icon className="h-5 w-5" />
       </div>
-      <p className="text-2xl font-bold mt-2 text-foreground tabular-nums">{value}</p>
+      <p className="text-2xl font-medium mt-2 text-foreground tabular-nums">{value}</p>
       <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
     </div>
   );
@@ -66,11 +66,11 @@ export default function ProfilePage() {
       <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
         <div className="h-28 bg-muted/80" />
         <div className="px-4 md:px-6 pb-6 -mt-10 flex flex-col sm:flex-row sm:items-end gap-4">
-          <div className="h-24 w-24 rounded-full border-4 border-background bg-primary/15 flex items-center justify-center text-xl font-bold text-foreground shrink-0">
+          <div className="h-24 w-24 rounded-full border-4 border-background bg-primary/15 flex items-center justify-center text-xl font-medium text-foreground shrink-0">
             {initials}
           </div>
           <div className="flex-1 min-w-0 pt-2 sm:pb-1">
-            <h1 className="text-2xl font-bold text-foreground truncate">{user.name}</h1>
+            <h1 className="text-2xl font-medium text-foreground truncate">{user.name}</h1>
             <AuthorReputationSubline score={user.reputation_score} className="mt-2" />
             <p className="text-sm text-muted-foreground mt-2 line-clamp-2">
               {user.bio?.trim() || "Add a short bio so others know what you focus on."}
@@ -112,7 +112,7 @@ export default function ProfilePage() {
       >
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
           <div>
-            <h2 className="text-lg font-semibold text-foreground">Edit profile</h2>
+            <h2 className="text-lg font-medium text-foreground">Edit profile</h2>
             <p className="text-sm text-muted-foreground mt-0.5">
               Display name, bio, and location are shown here and in{" "}
               <span className="text-foreground font-medium">Settings → Profile</span> for the same fields.

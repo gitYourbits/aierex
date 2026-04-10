@@ -93,7 +93,7 @@ export default function NotificationsPage() {
     <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground tracking-tight">Notifications</h1>
+          <h1 className="text-2xl font-medium text-foreground tracking-tight">Notifications</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-xl leading-relaxed">
             Updates on discussions you follow and on your knowledge base documents when indexing finishes. Open any card
             to go to the right place in the app.
@@ -140,7 +140,7 @@ export default function NotificationsPage() {
                   </div>
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="font-semibold text-foreground leading-snug">{n.title}</p>
+                      <p className="font-medium text-foreground leading-snug">{n.title}</p>
                       {!n.read ? (
                         <span className="shrink-0 h-2 w-2 rounded-full bg-primary mt-1.5" aria-label="Unread" />
                       ) : null}

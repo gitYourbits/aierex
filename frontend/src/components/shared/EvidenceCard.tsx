@@ -46,7 +46,7 @@ export function EvidenceCard({ citation, rank, className }: EvidenceCardProps) {
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {rank !== undefined && (
-            <span className="shrink-0 w-5 h-5 rounded-full bg-primary/10 text-primary text-xs font-bold flex items-center justify-center">
+            <span className="shrink-0 w-5 h-5 rounded-full bg-primary/10 text-primary text-xs font-medium flex items-center justify-center">
               {rank}
             </span>
           )}

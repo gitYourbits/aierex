@@ -36,7 +36,7 @@ export default function ReaderDashboardPage() {
     <div className="max-w-5xl mx-auto px-4 py-6 space-y-8">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold">Dashboard</h1>
+          <h1 className="text-2xl font-medium">Dashboard</h1>
           <p className="text-sm text-muted-foreground mt-1">
             Your recent platform activity, KB-scoped chats, and authors you subscribe to.
           </p>
@@ -56,7 +56,7 @@ export default function ReaderDashboardPage() {
       <section className="rounded-2xl border bg-card p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Compass className="h-4 w-4 text-primary" />
-          <h2 className="font-semibold">Subscriptions</h2>
+          <h2 className="font-medium">Subscriptions</h2>
         </div>
         <div className="space-y-2">
           {subscriptions.slice(0, 8).map((item) => (
@@ -81,7 +81,7 @@ export default function ReaderDashboardPage() {
       </section>
 
       <section className="rounded-2xl border bg-card p-5 space-y-4">
-        <h2 className="font-semibold">Recent Chat History</h2>
+        <h2 className="font-medium">Recent Chat History</h2>
         <div className="space-y-2">
           {chats.slice(0, 8).map((chat) => (
             <button
@@ -100,7 +100,7 @@ export default function ReaderDashboardPage() {
       </section>
 
       <section className="rounded-2xl border bg-card p-5 space-y-4">
-        <h2 className="font-semibold">Recent Activity</h2>
+        <h2 className="font-medium">Recent Activity</h2>
         <div className="space-y-2">
           {activity.map((item) => (
             <button

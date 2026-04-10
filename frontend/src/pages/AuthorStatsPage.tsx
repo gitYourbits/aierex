@@ -93,7 +93,7 @@ export default function AuthorStatsPage() {
             <ArrowLeft className="h-4 w-4" />
             Trust overview
           </Link>
-          <h1 className="text-2xl md:text-3xl font-bold text-foreground tracking-tight">Author analytics</h1>
+          <h1 className="text-2xl md:text-3xl font-medium text-foreground tracking-tight">Author analytics</h1>
           <p className="text-sm text-muted-foreground mt-2 max-w-2xl">
             Trust is computed per knowledgebase from upvotes, downvotes, likes (excluding your own), and deduplicated
             reader views. Reputation is the mean of those KB trust values. Scores are on a 0–1 scale (shown as 0–100).
@@ -102,7 +102,7 @@ export default function AuthorStatsPage() {
         <Card className="border-border bg-card/80 shrink-0 w-full sm:w-64">
           <CardHeader className="pb-2">
             <CardDescription>Your reputation</CardDescription>
-            <CardTitle className="text-3xl font-bold tabular-nums">{reputation.score}</CardTitle>
+            <CardTitle className="text-3xl font-medium tabular-nums">{reputation.score}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             <TrustBadge tier={reputation.tier} score={reputation.score} showScore size="sm" />
@@ -229,7 +229,7 @@ export default function AuthorStatsPage() {
       </Card>
 
       <div>
-        <h2 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
+        <h2 className="text-lg font-medium text-foreground mb-4 flex items-center gap-2">
           <BookOpen className="h-5 w-5 text-primary" />
           Per knowledgebase
         </h2>

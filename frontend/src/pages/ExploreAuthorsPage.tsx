@@ -25,7 +25,7 @@ export default function ExploreAuthorsPage() {
         <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-6">
           <ArrowLeft className="h-4 w-4" /> Back to Home
         </Link>
-        <h1 className="text-2xl font-bold mb-2">Explore authors</h1>
+        <h1 className="text-2xl font-medium mb-2">Explore authors</h1>
         <p className="text-sm text-muted-foreground mb-6">
           Public channels: each opted-in author&apos;s knowledgebases live under their account. Subscribe from any KB page.
         </p>
@@ -58,7 +58,7 @@ export default function ExploreAuthorsPage() {
       <footer className="border-t bg-background">
         <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
-            <p className="text-sm font-semibold text-foreground">Xpert</p>
+            <p className="text-sm font-medium text-foreground">Xpert</p>
             <p className="text-xs text-muted-foreground mt-1">
               Trusted knowledge execution for authors, readers, and evidence-first collaboration.
             </p>

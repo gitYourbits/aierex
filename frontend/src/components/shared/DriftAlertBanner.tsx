@@ -49,7 +49,7 @@ export function DriftAlertBanner({ alerts, onAcknowledge, onViewThread, compact 
           <Activity className="h-4 w-4 shrink-0 mt-0.5 animate-pulse-trust" />
           <div className="flex-1 min-w-0 space-y-0.5">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-semibold uppercase tracking-wide">
+              <span className="text-xs font-medium uppercase tracking-wide">
                 {driftTypeLabels[alert.drift_type]}
               </span>
               <span className="text-xs opacity-70">{alert.kb_name}</span>

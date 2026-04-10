@@ -10,6 +10,10 @@ import { Input } from "@/components/ui/input";
 import { useTheme } from "@/lib/theme";
 import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
+import { AmbientLandingBackground } from "@/components/landing/AmbientLandingBackground";
+import { HeroHeadingBlob } from "@/components/landing/HeroHeadingBlob";
+import { HeroTypewriter } from "@/components/landing/HeroTypewriter";
+import { resolveMediaUrl } from "@/utils/mediaUrl";
 
 type PublicLandingData = {
   hot_kbs?: Array<{
@@ -20,12 +24,14 @@ type PublicLandingData = {
     query_count?: number;
     doc_count?: number;
     tags?: string[];
+    thumbnail_url?: string;
   }>;
   hot_authors?: Array<{
     author_id: string;
     name: string;
     trust_score?: number;
     trust_tier?: "verified" | "trusted" | "provisional" | "contested";
+    avatar_url?: string;
   }>;
   discussion_topics?: Array<{
     topic: string;
@@ -108,12 +114,17 @@ export default function LandingPage() {
     return null;
   }
 
+  const landingCard =
+    "rounded-lg border border-border/80 bg-card/95 backdrop-blur-sm shadow-sm transition-[border-color,box-shadow,transform] duration-300 hover:border-info/42 dark:hover:border-success/45 hover:shadow-[0_0_0_1px_hsl(var(--info)/0.18),0_12px_40px_-16px_hsl(var(--info)/0.22)] dark:hover:shadow-[0_0_0_1px_hsl(var(--success)/0.2),0_16px_48px_-14px_hsl(var(--success)/0.3)] motion-safe:hover:-translate-y-0.5";
+
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b border-border">
+    <div className="theme-blend-page landing-page-root relative min-h-screen bg-background text-foreground">
+      <AmbientLandingBackground isDark={theme === "dark"} />
+      <div className="relative z-10">
+      <header className="sticky top-0 z-20 border-b border-border/50 dark:border-border/45 bg-background/52 dark:bg-background/48 backdrop-blur-xl supports-[backdrop-filter]:bg-background/46 supports-[backdrop-filter]:dark:bg-background/42">
         <div className="max-w-6xl mx-auto flex items-center justify-between h-14 px-4">
-          <div className="flex items-center gap-2 font-semibold text-lg text-foreground">
-            <BookOpen className="h-5 w-5" /> Xpert
+          <div className="flex items-center gap-2 text-[13px] font-medium tracking-[-0.02em] text-foreground">
+            <BookOpen className="h-[17px] w-[17px] opacity-90" aria-hidden /> Xpert
           </div>
           <div className="flex items-center gap-2">
             <Button
@@ -131,26 +142,29 @@ export default function LandingPage() {
       </header>
 
       {/* Hero */}
-      <section className="max-w-4xl mx-auto text-center py-20 px-4">
-        <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-4 text-foreground">
-          Trusted Knowledge,<br />Verified by Experts
-        </h1>
-        <p className="text-lg text-muted-foreground mb-8 max-w-2xl mx-auto">
-          Xpert connects you with expert-authored knowledge, AI-powered querying, and community-validated insights.
-        </p>
-        <div className="flex gap-3 justify-center flex-wrap">
-          <Link to="/signup"><Button size="lg">Get Started <ArrowRight className="ml-2 h-4 w-4" /></Button></Link>
-          <Link to="/login"><Button variant="outline" size="lg">Log In</Button></Link>
-          <Button variant="outline" size="lg" onClick={() => document.getElementById("explore-categories")?.scrollIntoView({ behavior: "smooth" })}>
-            Explore
-          </Button>
+      <section className="max-w-4xl mx-auto text-center py-16 md:py-24 px-4 motion-safe:animate-fade-in">
+        <div className="relative mx-auto max-w-3xl">
+          <HeroHeadingBlob />
+          <div className="relative z-10 mb-5 flex justify-center">
+            <HeroTypewriter />
+          </div>
+          <p className="relative z-10 text-[14px] leading-[1.55] tracking-[-0.011em] text-muted-foreground mb-10 max-w-xl mx-auto">
+            Xpert connects you with expert-authored knowledge, AI-powered querying, and community-validated insights.
+          </p>
+          <div className="relative z-10 flex gap-3 justify-center flex-wrap">
+            <Link to="/signup"><Button size="lg" className="h-10 px-5 text-[13px] font-medium">Get Started <ArrowRight className="ml-2 h-4 w-4" /></Button></Link>
+            <Link to="/login"><Button variant="outline" size="lg" className="h-10 px-5 text-[13px] font-medium">Log In</Button></Link>
+            <Button variant="outline" size="lg" className="h-10 px-5 text-[13px] font-medium" onClick={() => document.getElementById("explore-categories")?.scrollIntoView({ behavior: "smooth" })}>
+              Explore
+            </Button>
+          </div>
         </div>
       </section>
 
       {/* Public guide assistant */}
       <section className="max-w-2xl mx-auto px-4 pb-12">
-        <div className="rounded-xl border bg-card p-6 shadow-sm">
-          <h2 className="text-sm font-semibold mb-3 text-muted-foreground uppercase tracking-wider">Ask the Public Guide</h2>
+        <div className={`${landingCard} p-6`}>
+          <h2 className="text-[11px] font-medium mb-3 text-muted-foreground uppercase tracking-[0.14em]">Ask the Public Guide</h2>
           <div className="flex gap-2">
             <Input
               value={guideQuery}
@@ -162,15 +176,15 @@ export default function LandingPage() {
                 }
               }}
             />
-            <Button onClick={handleGuide} disabled={guideLoading} size="icon" className="bg-info text-info-foreground hover:bg-info/90"><Send className="h-4 w-4" /></Button>
+            <Button onClick={handleGuide} disabled={guideLoading} size="icon" className="bg-info text-info-foreground hover:bg-info/90 dark:bg-success dark:text-success-foreground dark:hover:bg-success/90"><Send className="h-4 w-4" /></Button>
           </div>
           <p className="mt-2.5 text-[11px] sm:text-xs text-muted-foreground/70 leading-snug">
             Please state your <span className="text-muted-foreground/85 font-medium">complete question in one message</span>
             —this particular guide does not remember earlier turns, so follow-ups need full context each time.
           </p>
           {guideAnswer && (
-            <div className="mt-4 p-4 rounded-lg bg-secondary/50 border border-border/60">
-              <AssistantMarkdown content={guideAnswer} className="text-sm" />
+            <div className="mt-4 p-4 rounded-md bg-secondary/40 border border-border/50">
+              <AssistantMarkdown content={guideAnswer} className="text-[13px] leading-relaxed" />
             </div>
           )}
         </div>
@@ -179,23 +193,24 @@ export default function LandingPage() {
       {/* Trending discussion / topic cards (experience-style; no thread_id from API yet) */}
       {landing.discussion_topics && landing.discussion_topics.length > 0 && (
         <section className="max-w-4xl mx-auto px-4 pb-12">
-          <h2 className="text-lg font-semibold mb-4 text-foreground">Trending Topics</h2>
+          <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Trending Topics</h2>
+          <p className="text-[12px] text-muted-foreground mb-4">What readers are engaging with right now.</p>
           <div className="space-y-3">
             {landing.discussion_topics.slice(0, 4).map((t) => (
               <button
                 key={t.topic}
                 type="button"
                 onClick={() => navigate(`/login?from=${encodeURIComponent(`/community?topic=${encodeURIComponent(t.topic)}`)}`)}
-                className="w-full rounded-xl border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex gap-4"
+                className={`w-full ${landingCard} p-4 text-left flex gap-4`}
               >
                 <div className="flex flex-col items-center justify-center w-12 shrink-0 text-muted-foreground">
                   <ChevronUp className="h-4 w-4" />
-                  <span className="text-lg font-semibold text-foreground">{t.score ?? 0}</span>
+                  <span className="text-lg font-medium text-foreground">{t.score ?? 0}</span>
                   <ChevronDown className="h-4 w-4" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="font-medium text-foreground">{t.topic}</p>
-                  <p className="text-sm text-muted-foreground mt-0.5">Discuss this topic in the community.</p>
+                  <p className="text-[14px] font-medium text-foreground tracking-tight">{t.topic}</p>
+                  <p className="text-[12px] text-muted-foreground mt-1 leading-snug">Discuss this topic in the community.</p>
                   <div className="flex flex-wrap gap-1.5 mt-2">
                     <span className="text-xs rounded-full border bg-muted px-2.5 py-0.5 text-muted-foreground">{t.topic}</span>
                   </div>
@@ -212,7 +227,7 @@ export default function LandingPage() {
 
       {hasSeeded && (
         <div className="max-w-6xl mx-auto px-4 pb-6">
-          <div className="flex items-center gap-2 p-3 rounded-lg border border-dashed text-sm text-muted-foreground">
+          <div className="flex items-center gap-2 p-3 rounded-md border border-dashed border-border/80 text-[12px] text-muted-foreground">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             Some content below is seeded demo data for demonstration purposes.
           </div>
@@ -222,8 +237,8 @@ export default function LandingPage() {
       {/* Explore broader categories */}
       {landing.discussion_topics && landing.discussion_topics.length > 0 && (
         <section id="explore-categories" className="max-w-4xl mx-auto px-4 pb-12 text-center">
-          <h2 className="text-lg font-semibold mb-3 text-foreground">Explore Categories</h2>
-          <p className="text-sm text-muted-foreground mb-4">
+          <h2 className="text-[13px] font-medium mb-2 text-foreground tracking-tight">Explore Categories</h2>
+          <p className="text-[12px] text-muted-foreground mb-4 max-w-md mx-auto leading-relaxed">
             Browse discussions and knowledgebases organized by the themes people care about most.
           </p>
           <div className="flex flex-wrap justify-center gap-2">
@@ -243,32 +258,33 @@ export default function LandingPage() {
 
       {/* How it works */}
       <section id="how-it-works" className="max-w-5xl mx-auto px-4 pb-12">
-        <h2 className="text-lg font-semibold mb-6 text-center text-foreground">How Xpert works</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
-          <div className="rounded-xl border bg-card p-5 text-center space-y-2">
-            <div className="mx-auto h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary text-lg">
+        <h2 className="text-[13px] font-medium mb-2 text-center text-foreground tracking-tight">How Xpert works</h2>
+        <p className="text-[12px] text-muted-foreground text-center mb-8 max-w-lg mx-auto">Three steps from discovery to evidence-backed answers.</p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-[13px]">
+          <div className={`${landingCard} p-5 text-center space-y-3`}>
+            <div className="mx-auto h-9 w-9 rounded-md bg-primary/10 flex items-center justify-center text-primary text-sm font-medium tabular-nums">
               1
             </div>
-            <p className="font-medium text-foreground">Browse Experiences</p>
-            <p className="text-muted-foreground">
+            <p className="text-[14px] font-medium text-foreground tracking-tight">Browse Experiences</p>
+            <p className="text-[12px] text-muted-foreground leading-relaxed">
               Explore real knowledgebases from authors who have shipped systems, policies, and workflows in the real world.
             </p>
           </div>
-          <div className="rounded-xl border bg-card p-5 text-center space-y-2">
-            <div className="mx-auto h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary text-lg">
+          <div className={`${landingCard} p-5 text-center space-y-3`}>
+            <div className="mx-auto h-9 w-9 rounded-md bg-primary/10 flex items-center justify-center text-primary text-sm font-medium tabular-nums">
               2
             </div>
-            <p className="font-medium text-foreground">Ask Grounded Questions</p>
-            <p className="text-muted-foreground">
+            <p className="text-[14px] font-medium text-foreground tracking-tight">Ask Grounded Questions</p>
+            <p className="text-[12px] text-muted-foreground leading-relaxed">
               Query with AI that answers based on those knowledgebases, not generic internet text. Choose scope and depth.
             </p>
           </div>
-          <div className="rounded-xl border bg-card p-5 text-center space-y-2">
-            <div className="mx-auto h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary text-lg">
+          <div className={`${landingCard} p-5 text-center space-y-3`}>
+            <div className="mx-auto h-9 w-9 rounded-md bg-primary/10 flex items-center justify-center text-primary text-sm font-medium tabular-nums">
               3
             </div>
-            <p className="font-medium text-foreground">Trust the Source</p>
-            <p className="text-muted-foreground">
+            <p className="text-[14px] font-medium text-foreground tracking-tight">Trust the Source</p>
+            <p className="text-[12px] text-muted-foreground leading-relaxed">
               Every answer is backed by documents, author reputation, and community validation so you can see why it’s trustworthy.
             </p>
           </div>
@@ -277,35 +293,35 @@ export default function LandingPage() {
 
       {/* Testimonials */}
       <section className="max-w-5xl mx-auto px-4 pb-12">
-        <h2 className="text-lg font-semibold mb-6 text-center text-foreground">What People Say</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
-          <div className="rounded-xl border bg-card p-5 space-y-3">
-            <p className="text-warning text-xs">★★★★★</p>
-            <p className="text-muted-foreground">
+        <h2 className="text-[13px] font-medium mb-6 text-center text-foreground tracking-tight">What People Say</h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-[13px]">
+          <div className={`${landingCard} p-5 space-y-3`}>
+            <p className="text-warning text-[11px] tracking-wide">★★★★★</p>
+            <p className="text-[12px] text-muted-foreground leading-relaxed">
               “Finally a platform where I can trust the information. The grounded AI chat is a game-changer for research.”
             </p>
-            <div className="text-xs">
-              <p className="font-medium text-foreground">Alex K.</p>
+            <div className="text-[11px]">
+              <p className="font-medium text-foreground tracking-tight">Alex K.</p>
               <p className="text-muted-foreground">Product Manager</p>
             </div>
           </div>
-          <div className="rounded-xl border bg-card p-5 space-y-3">
-            <p className="text-warning text-xs">★★★★★</p>
-            <p className="text-muted-foreground">
+          <div className={`${landingCard} p-5 space-y-3`}>
+            <p className="text-warning text-[11px] tracking-wide">★★★★★</p>
+            <p className="text-[12px] text-muted-foreground leading-relaxed">
               “Xpert made it easy to audit complex decisions and see exactly which documents backed each answer.”
             </p>
-            <div className="text-xs">
-              <p className="font-medium text-foreground">Maria L.</p>
+            <div className="text-[11px]">
+              <p className="font-medium text-foreground tracking-tight">Maria L.</p>
               <p className="text-muted-foreground">Software Engineer</p>
             </div>
           </div>
-          <div className="rounded-xl border bg-card p-5 space-y-3">
-            <p className="text-warning text-xs">★★★★★</p>
-            <p className="text-muted-foreground">
+          <div className={`${landingCard} p-5 space-y-3`}>
+            <p className="text-warning text-[11px] tracking-wide">★★★★★</p>
+            <p className="text-[12px] text-muted-foreground leading-relaxed">
               “The trust and reputation system means good work actually bubbles up instead of getting lost in noise.”
             </p>
-            <div className="text-xs">
-              <p className="font-medium text-foreground">David R.</p>
+            <div className="text-[11px]">
+              <p className="font-medium text-foreground tracking-tight">David R.</p>
               <p className="text-muted-foreground">Research Lead</p>
             </div>
           </div>
@@ -314,12 +330,12 @@ export default function LandingPage() {
 
       {/* Contact */}
       <section id="contact" className="max-w-2xl mx-auto px-4 pb-12">
-        <div className="rounded-xl border bg-card p-6 shadow-sm">
-          <h2 className="text-lg font-semibold mb-1 flex items-center gap-2 text-foreground">
-            <Mail className="h-5 w-5 text-muted-foreground" />
+        <div className={`${landingCard} p-6`}>
+          <h2 className="text-[15px] font-medium mb-1 flex items-center gap-2 text-foreground tracking-tight">
+            <Mail className="h-[18px] w-[18px] text-muted-foreground" />
             Contact us
           </h2>
-          <p className="text-sm text-muted-foreground mb-4">
+          <p className="text-[12px] text-muted-foreground mb-4 leading-relaxed">
             Have a question or feedback? Send us a message and we&apos;ll get back to you.
           </p>
           <form onSubmit={handleContactSubmit} className="space-y-4">
@@ -387,30 +403,30 @@ export default function LandingPage() {
 
       {/* FAQ */}
       <section id="faq" className="max-w-3xl mx-auto px-4 pb-12">
-        <h2 className="text-lg font-semibold mb-6 text-center text-foreground">FAQ</h2>
-        <div className="space-y-3 text-sm">
-          <details className="rounded-lg border bg-card px-4 py-3">
-            <summary className="cursor-pointer font-medium text-foreground">What is Xpert?</summary>
-            <p className="mt-2 text-muted-foreground">
+        <h2 className="text-[13px] font-medium mb-6 text-center text-foreground tracking-tight">FAQ</h2>
+        <div className="space-y-3 text-[13px]">
+          <details className={`${landingCard} px-4 py-3`}>
+            <summary className="cursor-pointer text-[14px] font-medium text-foreground tracking-tight">What is Xpert?</summary>
+            <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
               Xpert is a platform where authors publish structured knowledgebases and readers query them with AI that is grounded in those sources.
             </p>
           </details>
-          <details className="rounded-lg border bg-card px-4 py-3">
-            <summary className="cursor-pointer font-medium text-foreground">How is this different from generic chatbots?</summary>
-            <p className="mt-2 text-muted-foreground">
+          <details className={`${landingCard} px-4 py-3`}>
+            <summary className="cursor-pointer text-[14px] font-medium text-foreground tracking-tight">How is this different from generic chatbots?</summary>
+            <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
               Answers are constrained to vetted knowledgebases, with document citations, author reputation, and community validation instead of opaque web scrapes.
             </p>
           </details>
-          <details className="rounded-lg border bg-card px-4 py-3">
-            <summary className="cursor-pointer font-medium text-foreground">Who can become an author?</summary>
-            <p className="mt-2 text-muted-foreground">
+          <details className={`${landingCard} px-4 py-3`}>
+            <summary className="cursor-pointer text-[14px] font-medium text-foreground tracking-tight">Who can become an author?</summary>
+            <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
               Anyone who maintains reliable knowledge for a team, company, or community can opt in as an author and publish knowledgebases on their account.
             </p>
           </details>
         </div>
-        <p className="text-xs text-muted-foreground text-center mt-4">
+        <p className="text-[11px] text-muted-foreground text-center mt-4 leading-relaxed">
           Still have questions?{" "}
-          <a href="/#contact" className="underline underline-offset-2">
+          <a href="/#contact" className="tb-inline-link text-muted-foreground underline underline-offset-2">
             Contact us
           </a>
           {" "}or email founders@xpert.app.
@@ -420,36 +436,51 @@ export default function LandingPage() {
       {/* Hot knowledgebases (experience-style cards) */}
       {landing.hot_kbs && landing.hot_kbs.length > 0 && (
         <section className="max-w-4xl mx-auto px-4 pb-12">
-          <h2 className="text-lg font-semibold mb-4">Trending Knowledgebases</h2>
+          <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Trending Knowledgebases</h2>
+          <p className="text-[12px] text-muted-foreground mb-4">Popular public knowledgebases you can open without signing in.</p>
           <div className="space-y-3">
             {landing.hot_kbs.map((kb) => (
               <button
                 key={kb.kb_id}
                 type="button"
                 onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)}
-                className="w-full rounded-xl border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex gap-4"
+                className={`w-full ${landingCard} p-4 text-left flex gap-4 items-stretch`}
               >
-                <div className="flex flex-col items-center justify-center w-12 shrink-0 text-muted-foreground">
-                  <ChevronUp className="h-4 w-4" />
-                  <span className="text-lg font-semibold text-foreground">{kb.query_count ?? 0}</span>
-                  <ChevronDown className="h-4 w-4" />
+                <div className="flex flex-col items-center justify-center w-11 shrink-0 text-muted-foreground">
+                  <ChevronUp className="h-3.5 w-3.5" />
+                  <span className="text-[15px] font-medium tabular-nums text-foreground">{kb.query_count ?? 0}</span>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </div>
+                <div className="h-14 w-14 shrink-0 rounded-md border border-border/60 bg-muted/25 overflow-hidden shadow-inner">
+                  {resolveMediaUrl(kb.thumbnail_url) ? (
+                    <img
+                      src={resolveMediaUrl(kb.thumbnail_url)}
+                      alt=""
+                      className="h-full w-full object-cover"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div className="h-full w-full flex items-center justify-center text-muted-foreground/50">
+                      <BookOpen className="h-6 w-6" aria-hidden />
+                    </div>
+                  )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="font-medium text-foreground">{kb.name}</p>
-                  {kb.description && <p className="text-sm text-muted-foreground mt-0.5 line-clamp-2">{kb.description}</p>}
+                  <p className="text-[14px] font-medium text-foreground tracking-tight">{kb.name}</p>
+                  {kb.description && <p className="text-[12px] text-muted-foreground mt-1 line-clamp-2 leading-relaxed">{kb.description}</p>}
                   <div className="flex flex-wrap gap-1.5 mt-2">
                     {(kb.tags ?? []).slice(0, 3).map((tag) => (
-                      <span key={tag} className="text-xs rounded-full border bg-muted px-2.5 py-0.5 text-muted-foreground">{tag}</span>
+                      <span key={tag} className="text-[11px] rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-muted-foreground">{tag}</span>
                     ))}
                   </div>
-                  <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-3 mt-2 text-[11px] text-muted-foreground">
                     {kb.domain && <span>{kb.domain}</span>}
                     {kb.query_count != null && <span>{kb.query_count} queries</span>}
                     {(kb.doc_count ?? 0) > 0 && <span>{kb.doc_count} docs</span>}
                   </div>
                 </div>
                 <div className="shrink-0 self-center">
-                  <span className="text-xs font-medium text-primary">View KB</span>
+                  <span className="text-[11px] font-medium text-primary">View KB</span>
                 </div>
               </button>
             ))}
@@ -460,20 +491,25 @@ export default function LandingPage() {
       {/* Top authors (experience-style; reputation 0–1) */}
       {landing.hot_authors && landing.hot_authors.length > 0 && (
         <section className="max-w-4xl mx-auto px-4 pb-12">
-          <h2 className="text-lg font-semibold mb-4">Top Authors</h2>
+          <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Top Authors</h2>
+          <p className="text-[12px] text-muted-foreground mb-4">Verified creators behind trending knowledgebases.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {landing.hot_authors.map((a) => (
                 <button
                   key={a.author_id}
                   type="button"
                   onClick={() => navigate(`/public/authors/${a.author_id}`)}
-                  className="rounded-xl border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex items-center gap-3"
+                  className={`${landingCard} p-4 text-left flex items-center gap-3`}
                 >
-                  <div className="h-10 w-10 rounded-full bg-foreground/10 flex items-center justify-center text-sm font-medium shrink-0">
-                    {a.name?.charAt(0)?.toUpperCase() ?? "A"}
+                  <div className="h-10 w-10 rounded-full border border-border/60 bg-muted/30 overflow-hidden shrink-0 flex items-center justify-center text-[13px] font-medium text-muted-foreground">
+                    {resolveMediaUrl(a.avatar_url) ? (
+                      <img src={resolveMediaUrl(a.avatar_url)} alt="" className="h-full w-full object-cover" loading="lazy" />
+                    ) : (
+                      a.name?.charAt(0)?.toUpperCase() ?? "A"
+                    )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium text-sm truncate">{a.name}</p>
+                    <p className="font-medium text-[13px] truncate tracking-tight">{a.name}</p>
                     <AuthorReputationSubline score={a.trust_score ?? 0} className="mt-1" />
                   </div>
                 </button>
@@ -483,39 +519,40 @@ export default function LandingPage() {
       )}
 
       {/* Footer */}
-      <footer className="border-t bg-background">
-        <div className="max-w-6xl mx-auto px-4 py-10 grid grid-cols-2 md:grid-cols-4 gap-6 text-xs">
+      <footer className="border-t border-border/50 dark:border-border/45 bg-background/52 dark:bg-background/48 backdrop-blur-xl supports-[backdrop-filter]:bg-background/46 supports-[backdrop-filter]:dark:bg-background/42">
+        <div className="max-w-6xl mx-auto px-4 py-10 grid grid-cols-2 md:grid-cols-4 gap-6 text-[11px] leading-relaxed">
           <div className="space-y-2">
-            <p className="text-sm font-semibold text-foreground">Xpert</p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-[13px] font-medium text-foreground tracking-tight">Xpert</p>
+            <p className="text-[11px] text-muted-foreground">
               Trusted knowledge execution for authors, readers, and evidence-first collaboration.
             </p>
           </div>
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-foreground">Product</p>
-            <Link to="/" className="block text-muted-foreground hover:text-foreground transition-colors">Home</Link>
-            <Link to="/explore/authors" className="block text-muted-foreground hover:text-foreground transition-colors">Explore authors</Link>
-            <Link to="/#explore-categories" className="block text-muted-foreground hover:text-foreground transition-colors">Categories</Link>
-            <Link to="/#how-it-works" className="block text-muted-foreground hover:text-foreground transition-colors">How it works</Link>
-            <Link to="/#faq" className="block text-muted-foreground hover:text-foreground transition-colors">FAQ</Link>
+            <p className="text-[11px] font-medium text-foreground tracking-wide uppercase text-muted-foreground">Product</p>
+            <Link to="/" className="tb-inline-link text-muted-foreground">Home</Link>
+            <Link to="/explore/authors" className="tb-inline-link text-muted-foreground">Explore authors</Link>
+            <Link to="/#explore-categories" className="tb-inline-link text-muted-foreground">Categories</Link>
+            <Link to="/#how-it-works" className="tb-inline-link text-muted-foreground">How it works</Link>
+            <Link to="/#faq" className="tb-inline-link text-muted-foreground">FAQ</Link>
           </div>
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-foreground">For Readers</p>
-            <Link to="/signup" className="block text-muted-foreground hover:text-foreground transition-colors">Get started</Link>
-            <Link to="/login" className="block text-muted-foreground hover:text-foreground transition-colors">Log in</Link>
-            <Link to="/explore/authors" className="block text-muted-foreground hover:text-foreground transition-colors">Explore authors</Link>
+            <p className="text-[11px] font-medium text-foreground tracking-wide uppercase text-muted-foreground">For Readers</p>
+            <Link to="/signup" className="tb-inline-link text-muted-foreground">Get started</Link>
+            <Link to="/login" className="tb-inline-link text-muted-foreground">Log in</Link>
+            <Link to="/explore/authors" className="tb-inline-link text-muted-foreground">Explore authors</Link>
           </div>
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-foreground">For Authors</p>
-            <Link to="/signup" className="block text-muted-foreground hover:text-foreground transition-colors">Become an author</Link>
+            <p className="text-[11px] font-medium text-foreground tracking-wide uppercase text-muted-foreground">For Authors</p>
+            <Link to="/signup" className="tb-inline-link text-muted-foreground">Become an author</Link>
           </div>
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-foreground">Company</p>
-            <Link to="/#contact" className="block text-muted-foreground hover:text-foreground transition-colors">Contact</Link>
-            <a href="mailto:founders@xpert.app" className="block text-muted-foreground hover:text-foreground transition-colors">Email us</a>
+            <p className="text-[11px] font-medium text-foreground tracking-wide uppercase text-muted-foreground">Company</p>
+            <Link to="/#contact" className="tb-inline-link text-muted-foreground">Contact</Link>
+            <a href="mailto:founders@xpert.app" className="tb-inline-link text-muted-foreground">Email us</a>
           </div>
         </div>
       </footer>
+      </div>
     </div>
   );
 }

@@ -8,3 +8,6 @@ frontend-replacement/
 .env
 .env.local.backend
 expertease_notifications.db
+
+# User-uploaded media (avatars, KB thumbnails; see EXPERTEASE_UPLOAD_DIR)
+/uploads/

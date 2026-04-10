@@ -39,7 +39,7 @@ export default function ReaderFeedPage() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Knowledge Feed</h1>
+        <h1 className="text-2xl font-medium">Knowledge Feed</h1>
         <p className="text-sm text-muted-foreground mt-1">
           Reader home for discovery. Explore platform-wide trending KBs, subscribed authors, and recommendations shaped by your activity.
         </p>
@@ -48,7 +48,7 @@ export default function ReaderFeedPage() {
       {subscriptions.length > 0 && (
         <div className="rounded-xl border bg-card p-4 space-y-3">
           <div>
-            <h2 className="font-semibold">Subscriptions</h2>
+            <h2 className="font-medium">Subscriptions</h2>
             <p className="text-sm text-muted-foreground">
               Subscriptions boost published KBs from those authors in your feeds. They do not hide or gate public KBs.
             </p>
@@ -82,7 +82,7 @@ export default function ReaderFeedPage() {
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <Flame className="h-4 w-4 text-primary" />
-          <h2 className="font-semibold">Trending Platform-Wide</h2>
+          <h2 className="font-medium">Trending Platform-Wide</h2>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {trending.map((kb) => (
@@ -92,7 +92,7 @@ export default function ReaderFeedPage() {
               className="rounded-2xl border bg-card text-left p-5 card-hover space-y-3"
             >
               <div className="flex items-center justify-between gap-3">
-                <p className="font-semibold">{kb.name}</p>
+                <p className="font-medium">{kb.name}</p>
                 <span className="text-xs rounded-full bg-primary/10 text-primary px-2 py-1">Trending</span>
               </div>
               <p className="text-sm text-muted-foreground line-clamp-3">{kb.description}</p>
@@ -113,7 +113,7 @@ export default function ReaderFeedPage() {
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-primary" />
-          <h2 className="font-semibold">For You</h2>
+          <h2 className="font-medium">For You</h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {personalized.map((kb) => (
@@ -124,7 +124,7 @@ export default function ReaderFeedPage() {
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="font-semibold">{kb.name}</p>
+                  <p className="font-medium">{kb.name}</p>
                   <p className="text-sm text-muted-foreground mt-1 line-clamp-2">{kb.description}</p>
                 </div>
                 {kb.is_subscribed && (
@@ -156,7 +156,7 @@ export default function ReaderFeedPage() {
       {subscriptions.length === 0 && (
         <div className="rounded-xl border bg-card p-5 flex items-start justify-between gap-4">
           <div>
-            <h2 className="font-semibold">Boost what you care about</h2>
+            <h2 className="font-medium">Boost what you care about</h2>
             <p className="text-sm text-muted-foreground mt-1">
               Subscribing to an author workspace boosts its public KBs in your feed and dashboard, but the broader public feed still remains open for discovery.
             </p>

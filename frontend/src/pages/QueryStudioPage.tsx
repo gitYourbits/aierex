@@ -147,7 +147,7 @@ function AnswerPanel({ response, onNavigateThread }: { response: QueryResponse; 
         <div className="flex items-center gap-3 p-4 rounded-lg border border-confidence-low/40 bg-confidence-low-bg">
           <AlertTriangle className="h-5 w-5 text-confidence-low shrink-0" />
           <div>
-            <p className="text-sm font-semibold text-confidence-low">Escalated for Human Review</p>
+            <p className="text-sm font-medium text-confidence-low">Escalated for Human Review</p>
             <p className="text-xs text-muted-foreground mt-0.5">Low confidence — this answer requires expert validation before use.</p>
           </div>
         </div>
@@ -195,7 +195,7 @@ function AnswerPanel({ response, onNavigateThread }: { response: QueryResponse; 
 
         <TabsContent value="validation" className="mt-4">
           <div className="rounded-xl border bg-card p-5 space-y-4">
-            <h3 className="font-semibold">Validation Summary</h3>
+            <h3 className="font-medium">Validation Summary</h3>
             <div className="grid grid-cols-3 gap-4 text-center">
               {[
                 { label: "Accepted", value: response.validation_summary.accepted, color: "text-confidence-high" },
@@ -203,7 +203,7 @@ function AnswerPanel({ response, onNavigateThread }: { response: QueryResponse; 
                 { label: "Pending", value: response.validation_summary.pending, color: "text-muted-foreground" },
               ].map((s) => (
                 <div key={s.label}>
-                  <p className={cn("text-2xl font-bold", s.color)}>{s.value}</p>
+                  <p className={cn("text-2xl font-medium", s.color)}>{s.value}</p>
                   <p className="text-xs text-muted-foreground">{s.label}</p>
                 </div>
               ))}
@@ -238,7 +238,7 @@ function AnswerPanel({ response, onNavigateThread }: { response: QueryResponse; 
             <button
               key={score}
               onClick={() => { queryService.submitFeedback(response.query_id, score); toast({ title: `Rated ${score}/5 — thank you!` }); }}
-              className="w-9 h-9 rounded-lg border border-border bg-background hover:bg-primary/10 hover:border-primary/40 hover:text-primary text-sm font-semibold transition-colors"
+              className="w-9 h-9 rounded-lg border border-border bg-background hover:bg-primary/10 hover:border-primary/40 hover:text-primary text-sm font-medium transition-colors"
             >
               {score}
             </button>
@@ -304,7 +304,7 @@ export default function QueryStudioPage() {
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">Query Studio</h1>
+        <h1 className="text-2xl font-medium text-foreground">Query Studio</h1>
         <p className="text-sm text-muted-foreground mt-1">
           Ask questions across your knowledge bases with evidence-first, cited answers.
         </p>

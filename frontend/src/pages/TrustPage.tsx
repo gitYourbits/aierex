@@ -109,7 +109,7 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Trust &amp; reputation</h1>
+          <h1 className="text-2xl font-medium text-foreground">Trust &amp; reputation</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
             Per–knowledgebase trust (votes, likes, deduplicated views) and your overall author reputation (mean trust
             across KBs you own). Operational drift/dispute counts on KB cards are diagnostics only.
@@ -148,7 +148,7 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
                 <div key={kb.kb_id} className="rounded-xl border bg-card p-5 space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-3">
                     <div>
-                      <p className="font-semibold">{kb.kb_name}</p>
+                      <p className="font-medium">{kb.kb_name}</p>
                       <div className="flex items-center gap-3 mt-1">
                         <TrustBadge tier={kb.trust_tier} size="sm" />
                         {kb.drift_alerts > 0 && (
@@ -161,7 +161,7 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
                     <div className="flex items-center gap-3">
                       <MiniSparkline history={kb.score_history} />
                       <TrendBadge trend={kb.trend} />
-                      <span className="text-2xl font-bold">{kb.trust_score}</span>
+                      <span className="text-2xl font-medium">{kb.trust_score}</span>
                     </div>
                   </div>
                   <ConfidenceMeter confidence={kb.trust_score / 100} showValue={false} />
@@ -187,7 +187,7 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
                   <div>
                     <p className="text-sm text-muted-foreground">Current reputation</p>
                     <div className="flex flex-wrap items-center gap-3 mt-2">
-                      <span className="text-4xl font-bold tabular-nums">{rep.score}</span>
+                      <span className="text-4xl font-medium tabular-nums">{rep.score}</span>
                       {isAuthorTrustedByScore(rep.score) ? (
                         <AuthorTrustedBadge className="text-sm px-2.5 py-1 [&_svg]:h-4 [&_svg]:w-4" />
                       ) : null}

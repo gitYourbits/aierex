@@ -111,7 +111,7 @@ export default function ReaderAssistantPage() {
             <Sparkles className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Platform assistant</h1>
+            <h1 className="text-2xl font-medium text-foreground">Platform assistant</h1>
             <p className="text-sm text-muted-foreground leading-relaxed">
               Personalized help for Xpert—your subscriptions, activity, and (if you author) your KBs and discussions.
               This chat is <span className="text-foreground font-medium">not</span> document-grounded RAG; open a knowledge
@@ -168,7 +168,7 @@ export default function ReaderAssistantPage() {
 
       {suggestedKbs.length > 0 && (
         <div className="rounded-xl border bg-card p-5 space-y-3">
-          <h2 className="font-semibold">Jump into a KB</h2>
+          <h2 className="font-medium">Jump into a KB</h2>
           <div className="grid gap-3 md:grid-cols-3">
             {suggestedKbs.map((kb) => (
               <button

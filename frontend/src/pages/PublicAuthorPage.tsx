@@ -125,11 +125,11 @@ export default function PublicAuthorPage() {
         <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
           <div className="h-24 bg-muted/80" />
           <div className="p-6 -mt-12 flex flex-col sm:flex-row gap-4 items-start">
-            <div className="h-20 w-20 rounded-full border-4 border-background bg-primary/15 flex items-center justify-center text-xl font-bold text-foreground shrink-0">
+            <div className="h-20 w-20 rounded-full border-4 border-background bg-primary/15 flex items-center justify-center text-xl font-medium text-foreground shrink-0">
               {initials}
             </div>
             <div className="min-w-0 flex-1 pt-2">
-              <h1 className="text-xl font-semibold text-foreground truncate">{profile.name}</h1>
+              <h1 className="text-xl font-medium text-foreground truncate">{profile.name}</h1>
               <AuthorReputationSubline score={profile.reputation_score} className="mt-2" />
               <p className="text-sm text-muted-foreground mt-2 line-clamp-3">
                 {profile.bio?.trim() || "Author on Xpert"}
@@ -147,21 +147,21 @@ export default function PublicAuthorPage() {
             <div className="flex justify-center text-primary">
               <Shield className="h-5 w-5" />
             </div>
-            <p className="text-2xl font-bold mt-2 text-foreground tabular-nums">{profile.reputation_score}</p>
+            <p className="text-2xl font-medium mt-2 text-foreground tabular-nums">{profile.reputation_score}</p>
             <p className="text-xs text-muted-foreground">Trust score</p>
           </div>
           <div className="rounded-xl border border-border bg-card p-4 text-center shadow-sm">
             <div className="flex justify-center text-primary">
               <Users className="h-5 w-5" />
             </div>
-            <p className="text-2xl font-bold mt-2 text-foreground tabular-nums">{s.subscribers ?? 0}</p>
+            <p className="text-2xl font-medium mt-2 text-foreground tabular-nums">{s.subscribers ?? 0}</p>
             <p className="text-xs text-muted-foreground">Subscribers</p>
           </div>
           <div className="rounded-xl border border-border bg-card p-4 text-center shadow-sm">
             <div className="flex justify-center text-primary">
               <Database className="h-5 w-5" />
             </div>
-            <p className="text-2xl font-bold mt-2 text-foreground tabular-nums">
+            <p className="text-2xl font-medium mt-2 text-foreground tabular-nums">
               {profile.created_at ? profile.created_at.slice(0, 10) : "—"}
             </p>
             <p className="text-xs text-muted-foreground">Joined</p>
@@ -173,27 +173,27 @@ export default function PublicAuthorPage() {
             <div className="flex justify-center text-primary">
               <Database className="h-5 w-5" />
             </div>
-            <p className="text-2xl font-bold mt-2 text-foreground tabular-nums">{s.knowledgebases}</p>
+            <p className="text-2xl font-medium mt-2 text-foreground tabular-nums">{s.knowledgebases}</p>
             <p className="text-xs text-muted-foreground">Knowledgebases</p>
           </div>
           <div className="rounded-xl border border-border bg-card p-4 text-center shadow-sm">
             <div className="flex justify-center text-primary">
               <FileText className="h-5 w-5" />
             </div>
-            <p className="text-2xl font-bold mt-2 text-foreground tabular-nums">{s.documents}</p>
+            <p className="text-2xl font-medium mt-2 text-foreground tabular-nums">{s.documents}</p>
             <p className="text-xs text-muted-foreground">Documents</p>
           </div>
           <div className="rounded-xl border border-border bg-card p-4 text-center shadow-sm">
             <div className="flex justify-center text-primary">
               <Zap className="h-5 w-5" />
             </div>
-            <p className="text-2xl font-bold mt-2 text-foreground tabular-nums">{s.queries}</p>
+            <p className="text-2xl font-medium mt-2 text-foreground tabular-nums">{s.queries}</p>
             <p className="text-xs text-muted-foreground">Queries</p>
           </div>
         </div>
 
         <div>
-          <h2 className="text-lg font-semibold text-foreground mb-4">Knowledgebases</h2>
+          <h2 className="text-lg font-medium text-foreground mb-4">Knowledgebases</h2>
           {kbs.length === 0 ? (
             <p className="text-sm text-muted-foreground">No public knowledgebases listed yet.</p>
           ) : (

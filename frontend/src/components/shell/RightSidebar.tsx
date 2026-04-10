@@ -28,7 +28,7 @@ export function RightSidebar() {
       <section className="rounded-xl border bg-card p-4 space-y-3">
         <div className="flex items-center gap-2">
           <MessageCircle className="h-5 w-5 text-primary" />
-          <h2 className="font-semibold text-sm">Ask AI</h2>
+          <h2 className="font-medium text-sm">Ask AI</h2>
         </div>
         <p className="text-xs text-muted-foreground">
           Get grounded answers from real experiences.
@@ -41,7 +41,7 @@ export function RightSidebar() {
       <section className="rounded-xl border bg-card p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Users className="h-5 w-5 text-primary" />
-          <h2 className="font-semibold text-sm">Authors you follow</h2>
+          <h2 className="font-medium text-sm">Authors you follow</h2>
         </div>
         <div className="space-y-2">
           {subscriptions.length === 0 ? (
@@ -76,7 +76,7 @@ export function RightSidebar() {
       </section>
 
       <section className="rounded-xl border bg-card p-4 space-y-3">
-        <h2 className="font-semibold text-sm">Categories</h2>
+        <h2 className="font-medium text-sm">Categories</h2>
         <p className="text-xs text-muted-foreground">Filter your Home feed (same as top chips &amp; sidebar).</p>
         <div className="flex flex-wrap gap-2">
           {(categoryOptions.length ? categoryOptions : BUILTIN_CATEGORY_FALLBACK).slice(0, 8).map((c) => (

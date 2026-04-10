@@ -1,9 +1,9 @@
 import { FormEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { BookOpen } from "lucide-react";
 import { authService } from "@/services/authService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ThemeBlendPageShell, authFormCard } from "@/components/layout/ThemeBlendPageShell";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -18,7 +18,7 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
     try {
-      const user = await authService.login(email, password);
+      await authService.login(email, password);
       const nextPath = (location.state as { from?: string } | null)?.from || "/home";
       navigate(nextPath, { replace: true });
     } catch (err) {
@@ -29,18 +29,14 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <Link to="/" className="inline-flex items-center gap-2 font-semibold text-lg mb-2">
-            <BookOpen className="h-5 w-5" />
-            Xpert
-          </Link>
-          <h1 className="text-xl font-bold">Welcome back</h1>
-          <p className="text-sm text-muted-foreground">Sign in to your account</p>
+    <ThemeBlendPageShell>
+      <div className="w-full max-w-sm text-center">
+        <div className="mb-8">
+          <h1 className="text-xl font-medium tracking-tight text-foreground">Welcome back</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Sign in to your account</p>
         </div>
 
-        <form onSubmit={onSubmit} className="rounded-2xl border bg-card p-6 space-y-4 shadow-sm">
+        <form onSubmit={onSubmit} className={`${authFormCard} space-y-4 text-left`}>
           {error && <p className="text-sm text-destructive bg-destructive/10 rounded-lg p-2.5">{error}</p>}
           <div className="space-y-2">
             <label className="block text-sm font-medium">Email</label>
@@ -67,14 +63,13 @@ export default function LoginPage() {
           </Button>
         </form>
 
-        <p className="text-center text-sm text-muted-foreground mt-4">
+        <p className="mt-4 text-center text-sm text-muted-foreground">
           Don&apos;t have an account?{" "}
-          <Link className="text-foreground hover:underline font-medium" to="/signup">
+          <Link className="tb-inline-link font-medium text-foreground/90" to="/signup">
             Sign up
           </Link>
         </p>
       </div>
-    </div>
+    </ThemeBlendPageShell>
   );
 }
-

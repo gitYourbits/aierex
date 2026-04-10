@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=JetBrains+Mono:wght@400;500&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -10,45 +10,47 @@
     --accent-s: 0%;
     --accent-l: 9%;
 
-    --background: 0 0% 100%;
-    --foreground: 0 0% 9%;
+    /* Soft cool “paper” — not harsh #fff; pairs with blue landing wash + starfield */
+    --background: 220 26% 97%;
+    --foreground: 222 20% 11%;
 
-    --card: 0 0% 100%;
-    --card-foreground: 0 0% 9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 9%;
+    --card: 220 24% 98.5%;
+    --card-foreground: 222 20% 11%;
+    --popover: 220 26% 98%;
+    --popover-foreground: 222 20% 11%;
 
-    --primary: 0 0% 9%;
-    --primary-foreground: 0 0% 100%;
-    --primary-glow: 0 0% 20%;
-    --primary-muted: 0 0% 93%;
+    --primary: 222 22% 11%;
+    --primary-foreground: 220 26% 98%;
+    --primary-glow: 220 15% 28%;
+    --primary-muted: 220 18% 93%;
 
-    --secondary: 0 0% 96%;
-    --secondary-foreground: 0 0% 9%;
+    --secondary: 220 20% 94.5%;
+    --secondary-foreground: 222 20% 11%;
 
-    --muted: 0 0% 96%;
-    --muted-foreground: 0 0% 46%;
+    --muted: 220 18% 93.5%;
+    --muted-foreground: 220 12% 42%;
 
-    --accent: 0 0% 96%;
-    --accent-foreground: 0 0% 9%;
+    --accent: 220 22% 94%;
+    --accent-foreground: 222 20% 11%;
 
     --destructive: 0 0% 30%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 0 0% 90%;
-    --input: 0 0% 90%;
-    --ring: 0 0% 9%;
+    /* Tinted borders (not harsh black) — matches blue blend in light */
+    --border: 218 28% 84%;
+    --input: 218 32% 79%;
+    --ring: 215 58% 48%;
 
     --radius: 0.5rem;
 
-    --sidebar-background: 0 0% 98%;
-    --sidebar-foreground: 0 0% 26%;
-    --sidebar-primary: 0 0% 9%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 0 0% 95%;
-    --sidebar-accent-foreground: 0 0% 10%;
-    --sidebar-border: 0 0% 90%;
-    --sidebar-ring: 0 0% 9%;
+    --sidebar-background: 220 24% 97%;
+    --sidebar-foreground: 220 14% 28%;
+    --sidebar-primary: 222 22% 11%;
+    --sidebar-primary-foreground: 220 26% 98%;
+    --sidebar-accent: 220 20% 93%;
+    --sidebar-accent-foreground: 222 20% 11%;
+    --sidebar-border: 220 16% 88%;
+    --sidebar-ring: 222 22% 11%;
 
     --success: 142 40% 45%;
     --success-foreground: 142 40% 20%;
@@ -57,8 +59,8 @@
     --info: 215 50% 50%;
     --info-foreground: 0 0% 100%;
 
-    --surface: 0 0% 99%;
-    --surface-hover: 0 0% 97%;
+    --surface: 220 26% 98%;
+    --surface-hover: 220 22% 95.5%;
 
     /* compatibility vars for existing components */
     --confidence-high: 142 71% 45%;
@@ -77,9 +79,9 @@
     --status-contested: 271 75% 60%;
     --status-pending: 38 92% 50%;
 
-    --gradient-primary: linear-gradient(135deg, hsl(0 0% 12%), hsl(0 0% 25%));
-    --gradient-hero: linear-gradient(135deg, hsl(0 0% 100%), hsl(0 0% 98%));
-    --gradient-card: linear-gradient(145deg, hsl(0 0% 100%), hsl(0 0% 99%));
+    --gradient-primary: linear-gradient(135deg, hsl(222 22% 11%), hsl(220 18% 22%));
+    --gradient-hero: linear-gradient(135deg, hsl(220 26% 98%), hsl(220 24% 96%));
+    --gradient-card: linear-gradient(145deg, hsl(220 24% 99%), hsl(220 22% 97%));
     --gradient-trust: linear-gradient(135deg, hsl(142 71% 45%), hsl(160 60% 50%));
     --shadow-sm: 0 1px 3px 0 hsl(0 0% 0% / 0.06), 0 1px 2px -1px hsl(0 0% 0% / 0.06);
     --shadow-md: 0 4px 12px -2px hsl(0 0% 0% / 0.08), 0 2px 6px -2px hsl(0 0% 0% / 0.06);
@@ -113,9 +115,10 @@
     --destructive: 0 0% 40%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 0 0% 18%;
-    --input: 0 0% 18%;
-    --ring: 0 0% 90%;
+    /* Soft green-gray fields (not bright white outline) */
+    --border: 145 12% 22%;
+    --input: 146 16% 24%;
+    --ring: 142 38% 52%;
 
     --sidebar-background: 0 0% 8%;
     --sidebar-foreground: 0 0% 80%;
@@ -168,9 +171,20 @@
     @apply border-border;
   }
 
+  html {
+    font-size: 14px;
+  }
+
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  /* Public landing + auth (theme-blend): Cursor-style Inter tuning */
+  .landing-page-root {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'ss01';
+    -webkit-font-smoothing: antialiased;
   }
 
   code, pre, .font-mono {
@@ -249,5 +263,265 @@
 
   .subtle-divider {
     border-color: hsl(var(--border) / 0.6);
+  }
+
+  /*
+   * Public landing + auth bg: light = strong separable blue layers; dark = green success wash.
+   */
+  .landing-ambient-mesh {
+    background:
+      radial-gradient(ellipse 92% 58% at 48% -12%, hsl(var(--info) / 0.38), transparent 55%),
+      radial-gradient(ellipse 72% 52% at 108% 35%, hsl(215 62% 52% / 0.22), transparent 50%),
+      radial-gradient(ellipse 58% 48% at -6% 88%, hsl(220 55% 48% / 0.18), transparent 48%),
+      radial-gradient(ellipse 50% 42% at 72% 92%, hsl(var(--info) / 0.12), transparent 52%);
+  }
+  .dark .landing-ambient-mesh {
+    background:
+      radial-gradient(ellipse 95% 60% at 50% -18%, hsl(var(--success) / 0.34), transparent 58%),
+      radial-gradient(ellipse 70% 52% at 108% 38%, hsl(var(--success) / 0.2), transparent 54%),
+      radial-gradient(ellipse 58% 48% at -10% 88%, hsl(var(--success) / 0.16), transparent 52%);
+  }
+
+  .landing-ambient-hero-wash {
+    background: radial-gradient(ellipse 125% 78% at 50% -4%, hsl(var(--info) / 0.26), transparent 58%);
+  }
+  .dark .landing-ambient-hero-wash {
+    background: radial-gradient(ellipse 130% 85% at 50% -8%, hsl(var(--success) / 0.22), transparent 60%);
+  }
+
+  .landing-ambient-orb-a {
+    background: radial-gradient(circle, hsl(var(--info) / 0.52) 0%, hsl(var(--info) / 0.14) 42%, transparent 70%);
+    animation: landing-orb-drift-a 26s ease-in-out infinite;
+  }
+  .landing-ambient-orb-b {
+    background: radial-gradient(circle, hsl(var(--info) / 0.38) 0%, hsl(var(--info) / 0.09) 46%, transparent 72%);
+    animation: landing-orb-drift-b 32s ease-in-out infinite;
+  }
+  .landing-ambient-orb-floor {
+    animation: landing-orb-drift-floor 29s ease-in-out infinite;
+  }
+
+  .dark .landing-ambient-orb-a {
+    background: radial-gradient(circle, hsl(var(--success) / 0.45) 0%, hsl(var(--success) / 0.1) 42%, transparent 70%);
+  }
+  .dark .landing-ambient-orb-b {
+    background: radial-gradient(circle, hsl(var(--success) / 0.32) 0%, hsl(var(--success) / 0.08) 46%, transparent 72%);
+  }
+
+  @keyframes landing-orb-drift-a {
+    0%,
+    100% {
+      transform: translate(0, 0) scale(1);
+    }
+    50% {
+      transform: translate(5%, 4%) scale(1.06);
+    }
+  }
+  @keyframes landing-orb-drift-b {
+    0%,
+    100% {
+      transform: translate(0, 0) scale(1);
+    }
+    50% {
+      transform: translate(-4%, 6%) scale(1.04);
+    }
+  }
+  @keyframes landing-orb-drift-floor {
+    0%,
+    100% {
+      transform: translate(0, 0) scale(1);
+    }
+    50% {
+      transform: translate(6%, -3%) scale(1.05);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .landing-ambient-orb-a,
+    .landing-ambient-orb-b,
+    .landing-ambient-orb-floor {
+      animation: none;
+    }
+  }
+
+  .landing-ambient-edge {
+    opacity: 0.92;
+    background: linear-gradient(90deg, transparent 4%, hsl(var(--info) / 0.55) 50%, transparent 96%);
+  }
+  .dark .landing-ambient-edge {
+    opacity: 0.75;
+    background: linear-gradient(90deg, transparent 8%, hsl(var(--success) / 0.55) 50%, transparent 92%);
+  }
+
+  /* Hero title: organic “gum” blobs — stronger read than page wash */
+  .landing-hero-blob-shell {
+    position: absolute;
+    left: 50%;
+    /* Original 48%; nudged down so the wash clears the sticky header */
+    top: 58%;
+    width: min(118%, 56rem);
+    height: 142%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 0;
+    overflow: visible;
+  }
+
+  .landing-hero-blob {
+    position: absolute;
+    filter: blur(42px);
+    opacity: 0.9;
+    mix-blend-mode: multiply;
+  }
+
+  .dark .landing-hero-blob {
+    mix-blend-mode: screen;
+    opacity: 0.86;
+  }
+
+  .landing-hero-blob--1 {
+    width: 82%;
+    height: 92%;
+    left: 0%;
+    top: 2%;
+    background: linear-gradient(
+      118deg,
+      hsl(var(--info) / 0.72) 0%,
+      hsl(215 65% 58% / 0.48) 35%,
+      hsl(220 70% 62% / 0.28) 58%,
+      transparent 80%
+    );
+    border-radius: 64% 36% 58% 42% / 48% 52% 44% 56%;
+    transform: rotate(-16deg) scale(1.04);
+    animation: landing-blob-morph-1 17s ease-in-out infinite alternate;
+  }
+
+  .dark .landing-hero-blob--1 {
+    background: linear-gradient(
+      118deg,
+      hsl(var(--success) / 0.62) 0%,
+      hsl(150 42% 46% / 0.38) 38%,
+      hsl(155 38% 40% / 0.22) 62%,
+      transparent 80%
+    );
+  }
+
+  .landing-hero-blob--2 {
+    width: 74%;
+    height: 70%;
+    right: -6%;
+    bottom: -2%;
+    background: radial-gradient(
+      ellipse 85% 75% at 62% 38%,
+      hsl(var(--info) / 0.58),
+      hsl(210 55% 55% / 0.22) 52%,
+      transparent 74%
+    );
+    border-radius: 38% 62% 52% 48% / 54% 46% 58% 42%;
+    transform: rotate(22deg) scale(1.1);
+    animation: landing-blob-morph-2 20s ease-in-out infinite alternate;
+  }
+
+  .dark .landing-hero-blob--2 {
+    background: radial-gradient(
+      ellipse 85% 75% at 62% 38%,
+      hsl(var(--success) / 0.48),
+      hsl(145 35% 38% / 0.2) 54%,
+      transparent 74%
+    );
+  }
+
+  .landing-hero-blob--3 {
+    width: 52%;
+    height: 46%;
+    left: 24%;
+    top: 30%;
+    background: radial-gradient(circle at 42% 48%, hsl(var(--info) / 0.5), hsl(var(--info) / 0.12) 55%, transparent 72%);
+    border-radius: 52% 48% 63% 37% / 42% 58% 44% 56%;
+    transform: rotate(-8deg) scale(1.02);
+    animation: landing-blob-morph-3 14s ease-in-out infinite alternate;
+    opacity: 0.82;
+  }
+
+  .dark .landing-hero-blob--3 {
+    background: radial-gradient(
+      circle at 42% 48%,
+      hsl(var(--success) / 0.42),
+      hsl(var(--success) / 0.1) 55%,
+      transparent 72%
+    );
+  }
+
+  @keyframes landing-blob-morph-1 {
+    0% {
+      border-radius: 64% 36% 58% 42% / 48% 52% 44% 56%;
+      transform: rotate(-16deg) scale(1.04) translate(0, 0);
+    }
+    100% {
+      border-radius: 44% 56% 42% 58% / 58% 41% 59% 42%;
+      transform: rotate(-11deg) scale(1.1) translate(2%, -1%);
+    }
+  }
+
+  @keyframes landing-blob-morph-2 {
+    0% {
+      border-radius: 38% 62% 52% 48% / 54% 46% 58% 42%;
+      transform: rotate(22deg) scale(1.1) translate(0, 0);
+    }
+    100% {
+      border-radius: 58% 42% 48% 52% / 43% 57% 44% 56%;
+      transform: rotate(16deg) scale(1.04) translate(-2%, 2%);
+    }
+  }
+
+  @keyframes landing-blob-morph-3 {
+    0% {
+      border-radius: 52% 48% 63% 37% / 42% 58% 44% 56%;
+      transform: rotate(-8deg) scale(1.02);
+    }
+    100% {
+      border-radius: 61% 39% 47% 53% / 51% 49% 52% 48%;
+      transform: rotate(-4deg) scale(1.08);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .landing-hero-blob--1,
+    .landing-hero-blob--2,
+    .landing-hero-blob--3 {
+      animation: none;
+    }
+  }
+
+  /* Text links: same blue/green hover language as buttons (landing + auth) */
+  .theme-blend-page .tb-inline-link {
+    border-radius: 0.375rem;
+    transition:
+      color 0.2s ease,
+      background-color 0.2s ease,
+      box-shadow 0.2s ease,
+      transform 0.2s ease;
+  }
+
+  .theme-blend-page .tb-inline-link:hover {
+    color: hsl(var(--foreground));
+    background: hsl(var(--info) / 0.1);
+    box-shadow:
+      0 0 0 1px hsl(var(--info) / 0.28),
+      0 8px 24px -12px hsl(var(--info) / 0.28);
+  }
+
+  .dark .theme-blend-page .tb-inline-link:hover {
+    background: hsl(var(--success) / 0.12);
+    box-shadow:
+      0 0 0 1px hsl(var(--success) / 0.32),
+      0 8px 24px -12px hsl(var(--success) / 0.22);
+  }
+
+  .theme-blend-page footer .tb-inline-link {
+    display: block;
+    width: fit-content;
+    padding: 0.125rem 0.25rem;
+    margin: -0.125rem -0.25rem;
   }
 }

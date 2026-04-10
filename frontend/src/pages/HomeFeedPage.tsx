@@ -263,7 +263,7 @@ export default function HomeFeedPage() {
       <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-4">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="text-xl font-bold text-foreground">History</h1>
+            <h1 className="text-xl font-medium text-foreground">History</h1>
             <p className="text-sm text-muted-foreground mt-1">Unified recent events across KB activity and community threads.</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => navigate("/home")}>
@@ -325,7 +325,7 @@ export default function HomeFeedPage() {
 
   return (
     <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-4">
-      <h1 className="text-xl font-bold">Home Feed</h1>
+      <h1 className="text-xl font-medium">Home Feed</h1>
 
       <div
         className="flex gap-2 overflow-x-auto overflow-y-hidden pb-2 touch-pan-x [&::-webkit-scrollbar]:hidden"
@@ -436,7 +436,7 @@ export default function HomeFeedPage() {
                       <ThumbsUp className="h-4 w-4" aria-hidden />
                     </button>
                     <span
-                      className="text-base sm:text-lg font-semibold tabular-nums text-foreground leading-tight py-0.5"
+                      className="text-base sm:text-lg font-medium tabular-nums text-foreground leading-tight py-0.5"
                       title={`${up} up · ${down} down`}
                     >
                       {netVotes}
@@ -568,9 +568,9 @@ export default function HomeFeedPage() {
               >
                 <div className="flex flex-col items-center justify-center w-12 shrink-0 text-muted-foreground">
                   <div className="w-9 h-9 rounded-full bg-gradient-primary flex items-center justify-center shrink-0">
-                    <span className="text-xs font-bold text-white">{a.name?.[0] ?? "A"}</span>
+                    <span className="text-xs font-medium text-white">{a.name?.[0] ?? "A"}</span>
                   </div>
-                  <span className="text-lg font-semibold text-foreground mt-2">{a.doc_count ?? 0}</span>
+                  <span className="text-lg font-medium text-foreground mt-2">{a.doc_count ?? 0}</span>
                   <span className="text-xs text-muted-foreground mt-0.5">docs</span>
                 </div>
                 <div className="min-w-0 flex-1">

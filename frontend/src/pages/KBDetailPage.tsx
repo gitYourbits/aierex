@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { authService } from "@/services/authService";
@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare, Heart, Bookmark, ThumbsUp, ThumbsDown } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { resolveMediaUrl } from "@/utils/mediaUrl";
 
 /**
  * KB detail: one component, two views by URL.
@@ -70,6 +71,8 @@ export default function KBDetailPage() {
   const [creatingChat, setCreatingChat] = useState(false);
   const [voteBusy, setVoteBusy] = useState(false);
   const indexPollStallWarnedRef = useRef(false);
+  const thumbFileRef = useRef<HTMLInputElement>(null);
+  const [thumbBusy, setThumbBusy] = useState(false);
 
   const normalizedRoleForPoll = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
   const isOwnerForPoll =
@@ -324,6 +327,44 @@ export default function KBDetailPage() {
     }
   };
 
+  const onKbThumbnailSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !kb_id) return;
+    setThumbBusy(true);
+    try {
+      const updated = await knowledgebaseService.uploadThumbnail(kb_id, file);
+      setKb(updated);
+      toast({ title: "Cover image updated", description: "Thumbnail is shown on lists and the landing page." });
+    } catch (err) {
+      toast({
+        title: "Upload failed",
+        description: err instanceof Error ? err.message : "Could not upload thumbnail.",
+        variant: "destructive",
+      });
+    } finally {
+      setThumbBusy(false);
+    }
+  };
+
+  const clearKbThumbnail = async () => {
+    if (!kb_id || thumbBusy) return;
+    setThumbBusy(true);
+    try {
+      const updated = await knowledgebaseService.patch(kb_id, { thumbnail_url: "" });
+      setKb(updated);
+      toast({ title: "Cover removed", description: "The knowledgebase no longer uses a custom thumbnail." });
+    } catch (err) {
+      toast({
+        title: "Could not update",
+        description: err instanceof Error ? err.message : "Try again later.",
+        variant: "destructive",
+      });
+    } finally {
+      setThumbBusy(false);
+    }
+  };
+
   const createReaderChat = async () => {
     if (!kb_id || creatingChat) {
       return;
@@ -352,9 +393,38 @@ export default function KBDetailPage() {
           {authorView ? "Back to Knowledgebases" : "Back to Home"}
         </button>
         <div className="flex items-start justify-between flex-wrap gap-4">
-          <div>
+          <div className="flex items-start gap-4 min-w-0">
+            {authorView && (
+              <div className="flex flex-col items-center gap-2 shrink-0">
+                <div className="h-16 w-16 rounded-lg border border-border bg-muted/30 overflow-hidden shadow-inner flex items-center justify-center text-muted-foreground/40">
+                  {resolveMediaUrl(kb.thumbnail_url) ? (
+                    <img src={resolveMediaUrl(kb.thumbnail_url)} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <FileText className="h-7 w-7" aria-hidden />
+                  )}
+                </div>
+                <input
+                  ref={thumbFileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  className="hidden"
+                  onChange={onKbThumbnailSelected}
+                />
+                <div className="flex flex-col gap-1 w-full min-w-[7.5rem]">
+                  <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" disabled={thumbBusy} onClick={() => thumbFileRef.current?.click()}>
+                    {thumbBusy ? "…" : "Cover image"}
+                  </Button>
+                  {(kb.thumbnail_url ?? "").trim() !== "" && (
+                    <Button type="button" size="sm" variant="ghost" className="h-8 text-xs" disabled={thumbBusy} onClick={() => void clearKbThumbnail()}>
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+            <div className="min-w-0">
             <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl font-bold text-foreground">{kb.name}</h1>
+              <h1 className="text-2xl font-medium text-foreground">{kb.name}</h1>
               <TrustBadge tier={kb.trust_tier} score={kb.trust_score} showScore />
             </div>
             <p className="text-sm text-muted-foreground mt-1">{kb.description}</p>
@@ -362,6 +432,7 @@ export default function KBDetailPage() {
               {kb.tags.map((tag) => (
                 <span key={tag} className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">{tag}</span>
               ))}
+            </div>
             </div>
           </div>
           <div className="flex gap-2 flex-wrap">
@@ -450,7 +521,7 @@ export default function KBDetailPage() {
         ).map((s) => (
           <div key={s.label} className="rounded-lg border border-border bg-card p-4 shadow-sm">
             <p className="text-xs text-muted-foreground">{s.label}</p>
-            <p className="text-lg font-semibold mt-1 text-foreground tabular-nums">{s.value}</p>
+            <p className="text-lg font-medium mt-1 text-foreground tabular-nums">{s.value}</p>
           </div>
         ))}
       </div>
@@ -469,7 +540,7 @@ export default function KBDetailPage() {
             <div className="rounded-xl border bg-card p-5 space-y-4">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>
-                  <h3 className="font-semibold">Query This KB</h3>
+                  <h3 className="font-medium">Query This KB</h3>
                   <p className="text-sm text-muted-foreground mt-1">
                     This KB detail page is your reader hub. Start a persistent KB chat, run a quick one-off query, or reopen an existing chat scoped to this knowledgebase.
                   </p>
@@ -503,11 +574,11 @@ export default function KBDetailPage() {
             </div>
           )}
           <div className="rounded-xl border bg-card p-5">
-            <h3 className="font-semibold mb-3">Trust Score</h3>
+            <h3 className="font-medium mb-3">Trust Score</h3>
             <ConfidenceMeter confidence={kb.trust_score / 100} size="lg" />
           </div>
           <div className="rounded-xl border bg-card p-5">
-            <h3 className="font-semibold mb-1">About</h3>
+            <h3 className="font-medium mb-1">About</h3>
             <p className="text-sm text-muted-foreground">{kb.description}</p>
             <div className="mt-4 grid grid-cols-2 gap-4 text-sm">
               <div><span className="text-muted-foreground">Owner:</span> <span className="font-medium">{kb.owner_name}</span></div>
@@ -607,7 +678,7 @@ export default function KBDetailPage() {
             {authors.map((author) => (
               <div key={author.author_id} className="flex items-center gap-4 rounded-lg border bg-card p-4">
                 <div className="w-9 h-9 rounded-full bg-gradient-primary flex items-center justify-center shrink-0">
-                  <span className="text-sm font-bold text-white">{author.name[0]}</span>
+                  <span className="text-sm font-medium text-white">{author.name[0]}</span>
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium">{author.name}</p>
@@ -623,14 +694,14 @@ export default function KBDetailPage() {
           <div className="space-y-2">
             {signals.map((sig) => (
               <div key={sig.signal_id} className="flex items-start gap-4 rounded-lg border bg-card p-4">
-                <div className={cn("w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-sm font-bold", sig.impact > 0 ? "bg-confidence-high-bg text-confidence-high" : "bg-confidence-low-bg text-confidence-low")}>
+                <div className={cn("w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-sm font-medium", sig.impact > 0 ? "bg-confidence-high-bg text-confidence-high" : "bg-confidence-low-bg text-confidence-low")}>
                   {sig.impact > 0 ? <TrendingUp className="h-4 w-4" /> : <TrendingDown className="h-4 w-4" />}
                 </div>
                 <div className="flex-1">
                   <p className="text-sm font-medium">{sig.description}</p>
                   <p className="text-xs text-muted-foreground">{sig.actor_name} · {new Date(sig.created_at).toLocaleDateString()}</p>
                 </div>
-                <span className={cn("text-sm font-bold shrink-0", sig.impact > 0 ? "text-confidence-high" : "text-confidence-low")}>
+                <span className={cn("text-sm font-medium shrink-0", sig.impact > 0 ? "text-confidence-high" : "text-confidence-low")}>
                   {sig.impact > 0 ? "+" : ""}{Math.round(sig.impact * 100)}pts
                 </span>
               </div>

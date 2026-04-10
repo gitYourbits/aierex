@@ -58,7 +58,7 @@ export default function AdminPage() {
         <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-4">
           <Lock className="h-8 w-8 text-muted-foreground" />
         </div>
-        <h2 className="text-xl font-bold mb-2">Admin Access Required</h2>
+        <h2 className="text-xl font-medium mb-2">Admin Access Required</h2>
         <p className="text-sm text-muted-foreground max-w-sm mb-6">You need administrator or moderator role to access the Admin Console.</p>
         <Button variant="outline" onClick={() => navigate("/")}>Return to Dashboard</Button>
       </div>
@@ -68,7 +68,7 @@ export default function AdminPage() {
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">Admin Console</h1>
+        <h1 className="text-2xl font-medium text-foreground">Admin Console</h1>
         <p className="text-sm text-muted-foreground mt-1">Disputes, drift alerts, moderation queue, and audit log.</p>
       </div>
       {error && <p className="text-sm text-confidence-low">{error}</p>}
@@ -84,7 +84,7 @@ export default function AdminPage() {
           <div key={s.label} className="rounded-xl border bg-card p-4 flex items-center gap-3">
             <s.icon className={cn("h-5 w-5", s.color)} />
             <div>
-              <p className={cn("text-xl font-bold", s.color)}>{s.value}</p>
+              <p className={cn("text-xl font-medium", s.color)}>{s.value}</p>
               <p className="text-xs text-muted-foreground">{s.label}</p>
             </div>
           </div>
@@ -104,7 +104,7 @@ export default function AdminPage() {
               <div key={d.dispute_id} className={cn("rounded-xl border bg-card p-5 border-l-4 space-y-3", severityConfig[d.severity])}>
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div>
-                    <h3 className="font-semibold">{d.title}</h3>
+                    <h3 className="font-medium">{d.title}</h3>
                     <p className="text-xs text-muted-foreground mt-0.5">Raised by {d.raised_by_name} · {new Date(d.created_at).toLocaleDateString()}</p>
                   </div>
                   <div className="flex items-center gap-2">

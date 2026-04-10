@@ -38,7 +38,7 @@ export function ConfidenceMeter({ confidence, level, showValue = true, size = "m
       {showValue && (
         <div className="flex items-center justify-between">
           <span className={cn(sizeClasses.text, "text-muted-foreground")}>{config.label}</span>
-          <span className={cn(sizeClasses.text, "font-semibold", config.text)}>{pct}%</span>
+          <span className={cn(sizeClasses.text, "font-medium", config.text)}>{pct}%</span>
         </div>
       )}
       <div className={cn("w-full rounded-full bg-muted overflow-hidden", sizeClasses.bar)}>

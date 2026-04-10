@@ -101,7 +101,7 @@ export default function ChatListPage() {
   return (
     <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-foreground">Chats</h1>
+        <h1 className="text-xl font-medium text-foreground">Chats</h1>
         <p className="text-sm text-muted-foreground mt-1">
           KB-focused conversations. Start a new chat from a knowledgebase or open an existing one.
         </p>
@@ -109,7 +109,7 @@ export default function ChatListPage() {
 
       {/* New chat card */}
       <div className="rounded-xl border bg-card p-5 shadow-sm space-y-4">
-        <h2 className="font-semibold text-foreground flex items-center gap-2">
+        <h2 className="font-medium text-foreground flex items-center gap-2">
           <Plus className="h-4 w-4 text-primary" />
           New chat
         </h2>
@@ -204,7 +204,7 @@ export default function ChatListPage() {
 
       {/* Chat list */}
       <div>
-        <h2 className="font-semibold text-foreground mb-3 flex items-center gap-2">
+        <h2 className="font-medium text-foreground mb-3 flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-primary" />
           Your chats
           {selectedKb && (

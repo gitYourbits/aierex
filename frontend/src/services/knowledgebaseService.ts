@@ -49,6 +49,16 @@ export const knowledgebaseService = {
     ensureBackend();
     return apiClient.get<Knowledgebase>(`/knowledgebases/${kb_id}`);
   },
+  patch: async (kb_id: string, body: { thumbnail_url?: string }): Promise<Knowledgebase> => {
+    ensureBackend();
+    return apiClient.patch<Knowledgebase>(`/knowledgebases/${kb_id}`, body);
+  },
+  uploadThumbnail: async (kb_id: string, file: File): Promise<Knowledgebase> => {
+    ensureBackend();
+    const form = new FormData();
+    form.append("file", file);
+    return apiClient.postForm<Knowledgebase>(`/knowledgebases/${kb_id}/thumbnail`, form);
+  },
   /** Record a deduplicated view for the signed-in user (`uid:…` on server). */
   recordView: async (kb_id: string): Promise<{ recorded?: boolean; unique_view_count?: number }> => {
     ensureBackend();

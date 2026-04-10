@@ -47,7 +47,7 @@ export default function AuthorDiscussionsPage() {
   return (
     <div className="p-4 md:p-6 max-w-5xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground tracking-tight">Discussions on your work</h1>
+        <h1 className="text-2xl font-medium text-foreground tracking-tight">Discussions on your work</h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
           Discussions that reference your knowledge bases or reader chats scoped to them — including platform-wide
           questions that surfaced from your content. This is separate from{" "}

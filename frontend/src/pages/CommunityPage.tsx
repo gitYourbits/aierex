@@ -98,7 +98,7 @@ export default function CommunityPage() {
     <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-4">
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
-          <h1 className="text-xl font-bold text-foreground">Discussions</h1>
+          <h1 className="text-xl font-medium text-foreground">Discussions</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-xl leading-relaxed">
             Conversations you&apos;ve joined — as starter or participant. To browse everything on the platform before
             joining, use{" "}
@@ -121,7 +121,7 @@ export default function CommunityPage() {
 
       {showCreate && (
         <div className="rounded-xl border border-border bg-card p-5 space-y-3 shadow-sm animate-fade-in">
-          <h3 className="font-semibold text-foreground">Start a discussion</h3>
+          <h3 className="font-medium text-foreground">Start a discussion</h3>
           <p className="text-xs text-muted-foreground">
             Optional links to a knowledge base or document. For ideas without KBs, use Threads instead.
           </p>

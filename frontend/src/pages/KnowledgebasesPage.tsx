@@ -28,7 +28,7 @@ function KBCard({ kb, onClick }: { kb: Knowledgebase; onClick: () => void }) {
       <div className="flex items-start justify-between gap-3">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1 flex-wrap">
-            <h3 className="font-semibold text-foreground truncate">{kb.name}</h3>
+            <h3 className="font-medium text-foreground truncate">{kb.name}</h3>
             <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium capitalize", STATUS_COLORS[kb.status])}>
               {kb.status}
             </span>
@@ -165,7 +165,7 @@ export default function KnowledgebasesPage() {
       {/* Header */}
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Knowledgebases</h1>
+          <h1 className="text-2xl font-medium text-foreground">Knowledgebases</h1>
           <p className="text-sm text-muted-foreground mt-1">
             {canCreate
               ? "Manage your published knowledge repositories and document collections."
@@ -230,7 +230,7 @@ export default function KnowledgebasesPage() {
       {canCreate && search.trim() && (
         <div className="rounded-xl border bg-card p-5 space-y-3">
           <div>
-            <h2 className="font-semibold text-foreground">Matching Discussions</h2>
+            <h2 className="font-medium text-foreground">Matching Discussions</h2>
             <p className="text-sm text-muted-foreground mt-1">
               Search results here are limited to discussions tied to your owned work.
             </p>

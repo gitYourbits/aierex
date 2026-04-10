@@ -50,7 +50,7 @@ export default function SubscriptionsPage() {
   return (
     <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-4">
       <div>
-        <h1 className="text-xl font-bold text-foreground">Subscriptions</h1>
+        <h1 className="text-xl font-medium text-foreground">Subscriptions</h1>
         <p className="text-sm text-muted-foreground mt-1">
           Authors you follow. Their public knowledgebases are boosted in your Home feed. Subscribe from any knowledge base page.
         </p>

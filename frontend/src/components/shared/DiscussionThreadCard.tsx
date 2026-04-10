@@ -57,7 +57,7 @@ export function DiscussionThreadCard({
         )}
       >
         <MessageSquare className="h-4 w-4" />
-        <span className={cn("font-semibold text-foreground tabular-nums", detailed ? "text-lg" : "text-base")}>
+        <span className={cn("font-medium text-foreground tabular-nums", detailed ? "text-lg" : "text-base")}>
           {thread.message_count ?? 0}
         </span>
         {detailed ? (

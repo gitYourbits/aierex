@@ -87,7 +87,7 @@ export function ReaderPreferencesForm() {
   return (
     <div className="space-y-8 max-w-2xl">
       <div>
-        <h2 className="text-lg font-semibold text-foreground">Reader personalization</h2>
+        <h2 className="text-lg font-medium text-foreground">Reader personalization</h2>
         <p className="text-sm text-muted-foreground mt-1">
           Shapes your <span className="text-foreground font-medium">Home feed</span> together with likes and saves.
           Same preferences apply whether or not you use Author Studio — reader flows are shared.
@@ -150,7 +150,7 @@ export function ReaderPreferencesForm() {
 
       <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-4">
         <div>
-          <h3 className="text-sm font-semibold text-foreground">KB Q&amp;A (core RAG) defaults</h3>
+          <h3 className="text-sm font-medium text-foreground">KB Q&amp;A (core RAG) defaults</h3>
           <p className="text-xs text-muted-foreground mt-1">
             Applied when you ask questions unless you override options in the query UI.
           </p>

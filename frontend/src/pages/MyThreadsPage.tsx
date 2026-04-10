@@ -96,7 +96,7 @@ export default function MyThreadsPage() {
   return (
     <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-8">
       <div className="space-y-2">
-        <h1 className="text-2xl font-bold text-foreground tracking-tight">Threads</h1>
+        <h1 className="text-2xl font-medium text-foreground tracking-tight">Threads</h1>
         <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
           Short, standalone posts — like a lighter knowledge base without documents. Share an idea in plain text; the
           community discusses underneath. These become the same discussions you see elsewhere, but started here as{" "}
@@ -111,7 +111,7 @@ export default function MyThreadsPage() {
           onClick={() => setShowComposer((v) => !v)}
           className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left border-b border-border bg-muted/30 hover:bg-muted/50 transition-colors"
         >
-          <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <span className="flex items-center gap-2 text-sm font-medium text-foreground">
             <PenLine className="h-4 w-4 text-primary" />
             New thread post
           </span>
@@ -173,7 +173,7 @@ export default function MyThreadsPage() {
       </div>
 
       <div className="space-y-3">
-        <h2 className="text-lg font-semibold text-foreground">Your thread posts</h2>
+        <h2 className="text-lg font-medium text-foreground">Your thread posts</h2>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         {loading ? (
           <SkeletonList count={3} />

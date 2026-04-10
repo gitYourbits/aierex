@@ -111,7 +111,7 @@ export default function AuthorExplorePage() {
               <Compass className="h-3.5 w-3.5" />
               Author Explore
             </div>
-            <h1 className="mt-4 text-3xl font-bold tracking-tight">See the platform beyond your own workspace</h1>
+            <h1 className="mt-4 text-3xl font-medium tracking-tight">See the platform beyond your own workspace</h1>
             <p className="mt-3 text-sm text-muted-foreground md:text-base">
               Track platform-wide momentum across authors, knowledgebases, and community threads. This surface is intentionally read-only so you can explore the wider ecosystem without affecting your own authored operations.
             </p>
@@ -138,7 +138,7 @@ export default function AuthorExplorePage() {
                 <card.icon className="h-4.5 w-4.5 text-primary" />
               </div>
             </div>
-            <p className="mt-4 text-3xl font-bold">{card.value}</p>
+            <p className="mt-4 text-3xl font-medium">{card.value}</p>
             <p className="mt-2 text-xs text-muted-foreground">{card.hint}</p>
           </div>
         ))}
@@ -148,7 +148,7 @@ export default function AuthorExplorePage() {
         <section className="xl:col-span-2 rounded-2xl border bg-card p-5 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
-              <h2 className="font-semibold">Trending Knowledgebases</h2>
+              <h2 className="font-medium">Trending Knowledgebases</h2>
               <p className="text-sm text-muted-foreground mt-1">Published KBs drawing the most query and discovery momentum across the platform.</p>
             </div>
             <TrendingUp className="h-4.5 w-4.5 text-primary" />
@@ -189,7 +189,7 @@ export default function AuthorExplorePage() {
         <section className="rounded-2xl border bg-card p-5 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
-              <h2 className="font-semibold">Trending Authors</h2>
+              <h2 className="font-medium">Trending Authors</h2>
               <p className="text-sm text-muted-foreground mt-1">Authors currently leading discovery and trust visibility.</p>
             </div>
             <Users className="h-4.5 w-4.5 text-primary" />
@@ -202,7 +202,7 @@ export default function AuthorExplorePage() {
                 <div key={author.author_id} className="rounded-xl border bg-background p-4">
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-full bg-gradient-primary flex items-center justify-center shrink-0">
-                      <span className="text-xs font-bold text-white">{author.name?.[0] ?? "A"}</span>
+                      <span className="text-xs font-medium text-white">{author.name?.[0] ?? "A"}</span>
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="font-medium truncate">{author.name}</p>
@@ -224,7 +224,7 @@ export default function AuthorExplorePage() {
         <section className="rounded-2xl border bg-card p-5 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
-              <h2 className="font-semibold">Trending Threads</h2>
+              <h2 className="font-medium">Trending Threads</h2>
               <p className="text-sm text-muted-foreground mt-1">The most active knowledge discussions on the platform right now.</p>
             </div>
             <MessageSquare className="h-4.5 w-4.5 text-primary" />
@@ -261,7 +261,7 @@ export default function AuthorExplorePage() {
         <section className="rounded-2xl border bg-card p-5 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
-              <h2 className="font-semibold">Platform Summary</h2>
+              <h2 className="font-medium">Platform Summary</h2>
               <p className="text-sm text-muted-foreground mt-1">High-signal patterns helping authors understand the broader ecosystem.</p>
             </div>
             <Sparkles className="h-4.5 w-4.5 text-primary" />

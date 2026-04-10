@@ -51,7 +51,7 @@ const NAV: { id: SectionId; label: string; icon: React.ElementType }[] = [
 function PlaceholderSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="space-y-3">
-      <h2 className="text-lg font-semibold text-foreground">{title}</h2>
+      <h2 className="text-lg font-medium text-foreground">{title}</h2>
       <Alert className="border-muted bg-muted/20">
         <Info className="h-4 w-4 text-muted-foreground" />
         <AlertTitle className="text-foreground">Coming soon</AlertTitle>
@@ -100,7 +100,7 @@ export default function SettingsPage() {
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-foreground">Settings</h1>
+        <h1 className="text-2xl font-medium text-foreground">Settings</h1>
         <p className="text-sm text-muted-foreground mt-1">
           Account, authorship, channel, and preferences.
         </p>
@@ -134,10 +134,10 @@ export default function SettingsPage() {
             <div className="rounded-xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-6">
               <div className="flex flex-col sm:flex-row gap-4">
                 <div className="h-14 w-14 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                  <span className="text-xl font-bold text-primary">{(user.name ?? "U")[0].toUpperCase()}</span>
+                  <span className="text-xl font-medium text-primary">{(user.name ?? "U")[0].toUpperCase()}</span>
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-foreground truncate">{user.name}</p>
+                  <p className="font-medium text-foreground truncate">{user.name}</p>
                   <p className="text-sm text-muted-foreground truncate">{user.email}</p>
                   <div className="flex items-center gap-2 mt-2 flex-wrap">
                     <AuthorReputationSubline score={user.reputation_score} />
@@ -154,7 +154,7 @@ export default function SettingsPage() {
 
           {active === "authorship" && (
             <div className="rounded-xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-4">
-              <h2 className="text-lg font-semibold text-foreground">Authorship</h2>
+              <h2 className="text-lg font-medium text-foreground">Authorship</h2>
               <p className="text-sm text-muted-foreground">
                 Everyone joins Xpert as a reader. Becoming an author is a{" "}
                 <span className="text-foreground font-medium">one-time, permanent</span> choice: it unlocks Author
@@ -181,7 +181,7 @@ export default function SettingsPage() {
               ) : (
                 <div className="space-y-3">
                   <Alert variant="destructive" className="border-destructive/40 bg-destructive/5">
-                    <AlertTitle className="text-foreground font-semibold">Permanent choice</AlertTitle>
+                    <AlertTitle className="text-foreground font-medium">Permanent choice</AlertTitle>
                     <AlertDescription>
                       Once you continue, your account will permanently include author capabilities. You will still use
                       the same login and keep using subscriptions and reader features as before.
@@ -197,7 +197,7 @@ export default function SettingsPage() {
 
           {active === "account" && (
             <div className="rounded-xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-4">
-              <h2 className="text-lg font-semibold text-foreground">Account</h2>
+              <h2 className="text-lg font-medium text-foreground">Account</h2>
               <div className="space-y-3 text-sm">
                 <div className="flex justify-between gap-4 py-3 border-b border-border">
                   <span className="text-muted-foreground">Email</span>
@@ -238,7 +238,7 @@ export default function SettingsPage() {
 
           {active === "theme" && (
             <div className="rounded-xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-4">
-              <h2 className="text-lg font-semibold text-foreground">Theme</h2>
+              <h2 className="text-lg font-medium text-foreground">Theme</h2>
               <p className="text-sm text-muted-foreground">
                 Same as the sun/moon control in the top bar. Stored in this browser.
               </p>
@@ -277,7 +277,7 @@ export default function SettingsPage() {
 
           {active === "channel" && (
             <div className="rounded-xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-4">
-              <h2 className="text-lg font-semibold text-foreground">Your channel</h2>
+              <h2 className="text-lg font-medium text-foreground">Your channel</h2>
               <p className="text-sm text-muted-foreground">
                 Your account is your channel: knowledgebases you create and their trust/reputation belong to you. Readers
                 subscribe to <span className="text-foreground font-medium">you</span> as an author (after you opt in),
