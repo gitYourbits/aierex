@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Search, Sun, Moon, LogOut, Settings, User, Bell, MessageCircle, ChevronDown } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { Search, Sun, Moon, LogOut, Settings, User, Bell, MessageCircle, ChevronDown, Home } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -14,13 +14,22 @@ import { useTheme } from "@/lib/theme";
 import { useAuth } from "@/hooks/useAuth";
 import { authService } from "@/services/authService";
 import { useNotificationUnread } from "@/hooks/useNotificationUnread";
+import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
+import { useChatRailLayout } from "@/contexts/ChatRailLayoutContext";
+import { isChatShellPath } from "@/lib/chatShellPaths";
+import { resolveMediaUrl } from "@/utils/mediaUrl";
 
 export function TopBar() {
   const [searchQuery, setSearchQuery] = useState("");
   const { user } = useAuth();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { isMobile } = useSidebar();
+  const chatRail = useChatRailLayout();
+  const isChatLayout = isChatShellPath(location.pathname);
   const unreadNotifications = useNotificationUnread(40000);
+  const avatarSrc = resolveMediaUrl(user?.avatar_url);
   const searchPlaceholder = "Ask the platform assistant about Xpert and your activity…";
 
   const handleSearch = (e: React.FormEvent) => {
@@ -38,7 +47,35 @@ export function TopBar() {
 
   return (
     <header className="sticky top-0 z-50 h-14 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="flex h-full items-center gap-4 px-4">
+      <div className="flex h-full items-center gap-2 sm:gap-3 px-3 sm:px-4">
+        {isChatLayout ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="shrink-0 h-9 w-9"
+            aria-label="Home"
+            title="Home"
+            onClick={() => navigate("/home")}
+          >
+            <Home className="h-4 w-4" />
+          </Button>
+        ) : null}
+        {isMobile && !isChatLayout ? (
+          <SidebarTrigger className="shrink-0 h-9 w-9" aria-label="Open navigation menu" />
+        ) : null}
+        {isMobile && isChatLayout && chatRail ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="shrink-0 h-9 w-9"
+            aria-label="Open chat list"
+            onClick={() => chatRail.setMobileOpen(true)}
+          >
+            <MessageCircle className="h-4 w-4" />
+          </Button>
+        ) : null}
         <form onSubmit={handleSearch} className="flex-1 min-w-0 max-w-2xl">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -86,8 +123,12 @@ export function TopBar() {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="sm" className="gap-1.5 h-9 px-2 shrink-0">
-                <div className="h-6 w-6 rounded-full bg-foreground/10 flex items-center justify-center shrink-0">
-                  <User className="h-3.5 w-3.5" />
+                <div className="h-6 w-6 rounded-full bg-foreground/10 flex items-center justify-center shrink-0 overflow-hidden">
+                  {avatarSrc ? (
+                    <img src={avatarSrc} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <User className="h-3.5 w-3.5" />
+                  )}
                 </div>
                 <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
               </Button>

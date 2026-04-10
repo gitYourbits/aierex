@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useScrollbarReveal } from "@/hooks/useScrollbarReveal";
 import { MessageCircle, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { subscriptionService } from "@/services/subscriptionService";
@@ -11,6 +12,7 @@ export function RightSidebar() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([]);
   const navigate = useNavigate();
+  const scrollRef = useScrollbarReveal<HTMLElement>();
 
   useEffect(() => {
     subscriptionService.list().then(setSubscriptions).catch(() => []);
@@ -24,7 +26,10 @@ export function RightSidebar() {
   }, []);
 
   return (
-    <aside className="hidden lg:flex flex-col w-72 shrink-0 border-l bg-sidebar text-sidebar-foreground p-4 space-y-6 overflow-y-auto">
+    <aside
+      ref={scrollRef}
+      className="hidden lg:flex flex-col w-72 shrink-0 border-l bg-sidebar text-sidebar-foreground p-4 space-y-6 overflow-y-auto scrollbar-reveal"
+    >
       <section className="rounded-xl border bg-card p-4 space-y-3">
         <div className="flex items-center gap-2">
           <MessageCircle className="h-5 w-5 text-primary" />

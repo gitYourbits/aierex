@@ -4,6 +4,7 @@ import { VariantProps, cva } from "class-variance-authority";
 import { PanelLeft } from "lucide-react";
 
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useScrollbarReveal } from "@/hooks/useScrollbarReveal";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -326,12 +327,18 @@ const SidebarSeparator = React.forwardRef<React.ElementRef<typeof Separator>, Re
 SidebarSeparator.displayName = "SidebarSeparator";
 
 const SidebarContent = React.forwardRef<HTMLDivElement, React.ComponentProps<"div">>(({ className, ...props }, ref) => {
+  const scrollRevealRef = useScrollbarReveal<HTMLDivElement>();
+  const mergedRef = (node: HTMLDivElement | null) => {
+    (scrollRevealRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
+    if (typeof ref === "function") ref(node);
+    else if (ref && "current" in ref) (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
+  };
   return (
     <div
-      ref={ref}
+      ref={mergedRef}
       data-sidebar="content"
       className={cn(
-        "flex min-h-0 flex-1 flex-col gap-2 overflow-auto group-data-[collapsible=icon]:overflow-hidden",
+        "flex min-h-0 flex-1 flex-col gap-2 overflow-auto scrollbar-reveal group-data-[collapsible=icon]:overflow-hidden",
         className,
       )}
       {...props}

@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/sidebar";
 import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
+import { resolveMediaUrl } from "@/utils/mediaUrl";
 import { categoryService } from "@/services/categoryService";
 import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
 import type { CategoryOption } from "@/types";
@@ -88,8 +89,11 @@ function CollapsibleSection({
 }
 
 export function Sidebar() {
-  const { state } = useSidebar();
+  const { state, isMobile, setOpenMobile } = useSidebar();
   const collapsed = state === "collapsed";
+  const closeMobileNav = () => {
+    if (isMobile) setOpenMobile(false);
+  };
   const { user, isAuthor } = useAuth();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -157,6 +161,7 @@ export function Sidebar() {
           <NavLink
             to={to}
             end={false}
+            onClick={closeMobileNav}
             className={cn(
               "transition-colors rounded-md",
               isActive
@@ -174,10 +179,11 @@ export function Sidebar() {
 
   return (
     <SidebarPrimitive collapsible="icon" className="border-r">
-      <SidebarContent className="scrollbar-thin">
+      <SidebarContent>
         <div className={cn("flex items-center gap-2 p-3 border-b border-sidebar-border", collapsed ? "justify-center px-0" : "px-3")}>
           <Link
             to="/home"
+            onClick={closeMobileNav}
             className={cn(
               "flex items-center gap-2 font-medium text-sidebar-foreground hover:text-sidebar-foreground/90 transition-colors",
               collapsed ? "p-2" : "min-w-0"
@@ -229,6 +235,7 @@ export function Sidebar() {
               <SidebarMenuButton asChild>
                 <Link
                   to="/home"
+                  onClick={closeMobileNav}
                   className={cn(
                     "transition-colors rounded-md",
                     location.pathname === "/home" && sort !== "history" && !homeCategorySlug
@@ -256,6 +263,7 @@ export function Sidebar() {
                   <SidebarMenuButton asChild>
                     <Link
                       to={`/home?category=${encodeURIComponent(c.slug)}`}
+                      onClick={closeMobileNav}
                       className={cn(
                         "transition-colors rounded-md",
                         catActive
@@ -283,8 +291,16 @@ export function Sidebar() {
         {user && (
           <div className={cn("mt-auto border-t p-3", collapsed && "flex flex-col items-center")}>
             <div className="flex items-center gap-3">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground/10">
-                <span className="text-xs font-medium">{user.name?.charAt(0)?.toUpperCase() || "U"}</span>
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground/10 overflow-hidden">
+                {resolveMediaUrl(user.avatar_url) ? (
+                  <img
+                    src={resolveMediaUrl(user.avatar_url)}
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span className="text-xs font-medium">{user.name?.charAt(0)?.toUpperCase() || "U"}</span>
+                )}
               </div>
               {!collapsed && (
                 <div className="min-w-0 flex-1">

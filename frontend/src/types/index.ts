@@ -413,6 +413,8 @@ export interface AuthorTrust {
   trust_score: number;
   trust_tier: TrustTier;
   domain: string;
+  /** When present (e.g. discovery feed), show photo instead of initial-only avatar. */
+  avatar_url?: string;
   doc_count: number;
   validated_claims: number;
   contested_claims: number;

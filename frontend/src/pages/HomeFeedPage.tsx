@@ -13,12 +13,14 @@ import { ThreadStatusPill } from "@/components/shared/ThreadStatusPill";
 import { DiscussionThreadCard } from "@/components/shared/DiscussionThreadCard";
 import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
-import { ChevronRight, Search, MessageSquare, Bookmark, Share2, Users, Zap, CheckCircle, ShieldCheck, Upload, AlertTriangle, Sparkles, Heart, ThumbsUp, ThumbsDown } from "lucide-react";
+import { ChevronRight, Search, MessageSquare, Bookmark, Users, Zap, CheckCircle, ShieldCheck, Upload, AlertTriangle, Sparkles, Heart, ThumbsUp, ThumbsDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
 import type { CategoryOption } from "@/types";
+import { KbStudioCard } from "@/components/knowledgebase/KbStudioCard";
+import { resolveMediaUrl } from "@/utils/mediaUrl";
 
 const CATEGORY_ALL_LABEL = "All";
 
@@ -402,71 +404,23 @@ export default function HomeFeedPage() {
       <div className="space-y-3">
         {section === "knowledgebases" && (
           <>
-            {filteredKnowledgebases.map((kb) => {
-              const trustNorm = Math.min(1, Math.max(0, (kb.trust_score ?? 0) / 100));
-              const up = kb.upvote_count ?? 0;
-              const down = kb.downvote_count ?? 0;
-              const netVotes = up - down;
-              const uid = String(user?.user_id ?? "").trim();
-              const ownerId = String(kb.owner_id ?? "").trim();
-              const isOwnKb = Boolean(uid && ownerId && uid === ownerId);
-              const voteBusy = voteBusyKbId === kb.kb_id;
-              return (
-                <div
-                  key={kb.kb_id}
-                  className="w-full rounded-xl border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex gap-3 sm:gap-4"
-                >
-                  <div
-                    className="flex flex-col items-center justify-center w-11 sm:w-12 shrink-0 gap-0.5 border-r border-border/60 pr-2 sm:pr-3"
-                    onClick={(e) => e.stopPropagation()}
-                    role="group"
-                    aria-label="Knowledge base votes"
-                  >
-                    <button
-                      type="button"
-                      disabled={voteBusy || isOwnKb}
-                      title={isOwnKb ? "You can't vote on your own KB" : kb.user_vote === "up" ? "Remove upvote" : "Upvote"}
-                      aria-pressed={kb.user_vote === "up"}
-                      onClick={(e) => handleFeedVote(e, kb, kb.user_vote === "up" ? "neutral" : "up")}
-                      className={cn(
-                        "rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:pointer-events-none",
-                        kb.user_vote === "up" && "text-primary bg-primary/10",
-                      )}
-                    >
-                      <ThumbsUp className="h-4 w-4" aria-hidden />
-                    </button>
-                    <span
-                      className="text-base sm:text-lg font-medium tabular-nums text-foreground leading-tight py-0.5"
-                      title={`${up} up · ${down} down`}
-                    >
-                      {netVotes}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={voteBusy || isOwnKb}
-                      title={isOwnKb ? "You can't vote on your own KB" : kb.user_vote === "down" ? "Remove downvote" : "Downvote"}
-                      aria-pressed={kb.user_vote === "down"}
-                      onClick={(e) => handleFeedVote(e, kb, kb.user_vote === "down" ? "neutral" : "down")}
-                      className={cn(
-                        "rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:pointer-events-none",
-                        kb.user_vote === "down" && "text-destructive bg-destructive/10",
-                      )}
-                    >
-                      <ThumbsDown className="h-4 w-4" aria-hidden />
-                    </button>
-                  </div>
-                  <button
-                    type="button"
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+              {filteredKnowledgebases.map((kb) => {
+                const trustNorm = Math.min(1, Math.max(0, (kb.trust_score ?? 0) / 100));
+                const up = kb.upvote_count ?? 0;
+                const down = kb.downvote_count ?? 0;
+                const netVotes = up - down;
+                const uid = String(user?.user_id ?? "").trim();
+                const ownerId = String(kb.owner_id ?? "").trim();
+                const isOwnKb = Boolean(uid && ownerId && uid === ownerId);
+                const voteBusy = voteBusyKbId === kb.kb_id;
+                return (
+                  <KbStudioCard
+                    key={kb.kb_id}
+                    kb={kb}
                     onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)}
-                    className="flex min-w-0 flex-1 gap-3 text-left"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-muted-foreground">
-                        {kb.domain || "General"} · {kb.owner_name || "Author"} · {formatDate(kb.updated_at)}
-                        {typeof kb.query_count === "number" ? ` · ${kb.query_count.toLocaleString()} queries` : null}
-                      </p>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                        <p className="font-medium text-foreground">{kb.name}</p>
+                    badges={
+                      <>
                         {kb.is_platform_trending ? (
                           <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-medium">
                             Trending
@@ -477,54 +431,81 @@ export default function HomeFeedPage() {
                             For you
                           </Badge>
                         ) : null}
+                      </>
+                    }
+                    footerSlot={
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-[11px] text-muted-foreground order-last sm:order-none">
+                          {kb.domain || "General"} · {kb.owner_name || "Author"} · {formatDate(kb.updated_at)}
+                          {typeof kb.query_count === "number" ? ` · ${kb.query_count.toLocaleString()} queries` : null} · Trust{" "}
+                          {(trustNorm * 100).toFixed(0)}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <div
+                            className="flex items-center gap-1 rounded-md border border-border/60 bg-muted/20 px-1 py-0.5"
+                            role="group"
+                            aria-label="Knowledge base votes"
+                          >
+                            <button
+                              type="button"
+                              disabled={voteBusy || isOwnKb}
+                              title={isOwnKb ? "You can't vote on your own KB" : kb.user_vote === "up" ? "Remove upvote" : "Upvote"}
+                              aria-pressed={kb.user_vote === "up"}
+                              onClick={(e) => handleFeedVote(e, kb, kb.user_vote === "up" ? "neutral" : "up")}
+                              className={cn(
+                                "rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:pointer-events-none",
+                                kb.user_vote === "up" && "text-primary bg-primary/10",
+                              )}
+                            >
+                              <ThumbsUp className="h-3.5 w-3.5" aria-hidden />
+                            </button>
+                            <span className="text-xs font-medium tabular-nums text-foreground min-w-[1.25rem] text-center" title={`${up} up · ${down} down`}>
+                              {netVotes}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={voteBusy || isOwnKb}
+                              title={isOwnKb ? "You can't vote on your own KB" : kb.user_vote === "down" ? "Remove downvote" : "Downvote"}
+                              aria-pressed={kb.user_vote === "down"}
+                              onClick={(e) => handleFeedVote(e, kb, kb.user_vote === "down" ? "neutral" : "down")}
+                              className={cn(
+                                "rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:pointer-events-none",
+                                kb.user_vote === "down" && "text-destructive bg-destructive/10",
+                              )}
+                            >
+                              <ThumbsDown className="h-3.5 w-3.5" aria-hidden />
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={(e) => handleFeedLike(e, kb)}
+                              disabled={likeBusyKbId === kb.kb_id}
+                              className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                              title={kb.is_liked ? "Unlike" : "Like"}
+                              aria-label={kb.is_liked ? "Unlike" : "Like"}
+                            >
+                              <Heart className={cn("h-4 w-4", kb.is_liked && "fill-destructive text-destructive")} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleFeedSave(e, kb)}
+                              disabled={saveBusyKbId === kb.kb_id}
+                              className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                              title={kb.is_saved ? "Remove from saved" : "Save"}
+                              aria-label={kb.is_saved ? "Remove from saved" : "Save"}
+                            >
+                              <Bookmark className={cn("h-4 w-4", kb.is_saved && "fill-primary text-primary")} />
+                            </button>
+                          </div>
+                          <span className="text-[11px] text-muted-foreground hidden sm:inline">Chat / save from KB page</span>
+                        </div>
                       </div>
-                      <div className="flex flex-wrap gap-1.5 mt-2">
-                        {(kb.tags ?? []).slice(0, 4).map((tag) => (
-                          <span key={tag} className="text-xs rounded-full border bg-muted px-2.5 py-0.5 text-muted-foreground">
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                      {kb.description && <p className="text-sm text-muted-foreground mt-2 line-clamp-2">{kb.description}</p>}
-                      <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
-                        <span className="flex items-center gap-1">
-                          <MessageSquare className="h-3 w-3" /> Chat
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Bookmark className="h-3 w-3" /> Save
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Share2 className="h-3 w-3" /> Share
-                        </span>
-                      </div>
-                    </div>
-                    <span className="shrink-0 self-center text-xs text-muted-foreground">Trust: {(trustNorm * 100).toFixed(0)}</span>
-                  </button>
-                  <div className="shrink-0 flex items-center gap-1 self-center" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      onClick={(e) => handleFeedLike(e, kb)}
-                      disabled={likeBusyKbId === kb.kb_id}
-                      className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-                      title={kb.is_liked ? "Unlike" : "Like"}
-                      aria-label={kb.is_liked ? "Unlike" : "Like"}
-                    >
-                      <Heart className={cn("h-4 w-4", kb.is_liked && "fill-destructive text-destructive")} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => handleFeedSave(e, kb)}
-                      disabled={saveBusyKbId === kb.kb_id}
-                      className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-                      title={kb.is_saved ? "Remove from saved" : "Save"}
-                      aria-label={kb.is_saved ? "Remove from saved" : "Save"}
-                    >
-                      <Bookmark className={cn("h-4 w-4", kb.is_saved && "fill-primary text-primary")} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                    }
+                  />
+                );
+              })}
+            </div>
             {filteredKnowledgebases.length === 0 && (
               <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
                 No knowledge bases match your filters. Try a different category or search.
@@ -567,8 +548,12 @@ export default function HomeFeedPage() {
                 className="w-full rounded-xl border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex gap-4"
               >
                 <div className="flex flex-col items-center justify-center w-12 shrink-0 text-muted-foreground">
-                  <div className="w-9 h-9 rounded-full bg-gradient-primary flex items-center justify-center shrink-0">
-                    <span className="text-xs font-medium text-white">{a.name?.[0] ?? "A"}</span>
+                  <div className="w-9 h-9 rounded-full bg-gradient-primary flex items-center justify-center shrink-0 overflow-hidden">
+                    {resolveMediaUrl(a.avatar_url) ? (
+                      <img src={resolveMediaUrl(a.avatar_url)} alt="" className="h-full w-full object-cover" loading="lazy" />
+                    ) : (
+                      <span className="text-xs font-medium text-white">{a.name?.[0] ?? "A"}</span>
+                    )}
                   </div>
                   <span className="text-lg font-medium text-foreground mt-2">{a.doc_count ?? 0}</span>
                   <span className="text-xs text-muted-foreground mt-0.5">docs</span>
