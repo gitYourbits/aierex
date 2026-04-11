@@ -155,8 +155,8 @@ export default function AboutPage() {
           <h2 id="support">Help &amp; contact</h2>
           <p>
             For product questions or partnerships, email{" "}
-            <a href="mailto:founders@xpert.app" className="text-foreground underline-offset-4 hover:underline">
-              founders@xpert.app
+            <a href="mailto:hello@xpertt.in" className="text-foreground underline-offset-4 hover:underline">
+              hello@xpertt.in
             </a>{" "}
             or use the contact form on the{" "}
             <Link to="/" className="text-foreground underline-offset-4 hover:underline">

@@ -89,19 +89,27 @@ export default function LandingPage() {
     setContactLoading(true);
     setContactMessage(null);
     try {
-      await contactService.submit({
+      const res = await contactService.submit({
         name: contactName.trim(),
         email: contactEmail.trim(),
         subject: contactSubject.trim(),
         content: contactContent.trim(),
       });
-      setContactMessage({ type: "success", text: "Thanks! We'll get back to you soon." });
-      setContactName("");
-      setContactEmail("");
-      setContactSubject("");
-      setContactContent("");
+      if (res.ok) {
+        setContactMessage({ type: "success", text: res.message });
+        setContactName("");
+        setContactEmail("");
+        setContactSubject("");
+        setContactContent("");
+      } else {
+        setContactMessage({ type: "error", text: res.message });
+      }
     } catch {
-      setContactMessage({ type: "error", text: "Something went wrong. You can email us at founders@xpert.app for now." });
+      setContactMessage({
+        type: "error",
+        text:
+          "Sorry, the mail message couldn't be sent right now, please email us on hello@xpertt.in instead, that always works",
+      });
     }
     setContactLoading(false);
   };
@@ -411,7 +419,7 @@ export default function LandingPage() {
           <a href="/#contact" className="tb-inline-link text-muted-foreground underline underline-offset-2">
             Contact us
           </a>
-          {" "}or email founders@xpert.app.
+          {" "}or email hello@xpertt.in.
         </p>
       </section>
 

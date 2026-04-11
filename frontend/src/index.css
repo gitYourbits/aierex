@@ -363,35 +363,29 @@
   }
 
   /*
-   * Public landing + auth bg: light = strong separable blue layers; dark = green success wash.
+   * Public landing + auth (unauth theme-blend): ambient color wash off in light and dark — neutral canvas.
+   * Orbs stay in DOM for layout; no fill. Starfield / page chrome unchanged elsewhere.
    */
   .landing-ambient-mesh {
-    background:
-      radial-gradient(ellipse 92% 58% at 48% -12%, hsl(var(--info) / 0.38), transparent 55%),
-      radial-gradient(ellipse 72% 52% at 108% 35%, hsl(215 62% 52% / 0.22), transparent 50%),
-      radial-gradient(ellipse 58% 48% at -6% 88%, hsl(220 55% 48% / 0.18), transparent 48%),
-      radial-gradient(ellipse 50% 42% at 72% 92%, hsl(var(--info) / 0.12), transparent 52%);
+    background: none;
   }
   .dark .landing-ambient-mesh {
-    background:
-      radial-gradient(ellipse 95% 60% at 50% -18%, hsl(var(--success) / 0.24), transparent 58%),
-      radial-gradient(ellipse 70% 52% at 108% 38%, hsl(var(--success) / 0.12), transparent 54%),
-      radial-gradient(ellipse 58% 48% at -10% 88%, hsl(var(--success) / 0.09), transparent 52%);
+    background: none;
   }
 
   .landing-ambient-hero-wash {
-    background: radial-gradient(ellipse 125% 78% at 50% -4%, hsl(var(--info) / 0.26), transparent 58%);
+    background: none;
   }
   .dark .landing-ambient-hero-wash {
-    background: radial-gradient(ellipse 130% 85% at 50% -8%, hsl(var(--success) / 0.14), transparent 60%);
+    background: none;
   }
 
   .landing-ambient-orb-a {
-    background: radial-gradient(circle, hsl(var(--info) / 0.52) 0%, hsl(var(--info) / 0.14) 42%, transparent 70%);
+    background: none;
     animation: landing-orb-drift-a 26s ease-in-out infinite;
   }
   .landing-ambient-orb-b {
-    background: radial-gradient(circle, hsl(var(--info) / 0.38) 0%, hsl(var(--info) / 0.09) 46%, transparent 72%);
+    background: none;
     animation: landing-orb-drift-b 32s ease-in-out infinite;
   }
   .landing-ambient-orb-floor {
@@ -399,10 +393,10 @@
   }
 
   .dark .landing-ambient-orb-a {
-    background: radial-gradient(circle, hsl(var(--success) / 0.28) 0%, hsl(var(--success) / 0.065) 42%, transparent 70%);
+    background: none;
   }
   .dark .landing-ambient-orb-b {
-    background: radial-gradient(circle, hsl(var(--success) / 0.19) 0%, hsl(var(--success) / 0.045) 46%, transparent 72%);
+    background: none;
   }
 
   @keyframes landing-orb-drift-a {
@@ -442,12 +436,12 @@
   }
 
   .landing-ambient-edge {
-    opacity: 0.92;
-    background: linear-gradient(90deg, transparent 4%, hsl(var(--info) / 0.55) 50%, transparent 96%);
+    opacity: 0;
+    background: none;
   }
   .dark .landing-ambient-edge {
-    opacity: 0.62;
-    background: linear-gradient(90deg, transparent 8%, hsl(var(--success) / 0.34) 50%, transparent 92%);
+    opacity: 0;
+    background: none;
   }
 
   /* Hero title: organic “gum” blobs — stronger read than page wash (hidden globally for now; remove base `display: none` when re-enabling). */

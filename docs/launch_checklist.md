@@ -17,7 +17,7 @@
 1) Start infrastructure:
 
 ```bash
-docker compose -f docker-compose.production.yml up -d
+docker compose -f docker-compose.production.yml --profile bundled-postgres up -d
 ```
 
 2) Verify containers:

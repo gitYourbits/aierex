@@ -78,6 +78,7 @@ from expertease.category_normalize import (
     slugify_category,
     thread_matches_category_slug,
 )
+from expertease.contact_mail import send_contact_submission
 from expertease.reader_personalization import (
     compute_reader_category_affinity,
     ensure_trend_snapshot,
@@ -328,7 +329,7 @@ def _seed_auth(state: "WebApiState") -> None:
         "t-001": {
             "tenant_id": "t-001",
             "name": "Xpert Labs",
-            "domain": "xpert.app",
+            "domain": "xpertt.in",
             "plan": "enterprise",
         },
         "t-002": {
@@ -342,7 +343,7 @@ def _seed_auth(state: "WebApiState") -> None:
         {
             "user_id": "u-001",
             "name": "Dr. Aisha Kowalski",
-            "email": "aisha@xpert.app",
+            "email": "aisha@xpertt.in",
             "tenant_id": "t-001",
             "role": "admin",
             "reputation_score": 94,
@@ -351,7 +352,7 @@ def _seed_auth(state: "WebApiState") -> None:
         {
             "user_id": "u-002",
             "name": "Marcus Chen",
-            "email": "marcus@xpert.app",
+            "email": "marcus@xpertt.in",
             "tenant_id": "t-001",
             "role": "author",
             "reputation_score": 82,
@@ -511,11 +512,14 @@ class IntentRouteBody(BaseModel):
     text: str
 
 
+_CONTACT_FORM_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
 class ContactBody(BaseModel):
-    name: str
-    email: str
-    subject: str
-    content: str
+    name: str = Field(..., min_length=1, max_length=200)
+    email: str = Field(..., min_length=3, max_length=254)
+    subject: str = Field(..., min_length=1, max_length=200)
+    content: str = Field(..., min_length=1, max_length=10000)
 
 
 @dataclass
@@ -4068,10 +4072,20 @@ def create_app() -> FastAPI:
         }
 
     @app.post("/api/public/contact")
-    def public_contact(body: ContactBody) -> Dict[str, Any]:
-        # Stub: backend for sending email to dev team is planned; for now accept and return success.
-        # TODO: validate email format, rate-limit, send to EXPERTEASE_CONTACT_EMAIL, optionally persist.
-        return {"ok": True, "message": "Thanks, we'll get back to you."}
+    def public_contact(body: ContactBody, request: Request) -> Dict[str, Any]:
+        """Accepts contact submissions; sends via SMTP when configured (see ``EXPERTEASE_SMTP_*``)."""
+        runtime: WebApiState = request.app.state.runtime
+        _apply_rate_limit(runtime, request, bucket="public.contact")
+        name = body.name.strip()
+        email = body.email.strip()
+        subject = body.subject.strip()
+        content = body.content.strip()
+        if not name or not email or not subject or not content:
+            raise HTTPException(status_code=400, detail="All fields are required")
+        if not _CONTACT_FORM_EMAIL_RE.match(email):
+            raise HTTPException(status_code=400, detail="Invalid email address")
+        result = send_contact_submission(name=name, email=email, subject=subject, content=content)
+        return {"ok": result.ok, "message": result.message}
 
     @app.post("/api/assistant/reader/ask")
     def reader_assistant_ask(body: AskBody, request: Request) -> Dict[str, Any]:

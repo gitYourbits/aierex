@@ -1,3 +1,5 @@
+# Postgres is optional on this host: enable profile `bundled-postgres` to run it here, or set
+# EXPERTEASE_POSTGRES_DSN to a managed / remote instance (see docs/vps_production_deployment_guide.md §3.6).
 services:
   redis:
     image: redis:7
@@ -13,7 +15,11 @@ services:
       timeout: 5s
       retries: 10
 
+  # With the default Compose project, enable profile `bundled-postgres` to run Postgres on this machine.
+  # For a managed / separately hosted database, omit that profile and set EXPERTEASE_POSTGRES_DSN (see VPS deployment guide).
   postgres:
+    profiles:
+      - bundled-postgres
     image: postgres:16
     container_name: expertease-postgres
     environment:
@@ -76,10 +82,11 @@ services:
       EXPERTEASE_OCR_PROVIDER: local_ocr
       EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE: hybrid
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
+        required: false
     ports:
       - "8000:8000"
     healthcheck:
@@ -107,10 +114,11 @@ services:
       EXPERTEASE_OCR_ENABLED: "true"
       EXPERTEASE_OCR_PROVIDER: local_ocr
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
+        required: false
 
 volumes:
   postgres_data:

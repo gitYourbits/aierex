@@ -53,7 +53,7 @@ class AuthSystemTests(unittest.TestCase):
         # Human login path (bearer token)
         login = client.post(
             "/api/auth/login",
-            json={"email": "aisha@xpert.app", "password": "demo12345"},
+            json={"email": "aisha@xpertt.in", "password": "demo12345"},
         )
         self.assertEqual(login.status_code, 200)
         bearer = {"Authorization": f"Bearer {login.json()['access_token']}", "x-tenant-id": "t-001"}
@@ -240,7 +240,7 @@ class AuthSystemTests(unittest.TestCase):
 
         author_login = client.post(
             "/api/auth/login",
-            json={"email": "aisha@xpert.app", "password": "demo12345"},
+            json={"email": "aisha@xpertt.in", "password": "demo12345"},
         )
         self.assertEqual(author_login.status_code, 200)
         author_headers = {"Authorization": f"Bearer {author_login.json()['access_token']}", "x-tenant-id": "t-001"}
@@ -352,7 +352,7 @@ class AuthSystemTests(unittest.TestCase):
 
         login = client.post(
             "/api/auth/login",
-            json={"email": "aisha@xpert.app", "password": "demo12345"},
+            json={"email": "aisha@xpertt.in", "password": "demo12345"},
         )
         headers = {"Authorization": f"Bearer {login.json()['access_token']}", "x-tenant-id": "t-001"}
 
@@ -408,7 +408,7 @@ class AuthSystemTests(unittest.TestCase):
 
         login = client.post(
             "/api/auth/login",
-            json={"email": "marcus@xpert.app", "password": "demo12345"},
+            json={"email": "marcus@xpertt.in", "password": "demo12345"},
         )
         self.assertEqual(login.status_code, 200)
         headers = {"Authorization": f"Bearer {login.json()['access_token']}", "x-tenant-id": "t-001"}

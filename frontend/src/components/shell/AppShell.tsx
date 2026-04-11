@@ -45,13 +45,18 @@ export function AppShell() {
               )}
             >
               <TopBar />
-              <BetaBanner />
               <div className="flex flex-1 min-h-0 min-w-0">
                 <div
                   className="flex-1 min-w-0 min-h-0 flex flex-col"
                   id="main-content"
                   aria-label="Main content"
                 >
+                  {/* Beta notice only spans the main column — not the right sidebar rail */}
+                  <div className="flex min-w-0 shrink-0 justify-center px-2 sm:px-4">
+                    <div className="w-full min-w-0 max-w-3xl">
+                      <BetaBanner />
+                    </div>
+                  </div>
                   <div
                     ref={mainScrollRef}
                     className={cn(

@@ -77,7 +77,7 @@ export function PublicSiteFooter({ variant = "solid", landingExtras = false }: P
         </div>
         <div className="space-y-2">
           <p className={labelClass}>Company</p>
-          <a href="mailto:founders@xpert.app" className="block text-muted-foreground hover:text-foreground transition-colors">
+          <a href="mailto:hello@xpertt.in" className="block text-muted-foreground hover:text-foreground transition-colors">
             Contact
           </a>
         </div>

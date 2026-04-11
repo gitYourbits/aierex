@@ -13,7 +13,7 @@ Use this runbook for a full local setup with async ingestion, Redis worker, Post
 From repo root:
 
 ```bash
-docker compose -f docker-compose.production.yml up -d postgres redis
+docker compose -f docker-compose.production.yml --profile bundled-postgres up -d postgres redis
 ```
 
 Optional (if you also need legacy graph/vector experiments):

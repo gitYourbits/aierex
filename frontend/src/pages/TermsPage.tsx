@@ -79,8 +79,8 @@ export default function TermsPage() {
           <h2>9. Contact</h2>
           <p>
             Questions about this placeholder:{" "}
-            <a href="mailto:founders@xpert.app" className="text-foreground underline-offset-4 hover:underline">
-              founders@xpert.app
+            <a href="mailto:hello@xpertt.in" className="text-foreground underline-offset-4 hover:underline">
+              hello@xpertt.in
             </a>
             . Product context: see the{" "}
             <Link to="/about" className="text-foreground underline-offset-4 hover:underline">

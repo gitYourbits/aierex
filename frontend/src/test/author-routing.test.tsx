@@ -38,7 +38,7 @@ describe("top bar platform assistant entry", () => {
     authServiceMock.getCurrentUser.mockReturnValue({
       user_id: "u-002",
       name: "Marcus Chen",
-      email: "marcus@xpert.app",
+      email: "marcus@xpertt.in",
       role: "author",
       tenant_id: "t-001",
       reputation_score: 82,

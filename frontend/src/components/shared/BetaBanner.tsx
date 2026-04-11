@@ -3,16 +3,6 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-const STORAGE_KEY = "xpert_beta_banner_dismissed";
-
-function readDismissed(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
 type BetaBannerProps = {
   /** Slightly more readable type on marketing / unauth landing (still compact). */
   marketing?: boolean;
@@ -22,17 +12,14 @@ const BETA_COPY =
   "Beta. Some UI areas are placeholders or simplified, but core journeys and logical flows run against the live backend end-to-end.";
 
 /**
- * Beta line — warning-colored text only; optional larger type on marketing pages; dismiss persists per browser.
+ * Beta line — warning-colored text only; optional larger type on marketing pages.
+ * Dismiss is in-memory only: a full page refresh (F5, revisit via URL bar) shows the banner again.
+ * Client-side SPA navigation without reload keeps it hidden until the next full load.
  */
 export function BetaBanner({ marketing }: BetaBannerProps) {
-  const [dismissed, setDismissed] = useState(() => (typeof window !== "undefined" ? readDismissed() : false));
+  const [dismissed, setDismissed] = useState(false);
 
   const dismiss = useCallback(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, "1");
-    } catch {
-      /* ignore quota / private mode */
-    }
     setDismissed(true);
   }, []);
 

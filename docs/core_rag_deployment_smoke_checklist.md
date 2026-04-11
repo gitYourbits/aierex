@@ -5,7 +5,7 @@ Use this checklist after deploying API + worker + Redis + PostgreSQL in producti
 ## 1) Boot Services
 
 - Run infrastructure and services:
-  - `docker compose -f docker-compose.production.yml up -d`
+  - `docker compose -f docker-compose.production.yml --profile bundled-postgres up -d`
 - Confirm containers are healthy:
   - `docker compose -f docker-compose.production.yml ps`
 

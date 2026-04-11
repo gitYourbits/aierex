@@ -13,7 +13,7 @@ This page is intentionally concise and points to the current non-redundant runbo
 ## Fast path commands
 
 ```bash
-docker compose -f docker-compose.production.yml up -d
+docker compose -f docker-compose.production.yml --profile bundled-postgres up -d
 python -m pip install -e .
 python scripts/run_migrations.py
 python -m uvicorn expertease.web_api:app --host 127.0.0.1 --port 8000
