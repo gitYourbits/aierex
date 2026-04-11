@@ -14,6 +14,8 @@ import {
   ChevronDown,
   ChevronRight,
   BookOpen,
+  Info,
+  FileText,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import {
@@ -120,7 +122,11 @@ export function Sidebar() {
   const sort = searchParams.get("sort") ?? null;
   const homeCategorySlug = (searchParams.get("category") ?? "").trim().toLowerCase();
   const activeId =
-    path === "/home"
+    path === "/about"
+      ? "about"
+      : path === "/terms"
+        ? "terms"
+        : path === "/home"
       ? sort === "history"
         ? "home:history"
         : "home"
@@ -198,6 +204,8 @@ export function Sidebar() {
           <SidebarMenu>
             {link("/home", "home", Home, "Home")}
             {link("/home?sort=history", "home:history", History, "History")}
+            {link("/about", "about", Info, "About")}
+            {link("/terms", "terms", FileText, "Terms")}
           </SidebarMenu>
         </CollapsibleSection>
 

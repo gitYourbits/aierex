@@ -17,6 +17,8 @@ export function AuthenticatedFooter() {
           <Link to="/knowledgebases" className="block text-muted-foreground hover:text-foreground transition-colors">Knowledge bases</Link>
           <Link to="/community" className="block text-muted-foreground hover:text-foreground transition-colors">Discussions</Link>
           <Link to="/chats" className="block text-muted-foreground hover:text-foreground transition-colors">Chats</Link>
+          <Link to="/about" className="block text-muted-foreground hover:text-foreground transition-colors">About</Link>
+          <Link to="/terms" className="block text-muted-foreground hover:text-foreground transition-colors">Terms</Link>
         </div>
         <div className="space-y-2">
           <p className="text-xs font-medium text-foreground">For you</p>

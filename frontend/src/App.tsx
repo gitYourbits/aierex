@@ -40,6 +40,8 @@ import LoginPage from "./pages/LoginPage";
 import SignupPage from "./pages/SignupPage";
 import LandingPage from "./pages/LandingPage";
 import ExploreAuthorsPage from "./pages/ExploreAuthorsPage";
+import AboutPage from "./pages/AboutPage";
+import TermsPage from "./pages/TermsPage";
 import PublicAuthorPage from "./pages/PublicAuthorPage";
 import { authService } from "@/services/authService";
 
@@ -79,6 +81,8 @@ const ROUTE_TITLE: Record<string, string> = {
   saved: "Saved",
   trust: "Trust",
   discussions: "Discussions",
+  about: "About",
+  terms: "Terms & conditions",
 };
 
 function DocumentTitle() {
@@ -131,6 +135,8 @@ const App = () => {
                 />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/signup" element={<SignupPage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/terms" element={<TermsPage />} />
                 <Route
                   element={
                     <RequireAuth>

@@ -12,6 +12,7 @@ import { useShellChrome } from "@/contexts/ShellChromeContext";
 import { isChatShellPath } from "@/lib/chatShellPaths";
 import { useScrollbarReveal } from "@/hooks/useScrollbarReveal";
 import { cn } from "@/lib/utils";
+import { BetaBanner } from "@/components/shared/BetaBanner";
 
 export function AppShell() {
   const location = useLocation();
@@ -44,6 +45,7 @@ export function AppShell() {
               )}
             >
               <TopBar />
+              <BetaBanner />
               <div className="flex flex-1 min-h-0 min-w-0">
                 <div
                   className="flex-1 min-w-0 min-h-0 flex flex-col"

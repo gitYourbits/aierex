@@ -1,0 +1,84 @@
+import { Link } from "react-router-dom";
+import { BookOpen, Moon, Sun } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useTheme } from "@/lib/theme";
+import { useAuth } from "@/hooks/useAuth";
+import { cn } from "@/lib/utils";
+
+type HeaderVariant = "solid" | "blend";
+
+export function PublicSiteHeader({ variant = "solid" }: { variant?: HeaderVariant }) {
+  const { theme, setTheme } = useTheme();
+  const { isAuthenticated } = useAuth();
+  const isDark = theme === "dark";
+
+  return (
+    <header
+      className={cn(
+        "sticky top-0 z-20 border-b backdrop-blur-xl",
+        variant === "blend"
+          ? "border-border/50 dark:border-border/45 bg-background/52 dark:bg-background/48 supports-[backdrop-filter]:bg-background/46 supports-[backdrop-filter]:dark:bg-background/42"
+          : "border-border/60 bg-background/95 supports-[backdrop-filter]:bg-background/90 dark:border-border/50",
+      )}
+    >
+      <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-3 px-4">
+        <Link
+          to="/"
+          className="inline-flex shrink-0 items-center gap-2 text-[13px] font-medium tracking-[-0.02em] text-foreground"
+        >
+          <BookOpen className="h-[17px] w-[17px] opacity-90" aria-hidden />
+          Xpert
+        </Link>
+        <nav className="hidden min-w-0 items-center gap-1 sm:flex sm:gap-2" aria-label="Site">
+          <Link
+            to="/about"
+            className="rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          >
+            About
+          </Link>
+          <Link
+            to="/terms"
+            className="rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          >
+            Terms
+          </Link>
+          <Link
+            to="/explore/authors"
+            className="rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          >
+            Explore
+          </Link>
+        </nav>
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9"
+            aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+            onClick={() => setTheme(isDark ? "light" : "dark")}
+          >
+            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
+          {isAuthenticated ? (
+            <Button asChild size="sm" className="h-9">
+              <Link to="/home">Open app</Link>
+            </Button>
+          ) : (
+            <>
+              <Link to="/login">
+                <Button variant="ghost" size="sm" className="h-9">
+                  Log in
+                </Button>
+              </Link>
+              <Link to="/signup">
+                <Button size="sm" className="h-9">
+                  Sign up
+                </Button>
+              </Link>
+            </>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}

@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { BookOpen, ArrowRight, Send, AlertTriangle, Moon, Sun, ChevronUp, ChevronDown, MessageSquare, Mail } from "lucide-react";
+import { BookOpen, ArrowRight, Send, AlertTriangle, ChevronUp, ChevronDown, MessageSquare, Mail } from "lucide-react";
 import { authService } from "@/services/authService";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { queryService } from "@/services/queryService";
 import { contactService } from "@/services/contactService";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { BetaBanner } from "@/components/shared/BetaBanner";
+import { PublicSiteFooter } from "@/components/layout/PublicSiteFooter";
+import { PublicSiteHeader } from "@/components/layout/PublicSiteHeader";
 import { useTheme } from "@/lib/theme";
 import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
@@ -41,7 +44,7 @@ type PublicLandingData = {
 
 export default function LandingPage() {
   const navigate = useNavigate();
-  const { theme, setTheme } = useTheme();
+  const { theme } = useTheme();
   const [landing, setLanding] = useState<PublicLandingData>({});
   const [guideQuery, setGuideQuery] = useState("");
   const [guideAnswer, setGuideAnswer] = useState("");
@@ -54,14 +57,9 @@ export default function LandingPage() {
   const [contactMessage, setContactMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const isAuthenticated = authService.isAuthenticated();
-  if (authService.isAuthenticated()) {
-    const user = authService.getCurrentUser();
-    return <Navigate to="/home" replace />;
-  }
 
   useEffect(() => {
     if (isAuthenticated) {
-      const user = authService.getCurrentUser();
       navigate("/home", { replace: true });
       return;
     }
@@ -111,7 +109,7 @@ export default function LandingPage() {
   const hasSeeded = landing.hot_kbs?.some((kb) => kb.tags?.includes("seeded"));
 
   if (isAuthenticated) {
-    return null;
+    return <Navigate to="/home" replace />;
   }
 
   const landingCard =
@@ -121,25 +119,8 @@ export default function LandingPage() {
     <div className="theme-blend-page landing-page-root relative min-h-screen bg-background text-foreground">
       <AmbientLandingBackground isDark={theme === "dark"} />
       <div className="relative z-10">
-      <header className="sticky top-0 z-20 border-b border-border/50 dark:border-border/45 bg-background/52 dark:bg-background/48 backdrop-blur-xl supports-[backdrop-filter]:bg-background/46 supports-[backdrop-filter]:dark:bg-background/42">
-        <div className="max-w-6xl mx-auto flex items-center justify-between h-14 px-4">
-          <div className="flex items-center gap-2 text-[13px] font-medium tracking-[-0.02em] text-foreground">
-            <BookOpen className="h-[17px] w-[17px] opacity-90" aria-hidden /> Xpert
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            >
-              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </Button>
-            <Link to="/login"><Button variant="ghost" size="sm">Log in</Button></Link>
-            <Link to="/signup"><Button size="sm">Sign up</Button></Link>
-          </div>
-        </div>
-      </header>
+      <PublicSiteHeader variant="blend" />
+      <BetaBanner />
 
       {/* Hero */}
       <section className="max-w-4xl mx-auto text-center py-16 md:py-24 px-4 motion-safe:animate-fade-in">
@@ -518,40 +499,7 @@ export default function LandingPage() {
         </section>
       )}
 
-      {/* Footer */}
-      <footer className="border-t border-border/50 dark:border-border/45 bg-background/52 dark:bg-background/48 backdrop-blur-xl supports-[backdrop-filter]:bg-background/46 supports-[backdrop-filter]:dark:bg-background/42">
-        <div className="max-w-6xl mx-auto px-4 py-10 grid grid-cols-2 md:grid-cols-4 gap-6 text-[11px] leading-relaxed">
-          <div className="space-y-2">
-            <p className="text-[13px] font-medium text-foreground tracking-tight">Xpert</p>
-            <p className="text-[11px] text-muted-foreground">
-              Trusted knowledge execution for authors, readers, and evidence-first collaboration.
-            </p>
-          </div>
-          <div className="space-y-2">
-            <p className="text-[11px] font-medium text-foreground tracking-wide uppercase text-muted-foreground">Product</p>
-            <Link to="/" className="tb-inline-link text-muted-foreground">Home</Link>
-            <Link to="/explore/authors" className="tb-inline-link text-muted-foreground">Explore authors</Link>
-            <Link to="/#explore-categories" className="tb-inline-link text-muted-foreground">Categories</Link>
-            <Link to="/#how-it-works" className="tb-inline-link text-muted-foreground">How it works</Link>
-            <Link to="/#faq" className="tb-inline-link text-muted-foreground">FAQ</Link>
-          </div>
-          <div className="space-y-2">
-            <p className="text-[11px] font-medium text-foreground tracking-wide uppercase text-muted-foreground">For Readers</p>
-            <Link to="/signup" className="tb-inline-link text-muted-foreground">Get started</Link>
-            <Link to="/login" className="tb-inline-link text-muted-foreground">Log in</Link>
-            <Link to="/explore/authors" className="tb-inline-link text-muted-foreground">Explore authors</Link>
-          </div>
-          <div className="space-y-2">
-            <p className="text-[11px] font-medium text-foreground tracking-wide uppercase text-muted-foreground">For Authors</p>
-            <Link to="/signup" className="tb-inline-link text-muted-foreground">Become an author</Link>
-          </div>
-          <div className="space-y-2">
-            <p className="text-[11px] font-medium text-foreground tracking-wide uppercase text-muted-foreground">Company</p>
-            <Link to="/#contact" className="tb-inline-link text-muted-foreground">Contact</Link>
-            <a href="mailto:founders@xpert.app" className="tb-inline-link text-muted-foreground">Email us</a>
-          </div>
-        </div>
-      </footer>
+      <PublicSiteFooter variant="blend" landingExtras />
       </div>
     </div>
   );
