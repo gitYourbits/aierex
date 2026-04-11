@@ -1,4 +1,13 @@
-import type { Knowledgebase, KBDocument, KBIngestionEvent, LinkedAuthor, PublicAuthorCard, Thread, TrustSignal } from "@/types";
+import type {
+  Knowledgebase,
+  KBDocument,
+  KBDocumentDetail,
+  KBIngestionEvent,
+  LinkedAuthor,
+  PublicAuthorCard,
+  Thread,
+  TrustSignal,
+} from "@/types";
 import { apiClient } from "./apiClient";
 import { getOrCreateViewerFingerprint } from "@/utils/viewerFingerprint";
 
@@ -93,6 +102,13 @@ export const knowledgebaseService = {
   getDocuments: async (kb_id: string): Promise<KBDocument[]> => {
     ensureBackend();
     return apiClient.get<KBDocument[]>(`/knowledgebases/${kb_id}/documents`);
+  },
+  /** Full extracted text + KB metadata; same visibility rules as the document list. */
+  getDocument: async (kb_id: string, doc_id: string): Promise<KBDocumentDetail> => {
+    ensureBackend();
+    return apiClient.get<KBDocumentDetail>(
+      `/knowledgebases/${encodeURIComponent(kb_id)}/documents/${encodeURIComponent(doc_id)}`,
+    );
   },
   getIngestionHistory: async (kb_id: string): Promise<KBIngestionEvent[]> => {
     ensureBackend();

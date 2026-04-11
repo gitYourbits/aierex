@@ -222,9 +222,35 @@ export interface KBDocument {
   ingested_at?: string;
   page_count?: number;
   chunk_count?: number;
+  /** PageIndex / metadata short lines (list API; full text is on the document detail endpoint). */
+  description?: string;
+  summary?: string;
+  content_type?: string | null;
+  created_at?: string;
+  updated_at?: string;
   /** Set when upload uses async Redis ingestion; poll document list or job API for completion. */
   job_id?: string;
   ingestion_mode?: "async";
+}
+
+/** KB context returned with `GET /knowledgebases/:kb_id/documents/:doc_id`. */
+export interface KBDocumentKbContext {
+  kb_id: string;
+  name: string;
+  owner_id: string;
+  owner_name: string;
+  domain: string;
+}
+
+/** Full document for the reader/author document viewer (includes extracted text). */
+export interface KBDocumentDetail extends KBDocument {
+  description: string;
+  summary: string;
+  extracted_text: string;
+  extraction_status?: string;
+  extracted_char_count?: number;
+  index_warning?: string | null;
+  kb: KBDocumentKbContext;
 }
 
 export interface KBIngestionEvent {

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
+import { ShellChromeProvider } from "@/contexts/ShellChromeContext";
 import { ThemeProvider } from "@/lib/theme";
 import { AuthProvider } from "@/hooks/useAuth";
 import AuthorDashboardPage from "./pages/AuthorDashboardPage";
@@ -14,6 +15,7 @@ import ReaderFeedPage from "./pages/ReaderFeedPage";
 import HomeFeedPage from "./pages/HomeFeedPage";
 import KnowledgebasesPage from "./pages/KnowledgebasesPage";
 import KBDetailPage from "./pages/KBDetailPage";
+import KBDocumentDetailPage from "./pages/KBDocumentDetailPage";
 import NewKBPage from "./pages/NewKBPage";
 import QueryStudioPage from "./pages/QueryStudioPage";
 import ChatListPage from "./pages/ChatListPage";
@@ -132,7 +134,9 @@ const App = () => {
                 <Route
                   element={
                     <RequireAuth>
-                      <AppShell />
+                      <ShellChromeProvider>
+                        <AppShell />
+                      </ShellChromeProvider>
                     </RequireAuth>
                   }
                 >
@@ -164,6 +168,7 @@ const App = () => {
                       </RequireAuthorStudio>
                     }
                   />
+                  <Route path="/knowledgebases/:kb_id/documents/:doc_id" element={<KBDocumentDetailPage />} />
                   <Route path="/knowledgebases/:kb_id" element={<KBDetailPage />} />
                   <Route path="/community" element={<CommunityPage />} />
                   <Route path="/community/:thread_id" element={<ThreadDetailPage />} />

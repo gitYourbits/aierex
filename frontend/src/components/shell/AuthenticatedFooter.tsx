@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 
 export function AuthenticatedFooter() {
   return (
-    <footer className="border-t bg-background mt-auto">
+    <footer className="border-t bg-background/95 backdrop-blur-sm supports-[backdrop-filter]:bg-background/80 shrink-0">
       <div className="max-w-6xl mx-auto px-4 py-8 grid grid-cols-2 md:grid-cols-4 gap-6 text-xs">
         <div className="space-y-2">
           <p className="text-sm font-medium text-foreground">Xpert</p>

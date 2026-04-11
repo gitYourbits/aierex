@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useScrollbarReveal } from "@/hooks/useScrollbarReveal";
-import { MessageCircle, Users } from "lucide-react";
+import { MessageCircle, PanelRightClose, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useShellChrome } from "@/contexts/ShellChromeContext";
 import { subscriptionService } from "@/services/subscriptionService";
 import { categoryService } from "@/services/categoryService";
 import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
 import type { CategoryOption, Subscription } from "@/types";
 
 export function RightSidebar() {
+  const { toggleHomeRightSidebar } = useShellChrome();
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([]);
   const navigate = useNavigate();
@@ -28,8 +30,22 @@ export function RightSidebar() {
   return (
     <aside
       ref={scrollRef}
-      className="hidden lg:flex flex-col w-72 shrink-0 border-l bg-sidebar text-sidebar-foreground p-4 space-y-6 overflow-y-auto scrollbar-reveal"
+      className="hidden lg:flex flex-col w-72 shrink-0 min-h-0 border-l bg-sidebar text-sidebar-foreground p-4 space-y-6 overflow-y-auto scrollbar-reveal"
     >
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-sidebar-border shrink-0">
+        <span className="text-xs font-medium text-sidebar-foreground/90">Home panel</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 shrink-0 text-sidebar-foreground"
+          aria-label="Hide right sidebar"
+          title="Hide right sidebar"
+          onClick={() => toggleHomeRightSidebar()}
+        >
+          <PanelRightClose className="h-4 w-4" />
+        </Button>
+      </div>
       <section className="rounded-xl border bg-card p-4 space-y-3">
         <div className="flex items-center gap-2">
           <MessageCircle className="h-5 w-5 text-primary" />

@@ -1,6 +1,19 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Search, Sun, Moon, LogOut, Settings, User, Bell, MessageCircle, ChevronDown, Home } from "lucide-react";
+import {
+  Search,
+  Sun,
+  Moon,
+  LogOut,
+  Settings,
+  User,
+  Bell,
+  MessageCircle,
+  ChevronDown,
+  Home,
+  PanelRightClose,
+  PanelRightOpen,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -16,6 +29,7 @@ import { authService } from "@/services/authService";
 import { useNotificationUnread } from "@/hooks/useNotificationUnread";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { useChatRailLayout } from "@/contexts/ChatRailLayoutContext";
+import { useShellChrome } from "@/contexts/ShellChromeContext";
 import { isChatShellPath } from "@/lib/chatShellPaths";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
 
@@ -27,7 +41,9 @@ export function TopBar() {
   const location = useLocation();
   const { isMobile } = useSidebar();
   const chatRail = useChatRailLayout();
+  const { homeRightSidebarOpen, toggleHomeRightSidebar, isHomeRightRailApplicable } = useShellChrome();
   const isChatLayout = isChatShellPath(location.pathname);
+  const showMainSidebarTrigger = !isChatLayout && (isMobile || location.pathname === "/home");
   const unreadNotifications = useNotificationUnread(40000);
   const avatarSrc = resolveMediaUrl(user?.avatar_url);
   const searchPlaceholder = "Ask the platform assistant about Xpert and your activity…";
@@ -61,8 +77,8 @@ export function TopBar() {
             <Home className="h-4 w-4" />
           </Button>
         ) : null}
-        {isMobile && !isChatLayout ? (
-          <SidebarTrigger className="shrink-0 h-9 w-9" aria-label="Open navigation menu" />
+        {showMainSidebarTrigger ? (
+          <SidebarTrigger className="shrink-0 h-9 w-9" aria-label="Toggle navigation sidebar" />
         ) : null}
         {isMobile && isChatLayout && chatRail ? (
           <Button
@@ -111,6 +127,20 @@ export function TopBar() {
 
           <div className="w-px h-6 bg-border mx-1 shrink-0" aria-hidden />
 
+          {isHomeRightRailApplicable && !isChatLayout ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="hidden lg:flex shrink-0 h-9 w-9"
+              aria-label={homeRightSidebarOpen ? "Hide Home sidebar" : "Show Home sidebar"}
+              aria-pressed={homeRightSidebarOpen}
+              title={homeRightSidebarOpen ? "Hide right sidebar" : "Show right sidebar"}
+              onClick={() => toggleHomeRightSidebar()}
+            >
+              {homeRightSidebarOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             size="icon"

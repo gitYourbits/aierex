@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { authService } from "@/services/authService";
 import { getOrCreateViewerFingerprint } from "@/utils/viewerFingerprint";
@@ -15,7 +15,7 @@ import { SkeletonList } from "@/components/shared/StateComponents";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare, Heart, Bookmark, ThumbsUp, ThumbsDown } from "lucide-react";
+import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare, Heart, Bookmark, ThumbsUp, ThumbsDown, ChevronRight } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
 
@@ -38,6 +38,13 @@ const docStatusConfig = {
 function docStatusAppearance(status: string | undefined) {
   const key = (status ?? "").trim().toLowerCase();
   return docStatusConfig[key] ?? docStatusConfig.pending;
+}
+
+/** List card blurb: PageIndex-backed summary/description from the documents API. */
+function documentListSnippet(doc: KBDocument): string {
+  const raw = (doc.summary || doc.description || "").trim();
+  if (!raw) return "";
+  return raw.length > 220 ? `${raw.slice(0, 217)}…` : raw;
 }
 
 /** Document rows still waiting on async worker or in-flight indexing. */
@@ -631,21 +638,38 @@ export default function KBDetailPage() {
               const tags = Array.isArray(doc.tags) ? doc.tags : [];
               const ft = (doc.file_type ?? "file").toUpperCase();
               const sizeKb = typeof doc.file_size_kb === "number" && doc.file_size_kb > 0 ? doc.file_size_kb : 1;
+              const snippet = documentListSnippet(doc);
               return (
-                <div key={doc.doc_id} className="flex items-center gap-4 rounded-lg border bg-card p-4">
-                  <FileText className="h-5 w-5 text-muted-foreground shrink-0" />
+                <Link
+                  key={doc.doc_id}
+                  to={`/knowledgebases/${kb_id}/documents/${encodeURIComponent(doc.doc_id)}`}
+                  className="flex items-start gap-4 rounded-lg border bg-card p-4 text-left transition-colors hover:border-primary/40 hover:bg-primary/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <FileText className="h-5 w-5 text-muted-foreground shrink-0 mt-0.5" aria-hidden />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{doc.title}</p>
-                    <p className="text-xs text-muted-foreground">{ft} · {sizeKb}KB{doc.page_count ? ` · ${doc.page_count} pages` : ""}</p>
+                    <p className="text-sm font-medium text-foreground">{doc.title}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {ft} · {sizeKb}KB{doc.page_count ? ` · ${doc.page_count} pages` : ""}
+                    </p>
+                    {snippet ? (
+                      <p className="text-xs text-muted-foreground mt-2 line-clamp-3 leading-relaxed">{snippet}</p>
+                    ) : null}
                   </div>
-                  {tags.map((t) => (
-                    <span key={t} className="hidden md:inline text-xs bg-muted px-2 py-0.5 rounded-full text-muted-foreground">{t}</span>
-                  ))}
-                  <div className={cn("flex items-center gap-1.5 text-xs font-medium shrink-0", st.color)}>
-                    <StatusIcon className={cn("h-4 w-4", spin && "animate-spin")} />
-                    {st.label}
+                  <div className="flex flex-col items-end gap-2 shrink-0">
+                    <div className="hidden sm:flex flex-wrap justify-end gap-1 max-w-[10rem]">
+                      {tags.map((t) => (
+                        <span key={t} className="text-[10px] bg-muted px-2 py-0.5 rounded-full text-muted-foreground">
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                    <div className={cn("flex items-center gap-1.5 text-xs font-medium", st.color)}>
+                      <StatusIcon className={cn("h-4 w-4", spin && "animate-spin")} />
+                      {st.label}
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-muted-foreground hidden sm:block" aria-hidden />
                   </div>
-                </div>
+                </Link>
               );
             })}
           </div>

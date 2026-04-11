@@ -2451,6 +2451,14 @@ def _core_store_row_to_runtime_document(row: Dict[str, Any]) -> Dict[str, Any]:
     except (TypeError, ValueError):
         extracted_char_count = len(extracted_text)
     ingested_at = str(meta.get("uploaded_at") or row.get("created_at") or "")
+    desc_m = str(meta.get("description") or "").strip()
+    summ_m = str(meta.get("summary") or "").strip()
+    desc_pi = str(pin.get("doc_description") or "").strip()
+    summ_pi = str(pin.get("doc_summary") or "").strip()
+    description = desc_m or desc_pi
+    summary = summ_m or summ_pi
+    ct_raw = row.get("content_type")
+    content_type_val = str(ct_raw) if ct_raw is not None and str(ct_raw).strip() else None
     return {
         "doc_id": doc_id,
         "kb_id": kb_id,
@@ -2466,6 +2474,80 @@ def _core_store_row_to_runtime_document(row: Dict[str, Any]) -> Dict[str, Any]:
         "extracted_char_count": extracted_char_count,
         "index_warning": ext.get("warning"),
         "pageindex": pin,
+        "description": description,
+        "summary": summary,
+        "content_type": content_type_val,
+        "created_at": str(row.get("created_at") or ""),
+        "updated_at": str(row.get("updated_at") or ""),
+    }
+
+
+def _public_kb_document_list_item(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Strip heavy / sensitive fields; ensure list API exposes description + summary only."""
+    out = dict(doc)
+    out.pop("extracted_text", None)
+    pin = out.pop("pageindex", None)
+    if isinstance(pin, dict):
+        if not str(out.get("description") or "").strip():
+            out["description"] = str(pin.get("doc_description") or "").strip()
+        if not str(out.get("summary") or "").strip():
+            out["summary"] = str(pin.get("doc_summary") or "").strip()
+    return out
+
+
+def _kb_document_detail_payload(
+    doc: Dict[str, Any],
+    kb: Optional[Dict[str, Any]],
+    *,
+    content_type: Optional[str] = None,
+    created_at: str = "",
+    updated_at: str = "",
+) -> Dict[str, Any]:
+    """Reader-safe document view: full extracted text + KB context; no pageindex blob."""
+    kb = kb or {}
+    d = dict(doc)
+    pin = d.get("pageindex") if isinstance(d.get("pageindex"), dict) else {}
+    desc = str(d.get("description") or pin.get("doc_description") or "").strip()
+    summ = str(d.get("summary") or pin.get("doc_summary") or "").strip()
+    extracted = str(d.get("extracted_text") or "")
+    try:
+        ecc = int(d.get("extracted_char_count") or len(extracted))
+    except (TypeError, ValueError):
+        ecc = len(extracted)
+    try:
+        fsz = int(d.get("file_size_kb") or 1)
+    except (TypeError, ValueError):
+        fsz = 1
+    if fsz < 1:
+        fsz = 1
+    kb_out = {
+        "kb_id": str(kb.get("kb_id") or d.get("kb_id") or ""),
+        "name": str(kb.get("name") or ""),
+        "owner_id": str(kb.get("owner_id") or ""),
+        "owner_name": str(kb.get("owner_name") or ""),
+        "domain": str(kb.get("domain") or ""),
+    }
+    return {
+        "doc_id": str(d.get("doc_id") or ""),
+        "kb_id": str(d.get("kb_id") or ""),
+        "title": str(d.get("title") or d.get("doc_id") or ""),
+        "description": desc,
+        "summary": summ,
+        "file_type": str(d.get("file_type") or "file"),
+        "file_size_kb": fsz,
+        "status": str(d.get("status") or "pending"),
+        "tags": d.get("tags") if isinstance(d.get("tags"), list) else [],
+        "ingested_at": str(d.get("ingested_at") or ""),
+        "page_count": d.get("page_count"),
+        "chunk_count": d.get("chunk_count"),
+        "content_type": content_type if content_type is not None else d.get("content_type"),
+        "created_at": created_at or str(d.get("created_at") or d.get("ingested_at") or ""),
+        "updated_at": updated_at or str(d.get("updated_at") or ""),
+        "extracted_text": extracted,
+        "extraction_status": str(d.get("extraction_status") or ""),
+        "extracted_char_count": ecc,
+        "index_warning": d.get("index_warning"),
+        "kb": kb_out,
     }
 
 
@@ -4073,13 +4155,11 @@ def create_app() -> FastAPI:
         return out
 
     def _kb_document_from_core_row(row: Dict[str, Any]) -> Dict[str, Any]:
-        """Public list API: same fields as runtime docs but never expose full `extracted_text`."""
+        """Public list API: description/summary + metadata; never `extracted_text` or `pageindex`."""
         doc = _core_store_row_to_runtime_document(row)
-        doc.pop("extracted_text", None)
-        doc["content_type"] = row.get("content_type")
-        doc["created_at"] = str(row.get("created_at") or doc.get("ingested_at", ""))
-        doc["updated_at"] = str(row.get("updated_at") or "")
-        return doc
+        if row.get("content_type") is not None and str(row.get("content_type")).strip():
+            doc["content_type"] = row.get("content_type")
+        return _public_kb_document_list_item(doc)
 
     @app.get("/api/knowledgebases/{kb_id}/documents")
     def get_kb_docs(kb_id: str, request: Request) -> List[Dict[str, Any]]:
@@ -4096,10 +4176,36 @@ def create_app() -> FastAPI:
                 logger.exception("Failed to read documents from core store; falling back to runtime state")
         result = []
         for item in runtime.documents.get(kb_id, []):
-            clone = dict(item)
-            clone.pop("extracted_text", None)
-            result.append(clone)
+            result.append(_public_kb_document_list_item(dict(item)))
         return result
+
+    @app.get("/api/knowledgebases/{kb_id}/documents/{doc_id}")
+    def get_kb_document_detail(kb_id: str, doc_id: str, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
+        _ = _get_visible_kb(runtime, principal, kb_id)
+        if runtime.core_store:
+            _merge_postgres_documents_into_runtime(runtime, [kb_id])
+        wanted = str(doc_id).strip()
+        doc = next((x for x in runtime.documents.get(kb_id, []) if str(x.get("doc_id")) == wanted), None)
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found")
+        kb = runtime.kb_records.get(kb_id) or {}
+        row_ct: Optional[str] = None
+        row_ca = ""
+        row_ua = ""
+        if runtime.core_store:
+            try:
+                for row in runtime.core_store.list_documents(kb_id):
+                    if str(row.get("doc_id")) == wanted:
+                        row_ct = str(row.get("content_type") or "") or None
+                        row_ca = str(row.get("created_at") or "")
+                        row_ua = str(row.get("updated_at") or "")
+                        break
+            except Exception:
+                logger.exception("Failed to read document row for detail kb_id=%s doc_id=%s", kb_id, doc_id)
+        return _kb_document_detail_payload(doc, kb, content_type=row_ct, created_at=row_ca, updated_at=row_ua)
 
     @app.get("/api/knowledgebases/{kb_id}/documents/{doc_id}/diagnostics")
     def get_kb_doc_diagnostics(kb_id: str, doc_id: str, request: Request) -> Dict[str, Any]:

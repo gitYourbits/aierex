@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { categoryService } from "@/services/categoryService";
 import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
@@ -10,13 +10,12 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, Database, Plus } from "lucide-react";
+import { ArrowLeft, Database, ImagePlus, Plus } from "lucide-react";
 
 const DOMAINS = ["Oncology", "Finance / Risk", "AI Safety", "Pharmacology", "Climate Science", "Legal", "Engineering", "Other"];
 
 export default function NewKBPage() {
   const navigate = useNavigate();
-  const location = useLocation();
   const { toast } = useToast();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -25,6 +24,7 @@ export default function NewKBPage() {
   const [tagInput, setTagInput] = useState("");
   const [creating, setCreating] = useState(false);
   const [categorySuggestions, setCategorySuggestions] = useState<CategoryOption[]>([]);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
 
   useEffect(() => {
     categoryService
@@ -53,7 +53,18 @@ export default function NewKBPage() {
         domain,
         tags,
       });
-      toast({ title: "Knowledgebase created", description: `"${kb.name}" is ready for documents.` });
+      let coverNote = "";
+      if (coverFile) {
+        try {
+          await knowledgebaseService.uploadThumbnail(kb.kb_id, coverFile);
+        } catch {
+          coverNote = " Cover image did not upload — you can add one from the KB management page.";
+        }
+      }
+      toast({
+        title: "Knowledge base created",
+        description: `"${kb.name}" is ready for documents.${coverNote}`,
+      });
       navigate(`/knowledgebases/${kb.kb_id}/manage`);
     } catch (err) {
       toast({
@@ -96,6 +107,27 @@ export default function NewKBPage() {
             placeholder="Briefly describe the knowledge domain, sources, and intended use..."
             rows={3}
           />
+        </div>
+
+        <div className="space-y-2">
+          <Label className="inline-flex items-center gap-2">
+            <ImagePlus className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+            Cover image (optional)
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            Shown on your KB card in feeds and on the public detail page. You can change it later under Manage.
+          </p>
+          <Input
+            type="file"
+            accept="image/*"
+            className="cursor-pointer text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
+            onChange={(e) => setCoverFile(e.target.files?.[0] ?? null)}
+          />
+          {coverFile ? (
+            <p className="text-xs text-muted-foreground">
+              Selected: <span className="text-foreground font-medium">{coverFile.name}</span>
+            </p>
+          ) : null}
         </div>
 
         <div className="space-y-2">
