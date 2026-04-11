@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { cn } from "@/lib/utils";
 
 type PublicSiteFooterProps = {
   variant?: "solid" | "blend";
@@ -15,22 +16,29 @@ export function PublicSiteFooter({ variant = "solid", landingExtras = false }: P
       ? "border-t border-border/50 dark:border-border/45 bg-background/52 dark:bg-background/48 backdrop-blur-xl supports-[backdrop-filter]:bg-background/46 supports-[backdrop-filter]:dark:bg-background/42"
       : "border-t bg-background";
 
+  const bodyClass = variant === "blend" ? "text-sm leading-relaxed" : "text-[11px] leading-relaxed";
+  const labelClass =
+    variant === "blend"
+      ? "text-xs font-medium text-foreground tracking-wide uppercase text-muted-foreground"
+      : "text-[11px] font-medium text-foreground tracking-wide uppercase text-muted-foreground";
+  const titleClass = variant === "blend" ? "text-base font-medium text-foreground tracking-tight" : "text-[13px] font-medium text-foreground tracking-tight";
+
   return (
     <footer className={shell}>
-      <div className="max-w-6xl mx-auto px-4 py-10 grid grid-cols-2 md:grid-cols-4 gap-8 text-[11px] leading-relaxed">
+      <div className={cn("max-w-6xl mx-auto px-4 py-10 grid grid-cols-2 md:grid-cols-4 gap-8", bodyClass)}>
         <div className="space-y-2 col-span-2 md:col-span-1">
-          <p className="text-[13px] font-medium text-foreground tracking-tight">Xpert</p>
+          <p className={titleClass}>Xpert</p>
           <p className="text-muted-foreground">
             Trusted knowledge execution for authors, readers, and evidence-first collaboration.
           </p>
         </div>
         <div className="space-y-2">
-          <p className="text-[11px] font-medium text-foreground tracking-wide uppercase text-muted-foreground">Product</p>
+          <p className={labelClass}>Product</p>
           <Link to="/" className="block text-muted-foreground hover:text-foreground transition-colors">
             Home
           </Link>
-          <Link to="/explore/authors" className="block text-muted-foreground hover:text-foreground transition-colors">
-            Explore authors
+          <Link to="/#top-authors" className="block text-muted-foreground hover:text-foreground transition-colors">
+            Top authors
           </Link>
           <Link to="/about" className="block text-muted-foreground hover:text-foreground transition-colors">
             About
@@ -56,7 +64,7 @@ export function PublicSiteFooter({ variant = "solid", landingExtras = false }: P
           ) : null}
         </div>
         <div className="space-y-2">
-          <p className="text-[11px] font-medium text-foreground tracking-wide uppercase text-muted-foreground">Account</p>
+          <p className={labelClass}>Account</p>
           <Link to="/login" className="block text-muted-foreground hover:text-foreground transition-colors">
             Log in
           </Link>
@@ -68,7 +76,7 @@ export function PublicSiteFooter({ variant = "solid", landingExtras = false }: P
           </Link>
         </div>
         <div className="space-y-2">
-          <p className="text-[11px] font-medium text-foreground tracking-wide uppercase text-muted-foreground">Company</p>
+          <p className={labelClass}>Company</p>
           <a href="mailto:founders@xpert.app" className="block text-muted-foreground hover:text-foreground transition-colors">
             Contact
           </a>

@@ -39,7 +39,6 @@ import NotFound from "./pages/NotFound";
 import LoginPage from "./pages/LoginPage";
 import SignupPage from "./pages/SignupPage";
 import LandingPage from "./pages/LandingPage";
-import ExploreAuthorsPage from "./pages/ExploreAuthorsPage";
 import AboutPage from "./pages/AboutPage";
 import TermsPage from "./pages/TermsPage";
 import PublicAuthorPage from "./pages/PublicAuthorPage";
@@ -126,8 +125,8 @@ const App = () => {
             <AuthProvider>
               <Routes>
                 <Route path="/" element={<LandingPage />} />
-                <Route path="/explore/tenants" element={<Navigate to="/explore/authors" replace />} />
-                <Route path="/explore/authors" element={<ExploreAuthorsPage />} />
+                <Route path="/explore/tenants" element={<Navigate to="/#top-authors" replace />} />
+                <Route path="/explore/authors" element={<Navigate to="/#top-authors" replace />} />
                 <Route path="/public/authors/:author_id" element={<PublicAuthorPage />} />
                 <Route
                   path="/public/tenants/:tenant_id"

@@ -3841,7 +3841,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/public/authors")
     def public_authors() -> List[Dict[str, Any]]:
-        """Discover opted-in authors with public KBs (Explore authors, etc.). Subscriptions and profile links use ``user_id``."""
+        """Discover opted-in authors with public KBs. Subscriptions and profile links use ``user_id``."""
         runtime: WebApiState = app.state.runtime
         rows: List[Dict[str, Any]] = []
         for uid, user in runtime.users.items():

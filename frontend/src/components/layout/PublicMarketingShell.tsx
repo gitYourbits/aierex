@@ -16,7 +16,7 @@ export function PublicMarketingShell({ children }: { children: ReactNode }) {
       <AmbientLandingBackground isDark={isDark} />
       <div className="relative z-10 flex min-h-screen flex-col motion-safe:animate-public-shell-fade">
         <PublicSiteHeader variant="blend" />
-        <BetaBanner />
+        <BetaBanner marketing />
         <main className="flex-1 w-full">{children}</main>
         <PublicSiteFooter variant="blend" />
       </div>

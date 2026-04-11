@@ -85,8 +85,8 @@ export default function AboutPage() {
               <strong>History</strong> when you need to resume reading or querying.
             </li>
             <li>
-              <strong>Explore authors</strong> from the header when logged out, or from Browse / Explore when signed in.
-              Pick an author to see their public KBs and reputation line.
+              <strong>Browse authors</strong> from the home page and marketing home (Top authors)—pick a profile to see
+              public KBs and reputation.
             </li>
             <li>
               <strong>Open a KB</strong>, skim the document list, then launch a chat or a query from the studio when

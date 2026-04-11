@@ -24,29 +24,32 @@ export function PublicSiteHeader({ variant = "solid" }: { variant?: HeaderVarian
       <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-3 px-4">
         <Link
           to="/"
-          className="inline-flex shrink-0 items-center gap-2 text-[13px] font-medium tracking-[-0.02em] text-foreground"
+          className={cn(
+            "inline-flex shrink-0 items-center gap-2 font-medium tracking-[-0.02em] text-foreground",
+            variant === "blend" ? "text-[15px]" : "text-[13px]",
+          )}
         >
-          <BookOpen className="h-[17px] w-[17px] opacity-90" aria-hidden />
+          <BookOpen className={cn("opacity-90", variant === "blend" ? "h-[18px] w-[18px]" : "h-[17px] w-[17px]")} aria-hidden />
           Xpert
         </Link>
         <nav className="hidden min-w-0 items-center gap-1 sm:flex sm:gap-2" aria-label="Site">
           <Link
             to="/about"
-            className="rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+            className={cn(
+              "rounded-md px-2.5 py-1.5 font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground",
+              variant === "blend" ? "text-sm" : "text-xs",
+            )}
           >
             About
           </Link>
           <Link
             to="/terms"
-            className="rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+            className={cn(
+              "rounded-md px-2.5 py-1.5 font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground",
+              variant === "blend" ? "text-sm" : "text-xs",
+            )}
           >
             Terms
-          </Link>
-          <Link
-            to="/explore/authors"
-            className="rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-          >
-            Explore
           </Link>
         </nav>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">

@@ -20,7 +20,7 @@ export function ThemeBlendPageShell({ children }: { children: ReactNode }) {
       <AmbientLandingBackground isDark={isDark} />
       <div className="relative z-10 flex min-h-screen flex-col motion-safe:animate-public-shell-fade">
         <PublicSiteHeader variant="blend" />
-        <BetaBanner />
+        <BetaBanner marketing />
         <div className="flex flex-1 flex-col items-center justify-center p-4">{children}</div>
         <PublicSiteFooter variant="blend" />
       </div>

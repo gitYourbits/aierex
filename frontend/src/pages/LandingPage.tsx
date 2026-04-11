@@ -120,7 +120,7 @@ export default function LandingPage() {
       <AmbientLandingBackground isDark={theme === "dark"} />
       <div className="relative z-10">
       <PublicSiteHeader variant="blend" />
-      <BetaBanner />
+      <BetaBanner marketing />
 
       {/* Hero */}
       <section className="max-w-4xl mx-auto text-center py-16 md:py-24 px-4 motion-safe:animate-fade-in">
@@ -471,7 +471,7 @@ export default function LandingPage() {
 
       {/* Top authors (experience-style; reputation 0–1) */}
       {landing.hot_authors && landing.hot_authors.length > 0 && (
-        <section className="max-w-4xl mx-auto px-4 pb-12">
+        <section id="top-authors" className="max-w-4xl mx-auto px-4 pb-12 scroll-mt-24">
           <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Top Authors</h2>
           <p className="text-[12px] text-muted-foreground mb-4">Verified creators behind trending knowledgebases.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

@@ -66,7 +66,7 @@ export function RightSidebar() {
         </div>
         <div className="space-y-2">
           {subscriptions.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Subscribe to authors from a knowledge base or Explore authors.</p>
+            <p className="text-xs text-muted-foreground">Subscribe to authors from a knowledge base or from author cards on your home feed.</p>
           ) : (
             subscriptions.slice(0, 3).map((sub) => (
               <div
