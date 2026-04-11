@@ -35,6 +35,11 @@ This project uses environment variables to configure adapters and embeddings.
 - In production pipeline wiring, vector/graph/metadata adapters must be explicitly configured; no in-memory index fallback is used.
 - Tenant metadata strategy: service-level tenant guards stamp `tenant_id` into payload metadata, and the Postgres adapter mirrors it into a dedicated `tenant_id` column for indexing and audits.
 
+## Citations and `citation_retrieval` metadata
+
+- **No dedicated environment variables.** Per-turn `metadata.citation_retrieval` (chunks mapped to each `citation_id`) is always constructed on successful `/api/query/ask` core paths from the same evidence bundle as the answer.
+- **Optional inline `[c-N]` markers** in the user-visible answer come from the same optional OpenAI synthesis step as before (`EXPERTEASE_ENABLE_LLM_SYNTHESIS` plus `OPENAI_API_KEY` / `EXPERTEASE_OPENAI_API_KEY` / `EXPERTEASE_OPENAI_MODEL`). When synthesis is off, the deterministic core answer is unchanged; citation transparency in the API payload still works.
+
 ## Core pipeline toggles
 
 - `EXPERTEASE_MEMORY_AGENTIC_CORE_ENABLED`: When `true` (default in examples), enables **writes** to Postgres agentic memory: appending each successful core turn to the per-chat rolling chunk, cross-chat reference detection, `rebuild_cross_chat_memory`, and the `memory_only_rethink` short-circuit. When `false`, those paths are off; **reading** an existing per-chat chunk from Postgres for synthesis can still occur if data was written earlier. For a full memory experience in production, keep this `true` when using Postgres core store.

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { queryService } from "@/services/queryService";
 import type { QueryResponse, QueryOptions } from "@/types";
@@ -15,6 +15,8 @@ import {
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { useToast } from "@/hooks/use-toast";
 import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
+import { CitationRetrievalDialog } from "@/components/shared/CitationRetrievalDialog";
+import type { CitationRetrievalDetail } from "@/types";
 
 const ACTION_CONFIG = {
   answer: { label: "Answer", color: "bg-confidence-high-bg text-confidence-high border-confidence-high/30" },
@@ -139,6 +141,18 @@ function QueryComposer({
 function AnswerPanel({ response, onNavigateThread }: { response: QueryResponse; onNavigateThread: (id: string) => void }) {
   const { toast } = useToast();
   const actionConfig = ACTION_CONFIG[response.action];
+  const [citationDialogOpen, setCitationDialogOpen] = useState(false);
+  const [citationDialogDetail, setCitationDialogDetail] = useState<CitationRetrievalDetail | null>(null);
+  const byCitationId = response.metadata.citation_retrieval?.by_citation_id;
+
+  const openCitation = useCallback(
+    (citationId: string) => {
+      const detail = byCitationId?.[citationId] ?? null;
+      setCitationDialogDetail(detail);
+      setCitationDialogOpen(true);
+    },
+    [byCitationId],
+  );
 
   return (
     <div className="space-y-5 animate-fade-in">
@@ -164,7 +178,12 @@ function AnswerPanel({ response, onNavigateThread }: { response: QueryResponse; 
             {response.metadata.query_time_ms}ms · {response.metadata.model}
           </div>
         </div>
-        <AssistantMarkdown content={response.answer} className="text-sm" />
+        <AssistantMarkdown
+          content={response.answer}
+          className="text-sm"
+          enableCitationAnchors={Boolean(byCitationId && Object.keys(byCitationId).length)}
+          onCitationAnchorClick={byCitationId ? openCitation : undefined}
+        />
         <ConfidenceMeter confidence={response.confidence} size="md" />
       </div>
 
@@ -177,7 +196,22 @@ function AnswerPanel({ response, onNavigateThread }: { response: QueryResponse; 
         </TabsList>
 
         <TabsContent value="citations" className="mt-4 space-y-3">
-          {response.citations.map((c, i) => <EvidenceCard key={c.citation_id} citation={c} rank={i + 1} />)}
+          {response.citations.map((c, i) => (
+            <EvidenceCard
+              key={c.citation_id}
+              citation={c}
+              rank={i + 1}
+              retrievalDetail={byCitationId?.[c.citation_id] ?? null}
+              onViewRetrieval={
+                byCitationId?.[c.citation_id]
+                  ? () => {
+                      setCitationDialogDetail(byCitationId[c.citation_id] ?? null);
+                      setCitationDialogOpen(true);
+                    }
+                  : undefined
+              }
+            />
+          ))}
         </TabsContent>
 
         <TabsContent value="contradictions" className="mt-4 space-y-3">
@@ -255,6 +289,12 @@ function AnswerPanel({ response, onNavigateThread }: { response: QueryResponse; 
           </Button>
         </div>
       </div>
+
+      <CitationRetrievalDialog
+        open={citationDialogOpen}
+        onOpenChange={setCitationDialogOpen}
+        detail={citationDialogDetail}
+      />
     </div>
   );
 }

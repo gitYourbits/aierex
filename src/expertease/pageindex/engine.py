@@ -42,12 +42,22 @@ class PageIndexEngine:
     retrieval behavior predictable for production hardening.
     """
 
-    def detect_intent(self, query_text: str) -> PageIndexQueryIntent:
+    def detect_intent(
+        self,
+        query_text: str,
+        *,
+        explicit_doc_ids: Optional[List[str]] = None,
+        catalog_doc_count: int = 0,
+    ) -> PageIndexQueryIntent:
         q = (query_text or "").strip().lower()
+        explicit = [str(x).strip() for x in (explicit_doc_ids or []) if str(x).strip()]
+        docish = "doc" in q or "document" in q or bool(explicit) or int(catalog_doc_count or 0) == 1
         return PageIndexQueryIntent(
             list_docs=("list" in q and "doc" in q) or ("all docs" in q),
-            summarize_doc=("summarize" in q or "summary" in q) and "doc" in q,
-            rewrite_doc=("rewrite" in q or "rephrase" in q or "word by word" in q) and "doc" in q,
+            summarize_doc=("summarize" in q or "summary" in q) and docish,
+            rewrite_doc=(
+                ("rewrite" in q or "rephrase" in q or "redraft" in q or "reword" in q or "word by word" in q) and docish
+            ),
             compare_docs=("compare" in q and "doc" in q),
         )
 

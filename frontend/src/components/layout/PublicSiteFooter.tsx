@@ -25,7 +25,7 @@ export function PublicSiteFooter({ variant = "solid", landingExtras = false }: P
 
   return (
     <footer className={shell}>
-      <div className={cn("max-w-6xl mx-auto px-4 py-10 grid grid-cols-2 md:grid-cols-4 gap-8", bodyClass)}>
+      <div className={cn("mx-auto grid w-full min-w-0 max-w-6xl grid-cols-2 gap-8 px-3 py-10 md:grid-cols-4 sm:px-4", bodyClass)}>
         <div className="space-y-2 col-span-2 md:col-span-1">
           <p className={titleClass}>Xpert</p>
           <p className="text-muted-foreground">

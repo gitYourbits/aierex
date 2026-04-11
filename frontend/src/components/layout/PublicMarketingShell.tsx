@@ -12,9 +12,9 @@ export function PublicMarketingShell({ children }: { children: ReactNode }) {
   const isDark = theme === "dark";
 
   return (
-    <div className="theme-blend-page landing-page-root relative min-h-screen bg-background text-foreground">
+    <div className="theme-blend-page landing-page-root relative min-h-screen w-full min-w-0 bg-background text-foreground">
       <AmbientLandingBackground isDark={isDark} />
-      <div className="relative z-10 flex min-h-screen flex-col motion-safe:animate-public-shell-fade">
+      <div className="relative z-10 flex min-h-screen w-full min-w-0 flex-col motion-safe:animate-public-shell-fade">
         <PublicSiteHeader variant="blend" />
         <BetaBanner marketing />
         <main className="flex-1 w-full">{children}</main>

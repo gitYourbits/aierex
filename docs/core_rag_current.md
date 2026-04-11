@@ -69,6 +69,7 @@ Query responses include retrieval fields such as:
 - `pageindex_selected_docs`
 - `pageindex_selected_sections`
 - pageindex debug details (reason, counts, selected scope)
+- `citation_retrieval` (per assistant turn: maps each `citation_id` to matched evidence chunks and an optional document detail path; see `docs/pageindex_core_rag_integration.md` § Internal mechanics)
 
 ## 5) Deterministic Query Router (Special Workflows)
 

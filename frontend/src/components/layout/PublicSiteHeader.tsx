@@ -21,7 +21,7 @@ export function PublicSiteHeader({ variant = "solid" }: { variant?: HeaderVarian
           : "border-border/60 bg-background/95 supports-[backdrop-filter]:bg-background/90 dark:border-border/50",
       )}
     >
-      <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-3 px-4">
+      <div className="mx-auto flex h-14 w-full min-w-0 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4">
         <Link
           to="/"
           className={cn(

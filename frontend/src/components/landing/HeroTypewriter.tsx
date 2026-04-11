@@ -90,7 +90,7 @@ export function HeroTypewriter() {
   if (reduceMotion) {
     const sp = splitLastWord(PHRASES[0]);
     return (
-      <h1 className="relative z-10 min-h-[3.25rem] sm:min-h-[3.75rem] md:min-h-[4rem] text-[1.375rem] sm:text-[1.625rem] md:text-[1.875rem] font-medium tracking-[-0.032em] leading-[1.12] text-foreground drop-shadow-sm dark:drop-shadow-[0_1px_12px_hsl(0_0%_0%/0.35)]">
+      <h1 className="relative z-10 min-h-[3.25rem] w-full min-w-0 max-w-full text-[1.375rem] font-medium leading-[1.12] tracking-[-0.032em] text-foreground drop-shadow-sm sm:min-h-[3.75rem] sm:text-[1.625rem] md:min-h-[4rem] md:text-[1.875rem] dark:drop-shadow-[0_1px_12px_hsl(0_0%_0%/0.35)] break-words">
         {sp.before}
         <span className={accentClass}>{sp.accent}</span>
       </h1>
@@ -98,7 +98,7 @@ export function HeroTypewriter() {
   }
 
   return (
-    <h1 className="relative z-10 min-h-[3.25rem] sm:min-h-[3.75rem] md:min-h-[4rem] text-[1.375rem] sm:text-[1.625rem] md:text-[1.875rem] font-medium tracking-[-0.032em] leading-[1.12] text-foreground drop-shadow-sm dark:drop-shadow-[0_1px_12px_hsl(0_0%_0%/0.35)]">
+    <h1 className="relative z-10 min-h-[3.25rem] w-full min-w-0 max-w-full text-[1.375rem] font-medium leading-[1.12] tracking-[-0.032em] text-foreground drop-shadow-sm sm:min-h-[3.75rem] sm:text-[1.625rem] md:min-h-[4rem] md:text-[1.875rem] dark:drop-shadow-[0_1px_12px_hsl(0_0%_0%/0.35)] break-words">
       <span className="text-foreground">{showBefore}</span>
       {showAccent.length > 0 ? (
         <span className={accentClass}>{showAccent}</span>

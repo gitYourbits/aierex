@@ -38,8 +38,10 @@ from expertease.impl import InMemoryLayeredMemoryStore
 from expertease.document_extract import extract_upload_text
 from expertease.core.query_router import DeterministicQueryRouter
 from expertease.core.prompt_contracts import (
+    build_citation_marker_synthesis_instruction,
     build_core_kb_chat_synthesis_policy_block,
     build_memory_prompt_block,
+    build_router_synthesis_instruction,
 )
 from expertease.core.query_refinement import last_turn_pair_from_messages, refine_query_for_retrieval
 from expertease.memory import MemoryManager, TurnPair
@@ -1815,6 +1817,119 @@ def _doc_title_map(state: "WebApiState", *, kb_ids: List[str]) -> Dict[str, str]
     return rows
 
 
+def _parse_kb_doc_from_source(raw_source: str) -> Tuple[Optional[str], Optional[str]]:
+    """Extract kb_id and doc_id from internal evidence source strings (e.g. kb:x doc:y)."""
+    source = str(raw_source or "").strip()
+    kb_match = re.search(r"kb:([^;\]]+)", source)
+    doc_match = re.search(r"doc:([^;\]]+)", source)
+    kb_id = kb_match.group(1).strip() if kb_match else None
+    doc_id = doc_match.group(1).strip() if doc_match else None
+    return kb_id or None, doc_id or None
+
+
+def _evidence_matches_citation_raw(evidence_ref: str, raw_citation: str) -> bool:
+    er = (evidence_ref or "").strip()
+    rc = (raw_citation or "").strip()
+    if not er or not rc:
+        return False
+    if er == rc:
+        return True
+    _, ed = _parse_kb_doc_from_source(er)
+    _, cd = _parse_kb_doc_from_source(rc)
+    if ed and cd and ed == cd:
+        return True
+    if ed and ed in rc:
+        return True
+    return False
+
+
+def _build_citation_retrieval_scoped(
+    state: "WebApiState",
+    *,
+    raw_citation_sources: List[str],
+    evidence_items: List[Dict[str, Any]],
+    kb_ids: List[str],
+) -> Dict[str, Any]:
+    """
+    Per-citation retrieval transparency: map each displayed citation to evidence chunks used for that source.
+    Stored on the assistant message metadata only (not in rolling memory).
+    """
+    by_citation: Dict[str, Any] = {}
+    default_kb = str(kb_ids[0]).strip() if kb_ids else ""
+    for idx, raw in enumerate(raw_citation_sources, start=1):
+        cid = f"c-{idx}"
+        kb_id, doc_id = _parse_kb_doc_from_source(raw)
+        kb_resolved = kb_id or (default_kb or None)
+        chunks: List[Dict[str, Any]] = []
+        for e in evidence_items:
+            ref = str(e.get("source_ref", "") or "")
+            if _evidence_matches_citation_raw(ref, raw):
+                chunks.append(
+                    {
+                        "evidence_id": str(e.get("evidence_id") or e.get("atom_id") or ""),
+                        "text": str(e.get("claim", "") or "")[:12000],
+                        "source_ref": ref,
+                    }
+                )
+        detail_path = None
+        if kb_resolved and doc_id:
+            detail_path = f"/knowledgebases/{kb_resolved}/documents/{doc_id}"
+        by_citation[cid] = {
+            "citation_index": idx,
+            "source_ref": raw,
+            "kb_id": kb_resolved,
+            "doc_id": doc_id,
+            "document_detail_path": detail_path,
+            "chunks": chunks[:32],
+            "chunk_count": len(chunks),
+        }
+    return {
+        "version": 1,
+        "by_citation_id": by_citation,
+        "generated_at": _now_iso(),
+    }
+
+
+def _build_synthesis_citation_excerpt_block(
+    state: "WebApiState",
+    *,
+    raw_citation_sources: List[str],
+    evidence_items: List[Dict[str, Any]],
+    max_citations: int = 16,
+    max_claims_per_citation: int = 8,
+) -> str:
+    """
+    Group retrieved claims under stable citation ids (c-1, c-2, …) so the synthesis model can
+    emit inline ``[c-N]`` markers aligned with ``metadata.citation_retrieval``.
+    """
+    parts: List[str] = []
+    for idx, raw in enumerate(raw_citation_sources[:max_citations], start=1):
+        raw_s = str(raw or "").strip()
+        if not raw_s:
+            continue
+        label = _humanize_source_label(state, raw_s)
+        matched = [
+            item
+            for item in evidence_items
+            if _evidence_matches_citation_raw(str(item.get("source_ref", "") or ""), raw_s)
+        ]
+        if not matched:
+            continue
+        bullets: List[str] = []
+        for item in matched[:max_claims_per_citation]:
+            claim = str(item.get("claim", "") or "").strip()
+            if claim:
+                bullets.append(f"- {claim[:2000]}")
+        if not bullets:
+            continue
+        parts.append(
+            f"### Citation id `[c-{idx}]` — {label}\n"
+            f"Anchor source: `{raw_s}`\n"
+            + "\n".join(bullets)
+        )
+    return "\n\n".join(parts).strip()
+
+
 def _humanize_source_label(state: "WebApiState", raw_source: str) -> str:
     source = str(raw_source or "").strip()
     if not source:
@@ -1968,6 +2083,9 @@ def _build_chat_context_block(
         f"step_by_step={bool(policy_hints.get('step_by_step', False))}",
         f"opposing_views={bool(policy_hints.get('opposing_views', False))}",
     ]
+    qrr = policy_hints.get("query_router_route")
+    if qrr:
+        policy_lines.append(f"query_router_route={qrr}")
     assembled = (
         "Query context for synthesis (conversational continuity).\n"
         f"Current user message: {_truncate_text(query, max_chars=260)}\n\n"
@@ -2232,6 +2350,8 @@ def _synthesize_with_openai(
     evidence_items: List[Dict[str, Any]],
     fallback_answer: str,
     context_block: Optional[Dict[str, Any]] = None,
+    router_route: Optional[str] = None,
+    citation_excerpt_block: str = "",
 ) -> Dict[str, Any]:
     api_key = (os.getenv("OPENAI_API_KEY") or os.getenv("EXPERTEASE_OPENAI_API_KEY") or "").strip()
     enabled = _env_true("EXPERTEASE_ENABLE_LLM_SYNTHESIS", default=False)
@@ -2241,9 +2361,14 @@ def _synthesize_with_openai(
     evidence_lines = []
     for item in evidence_items[:8]:
         evidence_lines.append(f"- {item.get('claim', '')} (source={item.get('source_kb', 'unknown')})")
+    excerpt_block = (citation_excerpt_block or "").strip()
+    if not excerpt_block:
+        excerpt_block = "\n".join(evidence_lines)
     continuity_context = ""
     if context_block and isinstance(context_block.get("context_text"), str):
         continuity_context = context_block["context_text"]
+    router_block = build_router_synthesis_instruction(router_route)
+    citation_marker_block = build_citation_marker_synthesis_instruction()
     prompt = (
         "You are the **Xpert knowledge assistant** for this chat: a capable human teammate who helps "
         "the user using the organization's uploaded materials. You represent the product with ownership "
@@ -2257,14 +2382,16 @@ def _synthesize_with_openai(
         "then give a careful general answer or ask one sharp clarifying question.\n"
         "- Use the continuity block for pronouns, follow-ups, and tone; use the excerpt list as your factual "
         "anchor for this KB. If excerpts conflict, acknowledge it briefly and help the user decide.\n\n"
+        + (router_block or "")
+        + citation_marker_block
         + build_core_kb_chat_synthesis_policy_block()
         + "\n"
         "- The beta closing paragraph (when required above) must **never** override, contradict, or dilute "
         "evidence-backed content in the main answer; it is only a brief sign-off after the substantive reply.\n\n"
         f"User message: {query}\n\n"
         f"Continuity (memory + prior turn + policy hints):\n{continuity_context or 'none'}\n\n"
-        "Excerpts from retrieved materials:\n"
-        + "\n".join(evidence_lines)
+        "Excerpts from retrieved materials (grouped by citation id; use markers exactly as specified):\n"
+        + excerpt_block
     )
     payload = {"model": model, "input": prompt}
     req = urllib_request.Request(
@@ -5257,6 +5384,7 @@ def create_app() -> FastAPI:
             metadata={
                 "recent_turns": recent_turns,
                 "query_refinement": refinement_meta,
+                "query_router_route": str(routed_query.route) if routed_query else None,
                 "pageindex": {
                     "mode": _pageindex_mode(),
                     "selected_docs": pageindex_selected_docs,
@@ -5334,16 +5462,18 @@ def create_app() -> FastAPI:
         level = "high" if confidence >= 0.75 else ("medium" if confidence >= 0.45 else "low")
         doc_titles = _doc_title_map(runtime, kb_ids=scoped_kbs)
         sources = answer.get("citations", [])
+        raw_citation_sources = [str(s) for s in sources]
         citations = []
-        for idx, source in enumerate(sources, start=1):
+        for idx, source in enumerate(raw_citation_sources, start=1):
             source_title = _humanize_source_label(runtime, str(source))
+            kb_part, _doc_part = _parse_kb_doc_from_source(str(source))
             citations.append(
                 {
                     "citation_id": f"c-{idx}",
                     "source_title": source_title,
                     "source_type": "document",
                     "author": None,
-                    "kb_id": None,
+                    "kb_id": kb_part,
                     "relevance_score": max(0.2, min(1.0, confidence)),
                     "excerpt": source_title,
                     "created_at": _now_iso(),
@@ -5351,6 +5481,7 @@ def create_app() -> FastAPI:
             )
         evidence_items = []
         for item in bundle.get("evidence", []):
+            raw_src = str(item.get("source", "xpert"))
             evidence_items.append(
                 {
                     "evidence_id": item.get("id"),
@@ -5359,9 +5490,21 @@ def create_app() -> FastAPI:
                     "support_type": "neutral",
                     "citations": citations[:1],
                     "confidence": item.get("score", confidence),
-                    "source_kb": _humanize_source_label(runtime, str(item.get("source", "xpert"))),
+                    "source_kb": _humanize_source_label(runtime, raw_src),
+                    "source_ref": raw_src,
                 }
             )
+        citation_excerpt_block = _build_synthesis_citation_excerpt_block(
+            runtime,
+            raw_citation_sources=raw_citation_sources,
+            evidence_items=evidence_items,
+        )
+        citation_retrieval = _build_citation_retrieval_scoped(
+            runtime,
+            raw_citation_sources=raw_citation_sources,
+            evidence_items=evidence_items,
+            kb_ids=scoped_kbs,
+        )
         contradiction_clusters = []
         clusters = bundle.get("metadata", {}).get("conflict_clusters", [])
         for idx, cluster in enumerate(clusters, start=1):
@@ -5471,6 +5614,7 @@ def create_app() -> FastAPI:
                     "resolved_scope_doc_ids": list(scoped_docs),
                 },
                 "query_refinement": refinement_meta,
+                "citation_retrieval": citation_retrieval,
             },
         }
         per_chat_mem = (per_chat_memory.chunk_text or "").strip() if (chat and per_chat_memory) else ""
@@ -5490,6 +5634,7 @@ def create_app() -> FastAPI:
                 "step_by_step": bool(options.get("step_by_step")),
                 "opposing_views": bool(options.get("opposing_views")),
                 "assistant_mode": assistant_mode,
+                "query_router_route": str(routed_query.route) if routed_query else None,
             },
             per_chat_memory_chunk=per_chat_mem,
             last_user_message=last_turn_user,
@@ -5501,6 +5646,8 @@ def create_app() -> FastAPI:
             evidence_items=evidence_items,
             fallback_answer=response_payload["answer"],
             context_block=context_block,
+            router_route=str(routed_query.route) if routed_query else None,
+            citation_excerpt_block=citation_excerpt_block,
         )
         response_payload["answer"] = _replace_doc_ids_with_titles(str(synthesis["answer"]), doc_titles)
         response_payload["metadata"]["model"] = synthesis["model"]
@@ -5583,6 +5730,12 @@ def create_app() -> FastAPI:
                             "confidence": response_payload.get("confidence"),
                             "memory_route": response_payload.get("metadata", {}).get("memory_route"),
                             "query_router_route": response_payload.get("metadata", {}).get("query_router_route"),
+                            "citation_retrieval_version": (
+                                (response_payload.get("metadata", {}).get("citation_retrieval") or {}).get("version")
+                            ),
+                            "citation_retrieval_citations": len(
+                                ((response_payload.get("metadata", {}).get("citation_retrieval") or {}).get("by_citation_id") or {})
+                            ),
                             "evidence_ids": [
                                 str(e.get("evidence_id") or e.get("atom_id") or "")
                                 for e in response_payload.get("evidence_bundle", {}).get("evidence", [])

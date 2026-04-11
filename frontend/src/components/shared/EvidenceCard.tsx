@@ -1,11 +1,15 @@
 import { cn } from "@/lib/utils";
-import type { Citation } from "@/types";
-import { FileText, Globe, Users, MessageSquare, ExternalLink, Star } from "lucide-react";
+import type { Citation, CitationRetrievalDetail } from "@/types";
+import { FileText, Globe, Users, MessageSquare, ExternalLink, Star, FileSearch } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 interface EvidenceCardProps {
   citation: Citation;
   rank?: number;
   className?: string;
+  /** When set, user can open transparency UI for chunks tied to this citation. */
+  retrievalDetail?: CitationRetrievalDetail | null;
+  onViewRetrieval?: () => void;
 }
 
 const sourceTypeConfig = {
@@ -32,9 +36,15 @@ function RelevanceStars({ score }: { score: number }) {
   );
 }
 
-export function EvidenceCard({ citation, rank, className }: EvidenceCardProps) {
+export function EvidenceCard({ citation, rank, className, retrievalDetail, onViewRetrieval }: EvidenceCardProps) {
   const typeConfig = sourceTypeConfig[citation.source_type];
   const Icon = typeConfig.icon;
+  const canInspect =
+    Boolean(onViewRetrieval) &&
+    Boolean(
+      retrievalDetail?.document_detail_path?.trim() ||
+        (retrievalDetail?.chunks && retrievalDetail.chunks.length > 0),
+    );
 
   return (
     <div
@@ -71,7 +81,7 @@ export function EvidenceCard({ citation, rank, className }: EvidenceCardProps) {
         <p className="text-xs text-muted-foreground leading-relaxed italic">&ldquo;{citation.excerpt}&rdquo;</p>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <span className={cn("flex items-center gap-1 text-xs font-medium", typeConfig.color)}>
           <Icon className="h-3 w-3" />
           {typeConfig.label}
@@ -82,6 +92,18 @@ export function EvidenceCard({ citation, rank, className }: EvidenceCardProps) {
         <span className="text-xs text-muted-foreground ml-auto">
           Relevance: {Math.round(citation.relevance_score * 100)}%
         </span>
+        {canInspect ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1 text-xs shrink-0"
+            onClick={onViewRetrieval}
+          >
+            <FileSearch className="h-3 w-3" />
+            Passages
+          </Button>
+        ) : null}
       </div>
     </div>
   );

@@ -116,15 +116,15 @@ export default function LandingPage() {
     "rounded-lg border border-border/80 bg-card/95 backdrop-blur-sm shadow-sm transition-[border-color,box-shadow,transform] duration-300 hover:border-info/42 dark:hover:border-success/45 hover:shadow-[0_0_0_1px_hsl(var(--info)/0.18),0_12px_40px_-16px_hsl(var(--info)/0.22)] dark:hover:shadow-[0_0_0_1px_hsl(var(--success)/0.2),0_16px_48px_-14px_hsl(var(--success)/0.3)] motion-safe:hover:-translate-y-0.5";
 
   return (
-    <div className="theme-blend-page landing-page-root relative min-h-screen bg-background text-foreground">
+    <div className="theme-blend-page landing-page-root relative min-h-screen w-full min-w-0 bg-background text-foreground">
       <AmbientLandingBackground isDark={theme === "dark"} />
-      <div className="relative z-10">
+      <div className="relative z-10 w-full min-w-0">
       <PublicSiteHeader variant="blend" />
       <BetaBanner marketing />
 
       {/* Hero */}
-      <section className="max-w-4xl mx-auto text-center py-16 md:py-24 px-4 motion-safe:animate-fade-in">
-        <div className="relative mx-auto max-w-3xl">
+      <section className="mx-auto w-full max-w-4xl px-3 py-16 text-center motion-safe:animate-fade-in sm:px-4 md:py-24">
+        <div className="relative mx-auto w-full max-w-3xl">
           <HeroHeadingBlob />
           <div className="relative z-10 mb-5 flex justify-center">
             <HeroTypewriter />
@@ -143,14 +143,15 @@ export default function LandingPage() {
       </section>
 
       {/* Public guide assistant */}
-      <section className="max-w-2xl mx-auto px-4 pb-12">
+      <section className="mx-auto w-full max-w-2xl px-3 pb-12 sm:px-4">
         <div className={`${landingCard} p-6`}>
           <h2 className="text-[11px] font-medium mb-3 text-muted-foreground uppercase tracking-[0.14em]">Ask the Public Guide</h2>
-          <div className="flex gap-2">
+          <div className="flex min-w-0 gap-2">
             <Input
               value={guideQuery}
               onChange={(e) => setGuideQuery(e.target.value)}
               placeholder="Ask anything about the platform..."
+              className="min-w-0 flex-1"
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   void handleGuide();
@@ -173,7 +174,7 @@ export default function LandingPage() {
 
       {/* Trending discussion / topic cards (experience-style; no thread_id from API yet) */}
       {landing.discussion_topics && landing.discussion_topics.length > 0 && (
-        <section className="max-w-4xl mx-auto px-4 pb-12">
+        <section className="mx-auto w-full max-w-4xl px-3 pb-12 sm:px-4">
           <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Trending Topics</h2>
           <p className="text-[12px] text-muted-foreground mb-4">What readers are engaging with right now.</p>
           <div className="space-y-3">
@@ -182,7 +183,7 @@ export default function LandingPage() {
                 key={t.topic}
                 type="button"
                 onClick={() => navigate(`/login?from=${encodeURIComponent(`/community?topic=${encodeURIComponent(t.topic)}`)}`)}
-                className={`w-full ${landingCard} p-4 text-left flex gap-4`}
+                className={`flex w-full min-w-0 gap-4 ${landingCard} p-4 text-left`}
               >
                 <div className="flex flex-col items-center justify-center w-12 shrink-0 text-muted-foreground">
                   <ChevronUp className="h-4 w-4" />
@@ -207,7 +208,7 @@ export default function LandingPage() {
       )}
 
       {hasSeeded && (
-        <div className="max-w-6xl mx-auto px-4 pb-6">
+        <div className="mx-auto w-full max-w-6xl px-3 pb-6 sm:px-4">
           <div className="flex items-center gap-2 p-3 rounded-md border border-dashed border-border/80 text-[12px] text-muted-foreground">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             Some content below is seeded demo data for demonstration purposes.
@@ -217,7 +218,7 @@ export default function LandingPage() {
 
       {/* Explore broader categories */}
       {landing.discussion_topics && landing.discussion_topics.length > 0 && (
-        <section id="explore-categories" className="max-w-4xl mx-auto px-4 pb-12 text-center">
+        <section id="explore-categories" className="mx-auto w-full max-w-4xl px-3 pb-12 text-center sm:px-4">
           <h2 className="text-[13px] font-medium mb-2 text-foreground tracking-tight">Explore Categories</h2>
           <p className="text-[12px] text-muted-foreground mb-4 max-w-md mx-auto leading-relaxed">
             Browse discussions and knowledgebases organized by the themes people care about most.
@@ -238,7 +239,7 @@ export default function LandingPage() {
       )}
 
       {/* How it works */}
-      <section id="how-it-works" className="max-w-5xl mx-auto px-4 pb-12">
+      <section id="how-it-works" className="mx-auto w-full max-w-5xl px-3 pb-12 sm:px-4">
         <h2 className="text-[13px] font-medium mb-2 text-center text-foreground tracking-tight">How Xpert works</h2>
         <p className="text-[12px] text-muted-foreground text-center mb-8 max-w-lg mx-auto">Three steps from discovery to evidence-backed answers.</p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-[13px]">
@@ -273,7 +274,7 @@ export default function LandingPage() {
       </section>
 
       {/* Testimonials */}
-      <section className="max-w-5xl mx-auto px-4 pb-12">
+      <section className="mx-auto w-full max-w-5xl px-3 pb-12 sm:px-4">
         <h2 className="text-[13px] font-medium mb-6 text-center text-foreground tracking-tight">What People Say</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-[13px]">
           <div className={`${landingCard} p-5 space-y-3`}>
@@ -310,7 +311,7 @@ export default function LandingPage() {
       </section>
 
       {/* Contact */}
-      <section id="contact" className="max-w-2xl mx-auto px-4 pb-12">
+      <section id="contact" className="mx-auto w-full max-w-2xl px-3 pb-12 sm:px-4">
         <div className={`${landingCard} p-6`}>
           <h2 className="text-[15px] font-medium mb-1 flex items-center gap-2 text-foreground tracking-tight">
             <Mail className="h-[18px] w-[18px] text-muted-foreground" />
@@ -383,7 +384,7 @@ export default function LandingPage() {
       </section>
 
       {/* FAQ */}
-      <section id="faq" className="max-w-3xl mx-auto px-4 pb-12">
+      <section id="faq" className="mx-auto w-full max-w-3xl px-3 pb-12 sm:px-4">
         <h2 className="text-[13px] font-medium mb-6 text-center text-foreground tracking-tight">FAQ</h2>
         <div className="space-y-3 text-[13px]">
           <details className={`${landingCard} px-4 py-3`}>
@@ -416,7 +417,7 @@ export default function LandingPage() {
 
       {/* Hot knowledgebases (experience-style cards) */}
       {landing.hot_kbs && landing.hot_kbs.length > 0 && (
-        <section className="max-w-4xl mx-auto px-4 pb-12">
+        <section className="mx-auto w-full max-w-4xl px-3 pb-12 sm:px-4">
           <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Trending Knowledgebases</h2>
           <p className="text-[12px] text-muted-foreground mb-4">Popular public knowledgebases you can open without signing in.</p>
           <div className="space-y-3">
@@ -425,7 +426,7 @@ export default function LandingPage() {
                 key={kb.kb_id}
                 type="button"
                 onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)}
-                className={`w-full ${landingCard} p-4 text-left flex gap-4 items-stretch`}
+                className={`w-full min-w-0 ${landingCard} p-4 text-left flex gap-4 items-stretch`}
               >
                 <div className="flex flex-col items-center justify-center w-11 shrink-0 text-muted-foreground">
                   <ChevronUp className="h-3.5 w-3.5" />
@@ -471,7 +472,7 @@ export default function LandingPage() {
 
       {/* Top authors (experience-style; reputation 0–1) */}
       {landing.hot_authors && landing.hot_authors.length > 0 && (
-        <section id="top-authors" className="max-w-4xl mx-auto px-4 pb-12 scroll-mt-24">
+        <section id="top-authors" className="mx-auto w-full max-w-4xl scroll-mt-24 px-3 pb-12 sm:px-4">
           <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Top Authors</h2>
           <p className="text-[12px] text-muted-foreground mb-4">Verified creators behind trending knowledgebases.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -480,7 +481,7 @@ export default function LandingPage() {
                   key={a.author_id}
                   type="button"
                   onClick={() => navigate(`/public/authors/${a.author_id}`)}
-                  className={`${landingCard} p-4 text-left flex items-center gap-3`}
+                  className={`${landingCard} flex w-full min-w-0 items-center gap-3 p-4 text-left`}
                 >
                   <div className="h-10 w-10 rounded-full border border-border/60 bg-muted/30 overflow-hidden shrink-0 flex items-center justify-center text-[13px] font-medium text-muted-foreground">
                     {resolveMediaUrl(a.avatar_url) ? (

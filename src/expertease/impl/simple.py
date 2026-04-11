@@ -1618,13 +1618,63 @@ class SimpleAnalysis(AnalysisOrchestrator):
     policy: ResponsePolicy = field(default_factory=SimpleResponsePolicy)
     tenant_policies: Optional[TenantPolicyRegistry] = None
 
+    @staticmethod
+    def _query_router_route(plan: StructuredQueryPlan) -> Optional[str]:
+        try:
+            meta = getattr(plan.original_query, "metadata", None) or {}
+            if not isinstance(meta, dict):
+                return None
+            r = str(meta.get("query_router_route") or "").strip()
+            return r or None
+        except Exception:
+            return None
+
+    def _format_synthesis_route_answer(self, router_route: str, result: RetrievalResult) -> str:
+        """
+        Production-oriented fallback body for summarize / rewrite / compare routes when retrieval
+        surfaces conflicting evidence. The LLM synthesis layer (when enabled) refines this; we avoid
+        blocking the user with a generic clarify prompt for these flows.
+        """
+        bundle = result.bundle
+        if not bundle.evidence:
+            return "I could not find usable passages to compose that answer yet."
+        if router_route == "doc_compare":
+            return self._format_comparison(bundle)
+        items = list(bundle.evidence[:12])
+        if router_route == "full_doc_summarize":
+            lines: List[str] = [
+                "Here is a structured synthesis from the strongest matching passages in your materials.\n",
+            ]
+            for idx, item in enumerate(items[:6], start=1):
+                lines.append(f"\n**Passage {idx}** ({item.source})\n\n{item.content[:2800]}")
+            lines.append(
+                "\n**Single summary (merged view):** "
+                + " ".join(x.content[:500] for x in items[:4] if x.content)
+            )
+            return "\n".join(lines).strip()
+        # full_doc_rewrite — weave multiple retrieved spans without asking the user to "combine" them manually.
+        lines = [
+            "Here is a rewrite-oriented draft built from the retrieved passages. "
+            "Where sources disagree, both views are kept explicit in the excerpts, then woven into one coherent draft.\n",
+        ]
+        for idx, item in enumerate(items[:8], start=1):
+            lines.append(f"\n### Retrieved excerpt {idx}\n*({item.source})*\n\n{item.content[:3500]}")
+        lines.append(
+            "\n### Integrated draft\n"
+            + " ".join(x.content[:650] for x in items[:5] if x.content)
+        )
+        return "\n".join(lines).strip()
+
     def evaluate(self, plan: StructuredQueryPlan, result: RetrievalResult) -> Response:
         active_policy = self._policy_for(plan)
+        router_route = self._query_router_route(plan)
+        synthesis_routes = {"full_doc_rewrite", "full_doc_summarize", "doc_compare"}
         base_metadata = {
             "intent": plan.intent.value,
             "depth": plan.depth.value,
             "tenant": plan.scope.get("tenant"),
             "constraints": plan.constraints,
+            "query_router_route": router_route,
         }
         if self._unsafe_request(plan):
             return Response(
@@ -1655,6 +1705,21 @@ class SimpleAnalysis(AnalysisOrchestrator):
                     citations=[item.source for item in result.bundle.evidence[:3]],
                     metadata={
                         "reason": "comparison_due_to_conflict",
+                        "contradiction_density": contradiction_density,
+                        "avg_trust": avg_trust,
+                        "bundle": self._format_bundle(result.bundle),
+                        **base_metadata,
+                    },
+                )
+            if router_route in synthesis_routes:
+                integrated = self._format_synthesis_route_answer(router_route, result)
+                return Response(
+                    action=ActionType.ANSWER,
+                    answer=integrated,
+                    confidence=max(0.42, min(0.68, 0.62 - 0.12 * float(contradiction_density))),
+                    citations=[item.source for item in result.bundle.evidence[:8]],
+                    metadata={
+                        "reason": f"synthesis_route_integrated:{router_route}",
                         "contradiction_density": contradiction_density,
                         "avg_trust": avg_trust,
                         "bundle": self._format_bundle(result.bundle),

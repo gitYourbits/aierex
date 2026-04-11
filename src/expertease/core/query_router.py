@@ -40,7 +40,11 @@ class DeterministicQueryRouter:
                 return RoutedQuery(route="memory_plus_retrieve", payload={"reason": "rethink_with_retrieval_hint"})
             return RoutedQuery(route="memory_only_rethink", payload={"reason": "rethink_signal"})
 
-        intent = self._pageindex.detect_intent(query_text)
+        intent = self._pageindex.detect_intent(
+            query_text,
+            explicit_doc_ids=explicit_doc_ids,
+            catalog_doc_count=len(docs),
+        )
         if intent.list_docs:
             items = []
             for doc in docs:

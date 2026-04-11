@@ -44,11 +44,18 @@ export function BetaBanner({ marketing }: BetaBannerProps) {
     <div
       role="status"
       className={cn(
-        "flex items-start justify-center gap-2 px-3 py-2 sm:items-center sm:gap-3",
+        "flex max-w-full items-start justify-center gap-2 px-2 py-2 sm:items-center sm:gap-3 sm:px-3",
         marketing ? "text-xs sm:text-sm leading-snug" : "text-[11px] sm:text-xs leading-snug",
       )}
     >
-      <p className={cn("min-w-0 flex-1 text-center text-warning sm:flex-none", marketing && "sm:max-w-3xl")}>{BETA_COPY}</p>
+      <p
+        className={cn(
+          "min-w-0 flex-1 text-pretty text-center text-warning break-words sm:flex-none",
+          marketing && "sm:max-w-3xl",
+        )}
+      >
+        {BETA_COPY}
+      </p>
       <Button
         type="button"
         variant="ghost"

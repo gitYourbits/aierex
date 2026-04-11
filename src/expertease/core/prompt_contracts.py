@@ -1,5 +1,51 @@
 from __future__ import annotations
 
+from typing import Optional
+
+
+def build_citation_marker_synthesis_instruction() -> str:
+    """
+    Ask the wording model to emit stable ``[c-N]`` anchors that match server-side ``citation_retrieval`` keys.
+    """
+    return (
+        "### Inline citation markers (mandatory for grounded claims)\n"
+        "- The excerpt block uses headings like ``### Citation id `[c-1]` …``. When a sentence or clause is "
+        "directly supported by material under a given citation id, append **exactly** the marker ``[c-N]`` "
+        "immediately after that clause (same N as in the heading).\n"
+        "- Use markers only for ids that appear in the excerpt headings. If you merge ideas from multiple "
+        "citations, append multiple markers in order of importance, e.g. ``[c-1][c-2]``.\n"
+        "- Do not invent new marker patterns; do not use footnotes, superscripts only, or URLs for citations.\n\n"
+    )
+
+
+def build_router_synthesis_instruction(router_route: Optional[str]) -> str:
+    """
+    Extra instructions for OpenAI synthesis when the deterministic router selected a long-form route.
+    Keeps rewrite/summarize/compare flows aligned with product expectations (no manual \"merge sources\" prompts).
+    """
+    r = (router_route or "").strip()
+    if r == "full_doc_rewrite":
+        return (
+            "### Router: full-document rewrite (mandatory)\n"
+            "- Deliver **one** coherent answer. Do **not** ask the user to manually combine, merge, or reconcile "
+            "sources themselves.\n"
+            "- If excerpts disagree, name the tension briefly and attribute each side to its material—then produce "
+            "the unified rewrite the user asked for.\n"
+            "- Stay faithful to the excerpts; do not invent policy or facts not supported by them.\n\n"
+        )
+    if r == "full_doc_summarize":
+        return (
+            "### Router: full-document summarize (mandatory)\n"
+            "- Produce a clear summary with structure (short sections or bullets) drawn from the excerpts.\n"
+            "- Do **not** ask the user to synthesize across sources manually.\n\n"
+        )
+    if r == "doc_compare":
+        return (
+            "### Router: compare documents (mandatory)\n"
+            "- Give a side-by-side comparison with explicit contrasts; keep claims tied to the cited passages.\n\n"
+        )
+    return ""
+
 
 def build_core_kb_chat_synthesis_policy_block() -> str:
     """

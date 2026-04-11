@@ -87,6 +87,29 @@ export interface Citation {
   created_at: string;
 }
 
+/** Per-citation retriever transparency (assistant message metadata only). */
+export interface CitationRetrievalChunk {
+  evidence_id: string;
+  text: string;
+  source_ref: string;
+}
+
+export interface CitationRetrievalDetail {
+  citation_index: number;
+  source_ref: string;
+  kb_id?: string | null;
+  doc_id?: string | null;
+  document_detail_path?: string | null;
+  chunks: CitationRetrievalChunk[];
+  chunk_count: number;
+}
+
+export interface CitationRetrievalPayload {
+  version: number;
+  by_citation_id: Record<string, CitationRetrievalDetail>;
+  generated_at: string;
+}
+
 // ---- Evidence Bundle ----
 export interface EvidenceBundleItem {
   evidence_id: string;
@@ -96,6 +119,8 @@ export interface EvidenceBundleItem {
   citations: Citation[];
   confidence: number;
   source_kb: string;
+  /** Internal evidence source ref (kb:/doc:) for citation transparency UI. */
+  source_ref?: string;
 }
 
 export interface ContradictionCluster {
@@ -180,6 +205,8 @@ export interface QueryResponse {
     llm_context_budget_tokens?: number;
     llm_context_recent_turns?: number;
     llm_context_cross_chat_items?: number;
+    query_router_route?: string | null;
+    citation_retrieval?: CitationRetrievalPayload;
   };
 }
 

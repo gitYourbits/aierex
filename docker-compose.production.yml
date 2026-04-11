@@ -30,6 +30,8 @@ services:
       timeout: 5s
       retries: 10
 
+  # Optional: core RAG in this repo uses in-process vector search by default (see create_indexed_core_rag_stack).
+  # Enable Qdrant only if you wire EXPERTEASE_QDRANT_URL + EXPERTEASE_QDRANT_COLLECTION on the API/worker.
   qdrant:
     image: qdrant/qdrant:latest
     container_name: expertease-qdrant

@@ -1,15 +1,35 @@
 import ReactMarkdown from "react-markdown";
 import { cn } from "@/lib/utils";
 
+const CITATION_HREF_PREFIX = "xpert://citation/";
+
 type Props = {
   content: string;
   className?: string;
+  /** When set with `onCitationAnchorClick`, turns `[c-N]` in the model output into clickable anchors. */
+  enableCitationAnchors?: boolean;
+  onCitationAnchorClick?: (citationId: string) => void;
 };
+
+/**
+ * Turn literal `[c-12]` markers into markdown links so react-markdown renders them as interactive anchors.
+ */
+function injectCitationMarkdownLinks(md: string): string {
+  return md.replace(/\[c-(\d+)\]/g, (_m, num: string) => `[${num}](${CITATION_HREF_PREFIX}c-${num})`);
+}
 
 /**
  * Renders assistant / guide markdown (headings, lists, bold, hr, links) with theme-aware typography.
  */
-export function AssistantMarkdown({ content, className }: Props) {
+export function AssistantMarkdown({
+  content,
+  className,
+  enableCitationAnchors,
+  onCitationAnchorClick,
+}: Props) {
+  const processed =
+    enableCitationAnchors && onCitationAnchorClick ? injectCitationMarkdownLinks(content) : content;
+
   return (
     <div
       className={cn(
@@ -27,7 +47,51 @@ export function AssistantMarkdown({ content, className }: Props) {
         className,
       )}
     >
-      <ReactMarkdown>{content}</ReactMarkdown>
+      <ReactMarkdown
+        components={{
+          a: ({ href, children, ...rest }) => {
+            if (
+              enableCitationAnchors &&
+              onCitationAnchorClick &&
+              typeof href === "string" &&
+              href.startsWith(CITATION_HREF_PREFIX)
+            ) {
+              const citationId = href.slice(CITATION_HREF_PREFIX.length);
+              return (
+                <button
+                  type="button"
+                  className={cn(
+                    "align-super inline-flex min-h-[1.25rem] min-w-[1.25rem] cursor-pointer items-center justify-center",
+                    "rounded border border-primary/35 bg-primary/10 px-1 text-[0.65rem] font-semibold leading-none text-primary",
+                    "transition-colors hover:bg-primary/20 hover:border-primary/50",
+                    "no-underline hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  )}
+                  title="View retrieved passages for this citation"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onCitationAnchorClick(citationId);
+                  }}
+                >
+                  {children}
+                </button>
+              );
+            }
+            const external =
+              typeof href === "string" && (href.startsWith("http://") || href.startsWith("https://"));
+            return (
+              <a
+                href={href}
+                {...rest}
+                {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+              >
+                {children}
+              </a>
+            );
+          },
+        }}
+      >
+        {processed}
+      </ReactMarkdown>
     </div>
   );
 }

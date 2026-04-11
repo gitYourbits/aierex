@@ -49,6 +49,16 @@ Auth/dev policy (recommended local strict mode):
 
 ## 5) Apply migrations
 
+SQL migrations live under `scripts/migrations/` and are applied in **lexical filename order** by `scripts/run_migrations.py` (versions recorded in Postgres table `schema_migrations`). Current files:
+
+- `0001_core_rag_foundation.sql` — core documents, jobs, query traces, notifications, retrieval artifacts
+- `0002_core_rag_ops_indexes.sql` — operational indexes
+- `0003_memory_core_tables.sql` — per-chat / cross-chat memory tables
+- `0004_memory_indexes.sql` — memory indexes
+- `0005_platform_assistant_memory.sql` — platform assistant rolling memory
+
+**Profile avatars and KB thumbnails** are served from uploaded files under the API’s configured media roots (see `web_api` upload handlers); they are **not** separate SQL migrations. If you add new `.sql` files, bump the numeric prefix and re-run:
+
 ```bash
 python scripts/run_migrations.py
 ```

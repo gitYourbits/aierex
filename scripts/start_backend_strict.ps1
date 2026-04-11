@@ -92,6 +92,7 @@ if ($env:EXPERTEASE_ENABLE_DISCUSSION_XPERT_LLM -eq "true" -and [string]::IsNull
     Write-Host "Warning: Discussion Xpert LLM is enabled but no OpenAI key is set (fallback text will be used)." -ForegroundColor Yellow
 }
 
+# Applies scripts/migrations/*.sql in order (see docs/local_end_to_end_runbook.md §5).
 Write-Host "Running DB migrations..." -ForegroundColor Cyan
 python scripts/run_migrations.py
 

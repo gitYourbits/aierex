@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { NavigateFunction, useNavigate, useParams } from "react-router-dom";
 import { chatService } from "@/services/chatService";
-import type { ChatMessage, ChatRoom } from "@/types";
+import type { ChatMessage, ChatRoom, CitationRetrievalDetail } from "@/types";
 import { threadService } from "@/services/threadService";
 import { Button } from "@/components/ui/button";
-import { Send, MessageSquare } from "lucide-react";
+import { Send, MessageSquare, FileSearch } from "lucide-react";
+import { CitationRetrievalDialog } from "@/components/shared/CitationRetrievalDialog";
 import { cn } from "@/lib/utils";
 import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
 import { useScrollbarReveal } from "@/hooks/useScrollbarReveal";
@@ -12,6 +13,75 @@ import { useInvalidateChatsList } from "@/hooks/queries/chats";
 
 function formatMessageTime(s: string) {
   return new Date(s).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+
+function ChatAssistantTurn({
+  message,
+  navigate,
+  onOpenDiscussion,
+}: {
+  message: ChatMessage;
+  navigate: NavigateFunction;
+  onOpenDiscussion: () => void;
+}) {
+  const [citationOpen, setCitationOpen] = useState(false);
+  const [citationDetail, setCitationDetail] = useState<CitationRetrievalDetail | null>(null);
+  const qr = message.query_response;
+  const byCitationId = qr?.metadata?.citation_retrieval?.by_citation_id;
+  const hasAnchors = Boolean(byCitationId && Object.keys(byCitationId).length);
+
+  const openCitation = (citationId: string) => {
+    setCitationDetail(byCitationId?.[citationId] ?? null);
+    setCitationOpen(true);
+  };
+
+  return (
+    <>
+      <AssistantMarkdown
+        content={message.content}
+        className="text-sm"
+        enableCitationAnchors={hasAnchors}
+        onCitationAnchorClick={hasAnchors ? openCitation : undefined}
+      />
+      {qr && (qr.citations?.length ?? 0) > 0 ? (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Sources</span>
+          {qr.citations.map((c, i) => (
+            <Button
+              key={c.citation_id}
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="h-7 gap-1 rounded-full px-2.5 text-xs font-normal"
+              title={c.source_title}
+              onClick={() => openCitation(c.citation_id)}
+            >
+              <FileSearch className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
+              <span className="max-w-[10rem] truncate">{i + 1}. {c.source_title}</span>
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {qr && (
+        <div className="mt-3 pt-3 border-t border-border/50 space-y-2">
+          <p className="text-xs text-muted-foreground">
+            Confidence {Math.round(qr.confidence * 100)}% · {qr.action}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={onOpenDiscussion}>
+              Open in Discussion
+            </Button>
+            {(message.related_thread_ids ?? []).map((threadId) => (
+              <Button key={threadId} size="sm" variant="ghost" onClick={() => navigate(`/community/${threadId}`)}>
+                View thread
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      <CitationRetrievalDialog open={citationOpen} onOpenChange={setCitationOpen} detail={citationDetail} />
+    </>
+  );
 }
 
 export default function ChatRoomPage() {
@@ -162,24 +232,11 @@ export default function ChatRoomPage() {
                   {message.role === "user" ? (
                     <p className="text-sm whitespace-pre-wrap break-words">{message.content}</p>
                   ) : (
-                    <AssistantMarkdown content={message.content} className="text-sm" />
-                  )}
-                  {message.query_response && (
-                    <div className="mt-3 pt-3 border-t border-border/50 space-y-2">
-                      <p className="text-xs text-muted-foreground">
-                        Confidence {Math.round(message.query_response.confidence * 100)}% · {message.query_response.action}
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" onClick={() => createThreadFromMessage(message)}>
-                          Open in Discussion
-                        </Button>
-                        {(message.related_thread_ids ?? []).map((threadId) => (
-                          <Button key={threadId} size="sm" variant="ghost" onClick={() => navigate(`/community/${threadId}`)}>
-                            View thread
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
+                    <ChatAssistantTurn
+                      message={message}
+                      navigate={navigate}
+                      onOpenDiscussion={() => createThreadFromMessage(message)}
+                    />
                   )}
                 </div>
                 <span className="text-[10px] text-muted-foreground px-1">

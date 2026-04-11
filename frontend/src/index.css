@@ -421,8 +421,9 @@
     background: linear-gradient(90deg, transparent 8%, hsl(var(--success) / 0.55) 50%, transparent 92%);
   }
 
-  /* Hero title: organic “gum” blobs — stronger read than page wash */
+  /* Hero title: organic “gum” blobs — stronger read than page wash (hidden globally for now; remove base `display: none` when re-enabling). */
   .landing-hero-blob-shell {
+    display: none;
     position: absolute;
     left: 50%;
     /* Original 48%; nudged down so the wash clears the sticky header */
@@ -433,6 +434,16 @@
     pointer-events: none;
     z-index: 0;
     overflow: visible;
+  }
+
+  /*
+   * When the base `display: none` above is removed, this keeps blobs off below Tailwind `xl` (1280px) so
+   * narrow viewports avoid horizontal overflow without clipping the hero.
+   */
+  @media (max-width: 1279px) {
+    .landing-page-root .landing-hero-blob-shell {
+      display: none;
+    }
   }
 
   .landing-hero-blob {
