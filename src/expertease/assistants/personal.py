@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 _log = logging.getLogger("expertease.assistants.personal")
 
@@ -44,11 +44,17 @@ def run_personal_assistant_turn(
     memory_store: Any,
     now_iso: str,
     rolling_memory_chunk: str = "",
+    progress: Optional[Callable[[str, str], None]] = None,
 ) -> Dict[str, Any]:
     """
     Returns keys: answer, confidence, assistant_mode, session_id, suggested_kb_ids (optional list).
     """
     q = (query or "").strip()
+    if progress:
+        try:
+            progress("preparing", "Preparing your assistant")
+        except Exception:
+            _log.exception("platform assistant progress callback failed")
     store = memory_store
     raw_session = store.get(session_key, namespace="session") if store else None
     session_memory: Dict[str, Any] = raw_session if isinstance(raw_session, dict) else {}
@@ -78,6 +84,11 @@ def run_personal_assistant_turn(
     used_llm = False
     model = "xpert-core"
     if enabled:
+        if progress:
+            try:
+                progress("generating", "Generating your answer")
+            except Exception:
+                _log.exception("platform assistant progress callback failed")
         text, ok, model = openai_responses_text(prompt=full_prompt)
         if ok and text:
             answer = text

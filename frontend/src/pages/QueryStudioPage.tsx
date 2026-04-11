@@ -15,7 +15,9 @@ import {
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { useToast } from "@/hooks/use-toast";
 import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
+import { AssistantPhaseIndicator } from "@/components/shared/AssistantPhaseIndicator";
 import { CitationRetrievalDialog } from "@/components/shared/CitationRetrievalDialog";
+import { streamCoreQueryAsk } from "@/services/assistantProgressStream";
 import type { CitationRetrievalDetail } from "@/types";
 
 const ACTION_CONFIG = {
@@ -28,12 +30,14 @@ const ACTION_CONFIG = {
 function QueryComposer({
   onSubmit,
   loading,
+  loadingPhase,
   kbs,
   initialKbIds,
   lockedKbScope,
 }: {
   onSubmit: (q: string, opts: QueryOptions) => void;
   loading: boolean;
+  loadingPhase: string | null;
   kbs: { kb_id: string; name: string }[];
   initialKbIds: string[];
   lockedKbScope: boolean;
@@ -128,6 +132,7 @@ function QueryComposer({
         )}
       </div>
 
+      <AssistantPhaseIndicator message={loadingPhase} className="mt-1" />
       <div className="flex items-center justify-between">
         <p className="text-xs text-muted-foreground">Searching across {selectedKBs.length || kbs.length} knowledge base{(selectedKBs.length || kbs.length) !== 1 ? "s" : ""}</p>
         <Button type="submit" disabled={!query.trim() || loading} className="gap-2 min-w-[120px]">
@@ -302,6 +307,7 @@ function AnswerPanel({ response, onNavigateThread }: { response: QueryResponse; 
 export default function QueryStudioPage() {
   const [response, setResponse] = useState<QueryResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadingPhase, setLoadingPhase] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [kbOptions, setKbOptions] = useState<{ kb_id: string; name: string }[]>([]);
   const navigate = useNavigate();
@@ -313,15 +319,24 @@ export default function QueryStudioPage() {
 
   const handleSubmit = async (query: string, opts: QueryOptions) => {
     setLoading(true);
+    setLoadingPhase(null);
     setError(null);
     setResponse(null);
     try {
-      const res = await queryService.ask(query, opts);
+      const res = await streamCoreQueryAsk(
+        {
+          query,
+          options: { ...opts, assistant_mode: "core-rag" },
+          tenant_id: opts.tenant_id,
+        },
+        (ev) => setLoadingPhase(ev.message),
+      );
       setResponse(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Query failed.");
     } finally {
       setLoading(false);
+      setLoadingPhase(null);
     }
   };
 
@@ -352,6 +367,7 @@ export default function QueryStudioPage() {
       <QueryComposer
         onSubmit={handleSubmit}
         loading={loading}
+        loadingPhase={loading ? (loadingPhase ?? "Working") : null}
         kbs={kbOptions}
         initialKbIds={initialKbIds}
         lockedKbScope={lockedKbScope}

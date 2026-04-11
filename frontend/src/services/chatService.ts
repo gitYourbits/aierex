@@ -1,4 +1,6 @@
 import type { ChatMessage, ChatRoom, QueryOptions, QueryResponse } from "@/types";
+import type { StreamProgressPayload } from "@/services/assistantProgressStream";
+import { streamCoreQueryAsk } from "@/services/assistantProgressStream";
 import { apiClient } from "./apiClient";
 
 function ensureBackend(): void {
@@ -40,5 +42,21 @@ export const chatService = {
       query,
       options: options ?? {},
     });
+  },
+  askInChatStream: async (
+    chatId: string,
+    query: string,
+    options: QueryOptions | undefined,
+    onProgress: (e: StreamProgressPayload) => void,
+  ): Promise<QueryResponse> => {
+    ensureBackend();
+    return streamCoreQueryAsk(
+      {
+        query,
+        options: { ...(options ?? {}), assistant_mode: "core-rag" },
+        chat_id: chatId,
+      },
+      onProgress,
+    );
   },
 };

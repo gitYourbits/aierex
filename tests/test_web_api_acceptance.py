@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import unittest
 
@@ -152,6 +153,45 @@ class WebApiAcceptanceTests(unittest.TestCase):
                 os.environ.pop("EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE", None)
             else:
                 os.environ["EXPERTEASE_PAGEINDEX_RETRIEVAL_MODE"] = previous
+
+    def test_core_ask_stream_ends_with_result_payload(self) -> None:
+        client = TestClient(create_app())
+        create_kb = client.post(
+            "/api/knowledgebases",
+            json={
+                "name": "Stream KB",
+                "description": "SSE contract",
+                "domain": "QA",
+                "tags": ["stream"],
+                "tenant_id": "t-001",
+            },
+        )
+        self.assertEqual(create_kb.status_code, 200)
+        kb_id = create_kb.json()["kb_id"]
+        kb_tenant = create_kb.json().get("tenant_id") or "t-001"
+        upload = client.post(
+            f"/api/knowledgebases/{kb_id}/documents",
+            headers={"x-tenant-id": kb_tenant},
+            files={"file": ("s.txt", io.BytesIO(b"Alpha beta gamma stream test."), "text/plain")},
+        )
+        self.assertEqual(upload.status_code, 200)
+        stream = client.post(
+            "/api/query/ask/stream",
+            json={
+                "query": "what is alpha",
+                "tenant_id": "t-001",
+                "options": {"assistant_mode": "core-rag", "scope_kb_ids": [kb_id]},
+            },
+        )
+        self.assertEqual(stream.status_code, 200)
+        self.assertIn("text/event-stream", stream.headers.get("content-type", ""))
+        data_lines = [ln for ln in stream.text.splitlines() if ln.startswith("data:")]
+        self.assertGreaterEqual(len(data_lines), 1)
+        last = json.loads(data_lines[-1][5:].strip())
+        self.assertEqual(last.get("type"), "result")
+        payload = last.get("payload") or {}
+        self.assertIn("query_id", payload)
+        self.assertIn("answer", payload)
 
 
 if __name__ == "__main__":

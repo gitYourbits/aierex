@@ -333,6 +333,35 @@
     border-color: hsl(var(--border) / 0.6);
   }
 
+  /* Assistant streaming: trailing “…” pulse — text-only, dots at phrase end */
+  .assistant-progress-ellipsis {
+    display: inline;
+    white-space: nowrap;
+  }
+  .assistant-progress-ellipsis > span {
+    display: inline;
+    animation: assistant-progress-dot 1.05s ease-in-out infinite;
+  }
+  .assistant-progress-ellipsis > span:nth-child(1) {
+    animation-delay: 0ms;
+  }
+  .assistant-progress-ellipsis > span:nth-child(2) {
+    animation-delay: 160ms;
+  }
+  .assistant-progress-ellipsis > span:nth-child(3) {
+    animation-delay: 320ms;
+  }
+  @keyframes assistant-progress-dot {
+    0%,
+    55%,
+    100% {
+      opacity: 0.18;
+    }
+    22% {
+      opacity: 1;
+    }
+  }
+
   /*
    * Public landing + auth bg: light = strong separable blue layers; dark = green success wash.
    */
@@ -345,16 +374,16 @@
   }
   .dark .landing-ambient-mesh {
     background:
-      radial-gradient(ellipse 95% 60% at 50% -18%, hsl(var(--success) / 0.34), transparent 58%),
-      radial-gradient(ellipse 70% 52% at 108% 38%, hsl(var(--success) / 0.2), transparent 54%),
-      radial-gradient(ellipse 58% 48% at -10% 88%, hsl(var(--success) / 0.16), transparent 52%);
+      radial-gradient(ellipse 95% 60% at 50% -18%, hsl(var(--success) / 0.24), transparent 58%),
+      radial-gradient(ellipse 70% 52% at 108% 38%, hsl(var(--success) / 0.12), transparent 54%),
+      radial-gradient(ellipse 58% 48% at -10% 88%, hsl(var(--success) / 0.09), transparent 52%);
   }
 
   .landing-ambient-hero-wash {
     background: radial-gradient(ellipse 125% 78% at 50% -4%, hsl(var(--info) / 0.26), transparent 58%);
   }
   .dark .landing-ambient-hero-wash {
-    background: radial-gradient(ellipse 130% 85% at 50% -8%, hsl(var(--success) / 0.22), transparent 60%);
+    background: radial-gradient(ellipse 130% 85% at 50% -8%, hsl(var(--success) / 0.14), transparent 60%);
   }
 
   .landing-ambient-orb-a {
@@ -370,10 +399,10 @@
   }
 
   .dark .landing-ambient-orb-a {
-    background: radial-gradient(circle, hsl(var(--success) / 0.45) 0%, hsl(var(--success) / 0.1) 42%, transparent 70%);
+    background: radial-gradient(circle, hsl(var(--success) / 0.28) 0%, hsl(var(--success) / 0.065) 42%, transparent 70%);
   }
   .dark .landing-ambient-orb-b {
-    background: radial-gradient(circle, hsl(var(--success) / 0.32) 0%, hsl(var(--success) / 0.08) 46%, transparent 72%);
+    background: radial-gradient(circle, hsl(var(--success) / 0.19) 0%, hsl(var(--success) / 0.045) 46%, transparent 72%);
   }
 
   @keyframes landing-orb-drift-a {
@@ -417,8 +446,8 @@
     background: linear-gradient(90deg, transparent 4%, hsl(var(--info) / 0.55) 50%, transparent 96%);
   }
   .dark .landing-ambient-edge {
-    opacity: 0.75;
-    background: linear-gradient(90deg, transparent 8%, hsl(var(--success) / 0.55) 50%, transparent 92%);
+    opacity: 0.62;
+    background: linear-gradient(90deg, transparent 8%, hsl(var(--success) / 0.34) 50%, transparent 92%);
   }
 
   /* Hero title: organic “gum” blobs — stronger read than page wash (hidden globally for now; remove base `display: none` when re-enabling). */

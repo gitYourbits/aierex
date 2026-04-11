@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextvars
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
@@ -7,18 +8,21 @@ import logging
 import hmac
 import json
 import os
+import queue
 import re
 import secrets
+import threading
 from pathlib import Path
 import time
 from urllib import error as urllib_error
 from urllib import request as urllib_request
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 from uuid import uuid4
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from starlette.responses import StreamingResponse
 from starlette.staticfiles import StaticFiles
 from expertease.adapters.pageindex_adapter import PageIndexAdapter
 from expertease.adapters.postgres_core_store import PostgresCoreStore
@@ -95,6 +99,25 @@ _MEMORY_MANAGER = MemoryManager(core_store=None)
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+_QUERY_ASK_PROGRESS_EMIT: contextvars.ContextVar[Optional[Callable[[Dict[str, Any]], None]]] = contextvars.ContextVar(
+    "_QUERY_ASK_PROGRESS_EMIT", default=None
+)
+
+
+def _emit_core_query_progress(*, assistant_mode: str, stage: str, message: str, **extra: Any) -> None:
+    """Ephemeral UX only: no persistence. Active when ``/api/query/ask/stream`` sets the context var."""
+    if assistant_mode != "core-rag":
+        return
+    cb = _QUERY_ASK_PROGRESS_EMIT.get()
+    if cb is None:
+        return
+    payload: Dict[str, Any] = {"type": "progress", "stage": stage, "message": message, "ts": _now_iso(), **extra}
+    try:
+        cb(payload)
+    except Exception:
+        logger.exception("core query progress emit failed")
 
 
 def _env_true(name: str, default: bool = False) -> bool:
@@ -2179,8 +2202,14 @@ def _reader_guide_response(
     principal: Dict[str, str],
     query: str,
     session_id: Optional[str],
+    progress: Optional[Callable[[str, str], None]] = None,
 ) -> Dict[str, Any]:
     """Authenticated platform assistant (personalized; separate from core KB RAG)."""
+    if progress:
+        try:
+            progress("starting", "Starting your request")
+        except Exception:
+            logger.exception("reader guide progress callback failed")
     store = getattr(runtime.service, "memory_store", None)
     session_key = session_id or f"platform-assistant:{principal.get('user_id', 'reader')}"
     rolling_chunk = ""
@@ -2208,6 +2237,11 @@ def _reader_guide_response(
             principal.get("user_id"),
         )
         user_context = _minimal_platform_assistant_context(runtime, principal)
+    if progress:
+        try:
+            progress("context", "Gathering your platform context")
+        except Exception:
+            logger.exception("reader guide progress callback failed")
     try:
         out = run_personal_assistant_turn(
             query=query,
@@ -2216,6 +2250,7 @@ def _reader_guide_response(
             memory_store=store,
             now_iso=_now_iso(),
             rolling_memory_chunk=rolling_chunk,
+            progress=progress,
         )
     except Exception:
         logger.exception(
@@ -4050,6 +4085,63 @@ def create_app() -> FastAPI:
             session_id=body.session_id,
         )
 
+    @app.post("/api/assistant/reader/ask/stream")
+    def reader_assistant_ask_stream(body: AskBody, request: Request) -> StreamingResponse:
+        """SSE stream for the authenticated platform assistant (same final JSON as ``/api/assistant/reader/ask``)."""
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="query.ask")
+
+        def sse_bytes(obj: Dict[str, Any]) -> bytes:
+            return f"data: {json.dumps(obj, separators=(',', ':'), default=str)}\n\n".encode("utf-8")
+
+        def event_generator() -> Iterator[bytes]:
+            q: "queue.Queue[Tuple[str, Any]]" = queue.Queue()
+            result_holder: Dict[str, Any] = {}
+            exc_holder: List[BaseException] = []
+
+            def emit_progress(ev: Dict[str, Any]) -> None:
+                q.put(("progress", ev))
+
+            def progress_cb(stage: str, message: str) -> None:
+                emit_progress({"type": "progress", "stage": stage, "message": message, "ts": _now_iso()})
+
+            def worker() -> None:
+                try:
+                    result_holder["payload"] = _reader_guide_response(
+                        runtime,
+                        principal=principal,
+                        query=body.query,
+                        session_id=body.session_id,
+                        progress=progress_cb,
+                    )
+                except BaseException as exc:
+                    exc_holder.append(exc)
+                finally:
+                    q.put(("done", None))
+
+            threading.Thread(target=worker, daemon=True).start()
+            while True:
+                kind, payload = q.get()
+                if kind == "progress":
+                    yield sse_bytes(payload)
+                elif kind == "done":
+                    break
+            if exc_holder:
+                yield sse_bytes({"type": "error", "message": str(exc_holder[0])})
+                return
+            yield sse_bytes({"type": "result", "payload": result_holder.get("payload")})
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     @app.post("/api/assistant/author/ask")
     def author_assistant_ask(body: AskBody, request: Request) -> Dict[str, Any]:
         runtime: WebApiState = app.state.runtime
@@ -5008,11 +5100,11 @@ def create_app() -> FastAPI:
         )
         return filtered[: max(1, min(limit, 100))]
 
-    @app.post("/api/query/ask")
-    def ask(body: AskBody, request: Request) -> Dict[str, Any]:
-        runtime: WebApiState = app.state.runtime
-        principal = _authorize(request, tenant_id=None, require_write=False)
-        _apply_rate_limit(runtime, request, bucket="query.ask")
+    def _run_query_ask_pipeline(
+        runtime: WebApiState,
+        body: AskBody,
+        principal: Dict[str, str],
+    ) -> Dict[str, Any]:
         chat = None
         if body.chat_id:
             chat = runtime.chat_rooms.get(body.chat_id)
@@ -5022,6 +5114,11 @@ def create_app() -> FastAPI:
         user_for_prefs = runtime.users.get(str(principal.get("user_id", "")).strip()) or {}
         options = merge_reader_rag_options(body.options or {}, user_for_prefs)
         assistant_mode = str(options.get("assistant_mode", "core-rag")).strip() or "core-rag"
+        _emit_core_query_progress(
+            assistant_mode=assistant_mode,
+            stage="starting",
+            message="Starting your request",
+        )
         if options.get("opposing_views"):
             text += " opposing views"
         if options.get("step_by_step"):
@@ -5081,6 +5178,11 @@ def create_app() -> FastAPI:
                 "skipped_reason": _ref.skipped_reason,
                 "refined_query": _rq,
             }
+            _emit_core_query_progress(
+                assistant_mode=assistant_mode,
+                stage="understanding",
+                message="Understanding your query",
+            )
         else:
             refinement_meta["skipped_reason"] = "assistant_mode_not_core_rag"
             refinement_meta["refined_query"] = (body.query or "").strip()
@@ -5090,6 +5192,11 @@ def create_app() -> FastAPI:
         pageindex_ranked_docs: List[Dict[str, Any]] = []
         pageindex_reason = "mode_off_or_not_core_rag"
         if assistant_mode == "core-rag" and _pageindex_retrieval_enabled() and scoped_kbs:
+            _emit_core_query_progress(
+                assistant_mode=assistant_mode,
+                stage="matching_documents",
+                message="Matching documents to your question",
+            )
             pageindex_reason = "enabled"
             if not scoped_docs:
                 pageindex_ranked_docs = _pageindex_stage1_rank_docs(
@@ -5124,6 +5231,11 @@ def create_app() -> FastAPI:
                     pageindex_reason = "stage2_no_section_overlap"
                 else:
                     pageindex_reason = "stage2_selected_sections"
+                _emit_core_query_progress(
+                    assistant_mode=assistant_mode,
+                    stage="sections",
+                    message="Scoring relevant sections",
+                )
         if not scoped_docs and chat and chat.get("doc_scope") == "all" and scoped_kbs:
             scoped_docs = _auto_scope_docs(runtime, kb_ids=scoped_kbs, query_text=text)
         allowed_doc_ids = {
@@ -5200,6 +5312,11 @@ def create_app() -> FastAPI:
 
         routed_query = None
         if _query_router_special_flows_enabled():
+            _emit_core_query_progress(
+                assistant_mode=assistant_mode,
+                stage="routing",
+                message="Choosing the best workflow",
+            )
             # Use refined retrieval surface (same as PageIndex/vector) so intents align with expanded follow-ups.
             routed_query = _QUERY_ROUTER.route(
                 query_text=text,
@@ -5208,6 +5325,11 @@ def create_app() -> FastAPI:
                 recent_messages=runtime.chat_messages.get(str(chat.get("chat_id", "")), []) if chat else None,
             )
         if routed_query and routed_query.route in {"docs_metadata_listing"}:
+            _emit_core_query_progress(
+                assistant_mode=assistant_mode,
+                stage="listing_documents",
+                message="Listing documents",
+            )
             docs_payload = list(routed_query.payload.get("documents", []) or [])
             if docs_payload:
                 lines = [
@@ -5314,6 +5436,11 @@ def create_app() -> FastAPI:
                     enriched,
                 )
         if _memory_agentic_core_enabled() and routed_query and routed_query.route == "memory_only_rethink":
+            _emit_core_query_progress(
+                assistant_mode=assistant_mode,
+                stage="memory",
+                message="Reviewing this chat",
+            )
             mem_block = build_memory_prompt_block(
                 per_chat_recap=(per_chat_memory.chunk_text if per_chat_memory else ""),
                 cross_chat_recap=(cross_chat_memory.chunk_text if cross_chat_memory else ""),
@@ -5393,7 +5520,17 @@ def create_app() -> FastAPI:
             },
         )
         query_id = f"q-{uuid4().hex[:10]}"
+        _emit_core_query_progress(
+            assistant_mode=assistant_mode,
+            stage="planning",
+            message="Planning retrieval",
+        )
         plan = runtime.service.plan(query_request).plan
+        _emit_core_query_progress(
+            assistant_mode=assistant_mode,
+            stage="retrieving",
+            message="Retrieving context from your knowledge bases",
+        )
         runtime.query_cache_keys[query_id] = plan.cache_key
         runtime.query_contexts[query_id] = {
             "actor_id": query_request.user_id or principal.get("user_id") or "u-001",
@@ -5414,6 +5551,11 @@ def create_app() -> FastAPI:
             plan=plan,
             bundle=bundle,
         ).response
+        _emit_core_query_progress(
+            assistant_mode=assistant_mode,
+            stage="analyzing",
+            message="Checking evidence and citations",
+        )
         runtime.audit_log.append(
             {
                 "log_id": f"al-{uuid4().hex[:8]}",
@@ -5641,6 +5783,11 @@ def create_app() -> FastAPI:
             last_assistant_message=last_turn_assistant,
             cross_chat_memory_chunk=cross_mem,
         )
+        _emit_core_query_progress(
+            assistant_mode=assistant_mode,
+            stage="synthesizing",
+            message="Synthesizing your response",
+        )
         synthesis = _synthesize_with_openai(
             query=body.query,
             evidence_items=evidence_items,
@@ -5769,6 +5916,70 @@ def create_app() -> FastAPI:
             _ev_ids[:24],
         )
         return response_payload
+
+    @app.post("/api/query/ask")
+    def ask(body: AskBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="query.ask")
+        return _run_query_ask_pipeline(runtime, body, principal)
+
+    @app.post("/api/query/ask/stream")
+    def ask_stream(body: AskBody, request: Request) -> StreamingResponse:
+        """SSE stream: ``progress`` JSON lines then a single ``result`` with the same payload as ``/api/query/ask``."""
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="query.ask")
+        user_for_prefs = runtime.users.get(str(principal.get("user_id", "")).strip()) or {}
+        merged_opts = merge_reader_rag_options(body.options or {}, user_for_prefs)
+        if str(merged_opts.get("assistant_mode", "core-rag")).strip() != "core-rag":
+            raise HTTPException(
+                status_code=400,
+                detail="Streaming progress is only available for the KB assistant (assistant_mode: core-rag).",
+            )
+
+        def sse_bytes(obj: Dict[str, Any]) -> bytes:
+            return f"data: {json.dumps(obj, separators=(',', ':'), default=str)}\n\n".encode("utf-8")
+
+        def event_generator() -> Iterator[bytes]:
+            q: "queue.Queue[Tuple[str, Any]]" = queue.Queue()
+            result_holder: Dict[str, Any] = {}
+            exc_holder: List[BaseException] = []
+
+            def emit_progress(ev: Dict[str, Any]) -> None:
+                q.put(("progress", ev))
+
+            def worker() -> None:
+                token = _QUERY_ASK_PROGRESS_EMIT.set(emit_progress)
+                try:
+                    result_holder["payload"] = _run_query_ask_pipeline(runtime, body, principal)
+                except BaseException as exc:
+                    exc_holder.append(exc)
+                finally:
+                    _QUERY_ASK_PROGRESS_EMIT.reset(token)
+                    q.put(("done", None))
+
+            threading.Thread(target=worker, daemon=True).start()
+            while True:
+                kind, payload = q.get()
+                if kind == "progress":
+                    yield sse_bytes(payload)
+                elif kind == "done":
+                    break
+            if exc_holder:
+                yield sse_bytes({"type": "error", "message": str(exc_holder[0])})
+                return
+            yield sse_bytes({"type": "result", "payload": result_holder.get("payload")})
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     @app.post("/api/query/feedback")
     def feedback(body: FeedbackBody, request: Request) -> Dict[str, str]:

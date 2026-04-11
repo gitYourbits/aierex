@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { queryService } from "@/services/queryService";
+import { streamReaderGuideAsk } from "@/services/assistantProgressStream";
+import { AssistantPhaseIndicator } from "@/components/shared/AssistantPhaseIndicator";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import type { Knowledgebase } from "@/types";
 import { ArrowLeft, Sparkles, Database, Send } from "lucide-react";
@@ -45,6 +46,7 @@ export default function ReaderAssistantPage() {
   const [query, setQuery] = useState("");
   const [sessionId, setSessionId] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadingPhase, setLoadingPhase] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [kbs, setKbs] = useState<Knowledgebase[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -62,20 +64,27 @@ export default function ReaderAssistantPage() {
       return;
     }
     setLoading(true);
+    setLoadingPhase(null);
     setError(null);
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", content: trimmed }]);
     setQuery("");
     try {
-      const result = await queryService.askReaderGuide(trimmed, sessionId || getSessionId());
-      if (result.session_id) {
-        sessionStorage.setItem(SESSION_KEY, result.session_id);
-        setSessionId(result.session_id);
+      const result = await streamReaderGuideAsk(
+        { query: trimmed, session_id: sessionId || getSessionId() },
+        (ev) => setLoadingPhase(ev.message),
+      );
+      const sid = typeof result.session_id === "string" ? result.session_id : "";
+      if (sid) {
+        sessionStorage.setItem(SESSION_KEY, sid);
+        setSessionId(sid);
       }
-      setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: "assistant", content: result.answer }]);
+      const answer = typeof result.answer === "string" ? result.answer : "";
+      setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: "assistant", content: answer }]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Platform assistant unavailable.");
     } finally {
       setLoading(false);
+      setLoadingPhase(null);
     }
   };
 
@@ -159,8 +168,8 @@ export default function ReaderAssistantPage() {
           </div>
         ))}
         {loading && (
-          <div className="flex justify-start">
-            <div className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground animate-pulse">Thinking...</div>
+          <div className="flex justify-start max-w-[85%] px-1">
+            <AssistantPhaseIndicator message={loadingPhase ?? "Working"} />
           </div>
         )}
         <div ref={bottomRef} />

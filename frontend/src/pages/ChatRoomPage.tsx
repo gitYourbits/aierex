@@ -8,6 +8,7 @@ import { Send, MessageSquare, FileSearch } from "lucide-react";
 import { CitationRetrievalDialog } from "@/components/shared/CitationRetrievalDialog";
 import { cn } from "@/lib/utils";
 import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
+import { AssistantPhaseIndicator } from "@/components/shared/AssistantPhaseIndicator";
 import { useScrollbarReveal } from "@/hooks/useScrollbarReveal";
 import { useInvalidateChatsList } from "@/hooks/queries/chats";
 
@@ -93,6 +94,7 @@ export default function ChatRoomPage() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [sendPhase, setSendPhase] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useScrollbarReveal<HTMLDivElement>();
@@ -126,16 +128,22 @@ export default function ChatRoomPage() {
   const sendQuery = async () => {
     if (!chat || !query.trim() || sending) return;
     setSending(true);
+    setSendPhase(null);
     setError(null);
     try {
-      await chatService.askInChat(chat.chat_id, query.trim(), {
-        tone: "expert",
-        opposing_views: false,
-        step_by_step: false,
-        assistant_mode: "reader-personal",
-        scope_kb_ids: chat.kb_id ? [chat.kb_id] : undefined,
-        scope_doc_ids: chat.doc_scope === "specific" ? chat.doc_ids ?? [] : undefined,
-      });
+      await chatService.askInChatStream(
+        chat.chat_id,
+        query.trim(),
+        {
+          tone: "expert",
+          opposing_views: false,
+          step_by_step: false,
+          assistant_mode: "core-rag",
+          scope_kb_ids: chat.kb_id ? [chat.kb_id] : undefined,
+          scope_doc_ids: chat.doc_scope === "specific" ? chat.doc_ids ?? [] : undefined,
+        },
+        (ev) => setSendPhase(ev.message),
+      );
       setQuery("");
       invalidateChatsList();
       await load();
@@ -143,6 +151,7 @@ export default function ChatRoomPage() {
       setError(err instanceof Error ? err.message : "Failed to send query.");
     } finally {
       setSending(false);
+      setSendPhase(null);
     }
   };
 
@@ -250,6 +259,9 @@ export default function ChatRoomPage() {
       </div>
 
       <div className="shrink-0 border-t bg-background p-4">
+        <div className="max-w-3xl mx-auto mb-2">
+          <AssistantPhaseIndicator message={sending ? (sendPhase ?? "Working") : null} />
+        </div>
         <div className="max-w-3xl mx-auto flex gap-2">
           <textarea
             value={query}
