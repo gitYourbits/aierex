@@ -66,6 +66,10 @@ Used by `POST /api/public/contact`. When `EXPERTEASE_SMTP_HOST`, `EXPERTEASE_SMT
 - `EXPERTEASE_OCR_ENDPOINT`: Endpoint for HTTP OCR provider.
 - `EXPERTEASE_OCR_API_KEY`: API key for HTTP OCR provider.
 
+## API documentation surface (OpenAPI / Swagger)
+
+- `EXPERTEASE_EXPOSE_OPENAPI`: If `true` (default when **unset**), FastAPI serves `/docs`, `/redoc`, and `/openapi.json`. Set to `false` for production and any host reachable from untrusted networks to avoid publishing the full route and schema catalog (reduces reconnaissance aid for authorization probing). Local developers may leave unset or set `true`.
+
 ## Enterprise/API hardening
 
 - `EXPERTEASE_REQUIRE_AUTH`: If `true`, API key auth is required for protected endpoints.

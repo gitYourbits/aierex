@@ -98,6 +98,7 @@ cp .env.local.backend.example .env.production.backend
 ```
 
 Edit `.env.production.backend` for production values:
+- `EXPERTEASE_EXPOSE_OPENAPI=false` (disables public `/docs`, `/redoc`, `/openapi.json`; see `docs/security_reference.md` §8 and `docs/env.md`)
 - `EXPERTEASE_REQUIRE_AUTH=true`
 - `EXPERTEASE_SEED_AUTH_DEMO=false`
 - `EXPERTEASE_SEED_DEMO_DATA=false`
@@ -584,6 +585,7 @@ Keep retention policy (e.g. 7 daily, 4 weekly, 3 monthly) and test restore at le
 
 ## 14) Notes you should know
 
+- Security posture, authz, uploads, LLM risks, and OpenAPI exposure: **`docs/security_reference.md`**.
 - `SKIP` in migrations is normal after first apply (tracked in `schema_migrations`).
 - To fully reset DB data (not schema history), use `scripts/sql/reset_postgres_app_data.sql`.
 - To truly re-run migrations from scratch, use a new empty DB (or wipe Postgres volume) then run migrations.

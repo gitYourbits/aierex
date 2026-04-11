@@ -3343,7 +3343,16 @@ def _project_trust_views(state: WebApiState, tenant_id: str) -> None:
     store.replace_rows("dashboard_activity", tenant_id, activity_rows)
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Xpert Web API", version="0.1.0")
+    # Public /docs, /redoc, /openapi.json aid development but disclose the route surface in production.
+    # Set EXPERTEASE_EXPOSE_OPENAPI=false (see docs/env.md) to disable; default true when unset for local DX.
+    expose_openapi = _env_true("EXPERTEASE_EXPOSE_OPENAPI", default=True)
+    app = FastAPI(
+        title="Xpert Web API",
+        version="0.1.0",
+        docs_url="/docs" if expose_openapi else None,
+        redoc_url="/redoc" if expose_openapi else None,
+        openapi_url="/openapi.json" if expose_openapi else None,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
