@@ -3,9 +3,7 @@ from __future__ import annotations
 import contextvars
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-import hashlib
 import logging
-import hmac
 import json
 import os
 import queue
@@ -24,6 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from starlette.responses import StreamingResponse
 from starlette.staticfiles import StaticFiles
+from expertease.auth_password import hash_password as _hash_password, verify_password as _verify_password
 from expertease.adapters.pageindex_adapter import PageIndexAdapter
 from expertease.adapters.postgres_core_store import PostgresCoreStore
 from expertease.adapters.redis_queue import RedisJobQueue
@@ -291,20 +290,6 @@ def _trust_discovery_user_rows(runtime: "WebApiState") -> List[Dict[str, Any]]:
         )
     rows.sort(key=lambda r: int(r.get("score", 0)), reverse=True)
     return rows
-
-
-def _hash_password(password: str, *, salt: Optional[str] = None) -> str:
-    salt = salt or secrets.token_hex(16)
-    digest = hashlib.sha256(f"{salt}:{password}".encode("utf-8")).hexdigest()
-    return f"{salt}${digest}"
-
-
-def _verify_password(password: str, password_hash: str) -> bool:
-    if "$" not in password_hash:
-        return False
-    salt, expected = password_hash.split("$", 1)
-    actual = hashlib.sha256(f"{salt}:{password}".encode("utf-8")).hexdigest()
-    return hmac.compare_digest(actual, expected)
 
 
 def _create_session(
@@ -4274,7 +4259,11 @@ def create_app() -> FastAPI:
         principal_user = runtime.users.get(principal.get("user_id", ""))
         owner_uid = str(principal.get("user_id", "")).strip() or "u-001"
         kb_id = f"kb-{uuid4().hex[:8]}"
-        norm_tags = normalize_tag_list([str(t) for t in (body.tags or [])])
+        raw_kb_tags = [str(t) for t in (body.tags or [])]
+        # Implicit "Information" tag for company/admin-created knowledge desks (trial & discovery positioning).
+        if _canonical_role(str(principal.get("role", ""))) == "admin":
+            raw_kb_tags.append("information")
+        norm_tags = normalize_tag_list(raw_kb_tags)
         payload = {
             "kb_id": kb_id,
             "name": body.name,
@@ -6143,7 +6132,10 @@ def create_app() -> FastAPI:
             else ""
         ) or str(body.created_by_name).strip()
         thread_id = f"th-{uuid4().hex[:8]}"
-        norm_thread_tags = normalize_tag_list([str(t) for t in (body.tags or [])])
+        raw_thread_tags = [str(t) for t in (body.tags or [])]
+        if _canonical_role(str(principal.get("role", ""))) == "admin":
+            raw_thread_tags.append("information")
+        norm_thread_tags = normalize_tag_list(raw_thread_tags)
         runtime.service.create_thread(
             ThreadRequest(
                 thread_id=thread_id,

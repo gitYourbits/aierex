@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavigateFunction, useNavigate, useParams } from "react-router-dom";
 import { chatService } from "@/services/chatService";
 import type { ChatMessage, ChatRoom, CitationRetrievalDetail } from "@/types";
@@ -96,7 +96,7 @@ export default function ChatRoomPage() {
   const [sending, setSending] = useState(false);
   const [sendPhase, setSendPhase] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const lastTurnRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useScrollbarReveal<HTMLDivElement>();
 
   const load = async () => {
@@ -121,9 +121,11 @@ export default function ChatRoomPage() {
     void load();
   }, [chat_id]);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, sending]);
+  /** Align the end of the latest turn with the bottom of the scrollport (ChatGPT-style), without smooth-scrolling on every update. */
+  useLayoutEffect(() => {
+    if (messages.length === 0) return;
+    lastTurnRef.current?.scrollIntoView({ block: "end", behavior: "auto" });
+  }, [messages]);
 
   const sendQuery = async () => {
     if (!chat || !query.trim() || sending) return;
@@ -200,7 +202,7 @@ export default function ChatRoomPage() {
   }
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 h-full bg-background">
+    <div className="flex min-h-0 flex-1 flex-col bg-transparent">
       {error && (
         <div className="px-4 py-2 bg-destructive/10 text-destructive text-sm shrink-0" role="alert">
           {error}
@@ -209,9 +211,9 @@ export default function ChatRoomPage() {
 
       <div
         ref={messagesContainerRef}
-        className="flex-1 overflow-y-auto min-h-0 scrollbar-reveal"
+        className="min-h-0 flex-1 overflow-y-auto scrollbar-reveal"
       >
-        <div className="p-4 max-w-3xl mx-auto space-y-4 pb-4">
+        <div className="mx-auto w-full max-w-5xl space-y-4 px-4 pb-4 pt-2 sm:px-6">
           {messages.length === 0 ? (
             <div className="rounded-xl border border-dashed bg-muted/30 p-8 text-center">
               <MessageSquare className="h-10 w-10 mx-auto text-muted-foreground/60 mb-2" />
@@ -219,9 +221,10 @@ export default function ChatRoomPage() {
               <p className="text-xs text-muted-foreground mt-1">Ask a question below to get started.</p>
             </div>
           ) : (
-            messages.map((message) => (
+            messages.map((message, idx) => (
               <div
                 key={message.message_id}
+                ref={idx === messages.length - 1 ? lastTurnRef : undefined}
                 className={cn(
                   "flex flex-col gap-1",
                   message.role === "user" ? "items-end" : "items-start",
@@ -254,15 +257,22 @@ export default function ChatRoomPage() {
               </div>
             ))
           )}
-          <div ref={messagesEndRef} />
         </div>
       </div>
 
-      <div className="shrink-0 border-t bg-background p-4">
-        <div className="max-w-3xl mx-auto mb-2">
+      <div
+        className={cn(
+          "shrink-0 border-t border-border/80 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]",
+          /* Match AppShell SidebarInset glass so AuthenticatedSpaceBackdrop shows through in light + dark */
+          "bg-background/52 backdrop-blur-xl dark:bg-background/46",
+          "supports-[backdrop-filter]:bg-background/48 supports-[backdrop-filter]:dark:bg-background/42",
+          "shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.12)] dark:shadow-[0_-8px_28px_-14px_rgba(0,0,0,0.35)]",
+        )}
+      >
+        <div className="mx-auto mb-2 w-full max-w-5xl px-4 sm:px-6">
           <AssistantPhaseIndicator message={sending ? (sendPhase ?? "Working") : null} />
         </div>
-        <div className="max-w-3xl mx-auto flex gap-2">
+        <div className="mx-auto flex w-full max-w-5xl gap-2 px-4 sm:px-6">
           <textarea
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -274,7 +284,7 @@ export default function ChatRoomPage() {
             }}
             placeholder="Ask about this desk…"
             rows={2}
-            className="flex-1 min-h-[44px] max-h-32 px-4 py-3 rounded-xl border bg-background text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring focus:border-primary"
+            className="min-h-[44px] max-h-32 flex-1 resize-none rounded-xl border bg-background px-4 py-3 text-sm shadow-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
           />
           <Button
             onClick={sendQuery}

@@ -10,4 +10,5 @@ export const BUILTIN_CATEGORY_FALLBACK: CategoryOption[] = [
   { slug: "immigration", label: "Immigration", builtin: true },
   { slug: "technology", label: "Technology", builtin: true },
   { slug: "business", label: "Business", builtin: true },
+  { slug: "information", label: "Information", builtin: true },
 ];

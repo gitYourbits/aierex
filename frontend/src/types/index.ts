@@ -473,6 +473,8 @@ export interface AuthorTrust {
   contested_claims: number;
   score_history: { date: string; score: number }[];
   trend: number;
+  /** Present on discovery author rows (`/trust/authors?discovery=true`). */
+  last_active?: string;
 }
 
 export interface AuthorAnalyticsActivityDay {

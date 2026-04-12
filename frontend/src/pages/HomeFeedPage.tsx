@@ -377,7 +377,7 @@ export default function HomeFeedPage() {
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <Input
           className="pl-9 h-9"
-          placeholder="Filter this tab (desks, discussions, or publishers)…"
+          placeholder="Filter this tab (desks, discussions, or sites)…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -387,7 +387,7 @@ export default function HomeFeedPage() {
         {([
           ["knowledgebases", "Desks"],
           ["discussions", "Discussions"],
-          ["authors", "Publishers"],
+          ["authors", "Sites"],
         ] as Array<[HomeSection, string]>).map(([id, label]) => (
           <button
             key={id}
@@ -403,10 +403,10 @@ export default function HomeFeedPage() {
         ))}
       </div>
 
-      <div className="space-y-3">
+      <div className="mt-6 space-y-3 pb-16 md:mt-8 md:space-y-4 md:pb-24">
         {section === "knowledgebases" && (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+            <div className="flex flex-col gap-4">
               {filteredKnowledgebases.map((kb) => {
                 const trustNorm = Math.min(1, Math.max(0, (kb.trust_score ?? 0) / 100));
                 const up = kb.upvote_count ?? 0;
@@ -420,6 +420,7 @@ export default function HomeFeedPage() {
                   <KbStudioCard
                     key={kb.kb_id}
                     kb={kb}
+                    layout="horizontal"
                     onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)}
                     badges={
                       <>
@@ -564,7 +565,9 @@ export default function HomeFeedPage() {
                   <p className="font-medium text-foreground">{a.name}</p>
                   <AuthorReputationSubline score={a.trust_score} className="mt-1" />
                   <p className="text-xs text-muted-foreground mt-2">{a.domain || "General"}</p>
-                  <p className="text-xs text-muted-foreground mt-1">Active {formatDate(a.last_active)}</p>
+                  {a.last_active ? (
+                    <p className="text-xs text-muted-foreground mt-1">Active {formatDate(a.last_active)}</p>
+                  ) : null}
                 </div>
                 <div className="shrink-0 self-end">
                   <Users className="h-4 w-4 text-muted-foreground" />
@@ -573,7 +576,7 @@ export default function HomeFeedPage() {
             ))}
             {filteredAuthors.length === 0 && (
               <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
-                No publishers match your filters. Try a different category or search.
+                No sites match your filters. Try a different category or search.
               </div>
             )}
           </>

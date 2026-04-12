@@ -223,7 +223,7 @@ export function ChatHistoryRail() {
 
   return (
     <>
-      <aside className="hidden md:flex w-64 shrink-0 border-r border-sidebar-border bg-sidebar/92 backdrop-blur-md flex-col min-h-0 z-[1] text-sidebar-foreground">
+      <aside className="hidden md:flex h-full max-h-full w-64 shrink-0 border-r border-sidebar-border bg-sidebar/92 backdrop-blur-md flex-col min-h-0 overflow-hidden z-[1] text-sidebar-foreground">
         {header}
         {list}
       </aside>

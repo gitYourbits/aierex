@@ -1,15 +1,22 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useScrollbarReveal } from "@/hooks/useScrollbarReveal";
-import { MessageCircle, PanelRightClose, Users } from "lucide-react";
+import { MessageCircle, PanelRightClose, PenLine, Sparkles, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/hooks/useAuth";
 import { useShellChrome } from "@/contexts/ShellChromeContext";
+import { cn } from "@/lib/utils";
 import { subscriptionService } from "@/services/subscriptionService";
 import { categoryService } from "@/services/categoryService";
 import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
 import type { CategoryOption, Subscription } from "@/types";
 
+/** Matches `KbStudioCard` horizontal hover wash (light / dark) for visual continuity with Home desk list. */
+const PUBLISHER_CTA_SURFACE =
+  "bg-[hsl(220_52%_94.8%)] dark:bg-[hsl(158_11%_13%)] border border-border/40 dark:border-border/30";
+
 export function RightSidebar() {
+  const { user } = useAuth();
   const { toggleHomeRightSidebar } = useShellChrome();
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([]);
@@ -30,7 +37,7 @@ export function RightSidebar() {
   return (
     <aside
       ref={scrollRef}
-      className="hidden lg:flex flex-col w-72 shrink-0 min-h-0 border-l bg-sidebar text-sidebar-foreground p-4 space-y-6 overflow-y-auto scrollbar-reveal"
+      className="hidden lg:flex flex-col h-full max-h-full w-72 shrink-0 min-h-0 border-l bg-sidebar text-sidebar-foreground p-4 space-y-6 overflow-y-auto scrollbar-reveal"
     >
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-sidebar-border shrink-0">
         <span className="text-xs font-medium text-sidebar-foreground/90">Home panel</span>
@@ -46,6 +53,42 @@ export function RightSidebar() {
           <PanelRightClose className="h-4 w-4" />
         </Button>
       </div>
+
+      {!user.author_opted_in ? (
+        <section
+          className={cn(
+            "rounded-xl p-4 space-y-3 shadow-sm ring-1 ring-inset ring-foreground/[0.06] dark:ring-white/[0.06]",
+            PUBLISHER_CTA_SURFACE,
+          )}
+          aria-labelledby="home-publisher-cta-title"
+        >
+          <div className="flex items-start gap-2.5">
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-background/55 dark:bg-background/15">
+              <Sparkles className="h-4 w-4 text-primary" aria-hidden />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <h2
+                id="home-publisher-cta-title"
+                className="text-[12px] font-semibold leading-snug tracking-tight text-[hsl(220_28%_16%)] dark:text-[hsl(158_20%_92%)]"
+              >
+                Become a publisher and get paid for your expertise that you share on the platform
+              </h2>
+              <p className="text-[11px] leading-relaxed text-[hsl(220_22%_34%)]/95 dark:text-[hsl(158_12%_72%)]">
+                One-time opt-in unlocks Author Studio, desks, and your public publisher profile.
+              </p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            className="w-full gap-2 font-medium shadow-sm"
+            onClick={() => navigate("/settings?section=authorship")}
+          >
+            <PenLine className="h-3.5 w-3.5 opacity-90" aria-hidden />
+            Publisher setup
+          </Button>
+        </section>
+      ) : null}
+
       <section className="rounded-xl border bg-card p-4 space-y-3">
         <div className="flex items-center gap-2">
           <MessageCircle className="h-5 w-5 text-primary" />

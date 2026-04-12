@@ -29,9 +29,21 @@ BUILTIN_SLUG_TO_LABEL: Dict[str, str] = {
     "immigration": "Immigration",
     "technology": "Technology",
     "business": "Business",
+    # Platform-curated "information desk" discovery tag (admin-created desks; see web_api create_kb / create_thread).
+    "information": "Information",
 }
 
-BUILTIN_ORDER: List[str] = list(BUILTIN_SLUG_TO_LABEL.keys())
+BUILTIN_ORDER: List[str] = [
+    "career",
+    "relationships",
+    "health",
+    "money",
+    "education",
+    "immigration",
+    "technology",
+    "business",
+    "information",
+]
 
 _slug_non_alnum = re.compile(r"[^\w\-]+", re.UNICODE)
 _multi_hyphen = re.compile(r"-+")

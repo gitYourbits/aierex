@@ -9,7 +9,7 @@ import { ChatHistoryRail } from "./ChatHistoryRail";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { ChatRailLayoutContext } from "@/contexts/ChatRailLayoutContext";
 import { useShellChrome } from "@/contexts/ShellChromeContext";
-import { isChatShellPath } from "@/lib/chatShellPaths";
+import { isChatShellPath, isChatRoomDetailPath } from "@/lib/chatShellPaths";
 import { useScrollbarReveal } from "@/hooks/useScrollbarReveal";
 import { cn } from "@/lib/utils";
 import { BetaBanner } from "@/components/shared/BetaBanner";
@@ -19,6 +19,9 @@ export function AppShell() {
   const { homeRightSidebarOpen, isHomeRightRailApplicable } = useShellChrome();
   const showRightSidebar = isHomeRightRailApplicable && homeRightSidebarOpen;
   const isChatLayout = isChatShellPath(location.pathname);
+  const isChatRoomDetail = isChatRoomDetailPath(location.pathname);
+  /** Shell scrolls main column; chat room uses only the in-page message list + fixed composer. */
+  const useShellMainScroll = !isChatRoomDetail;
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const mainScrollRef = useScrollbarReveal<HTMLDivElement>();
 
@@ -32,15 +35,15 @@ export function AppShell() {
 
   return (
     <ChatRailLayoutContext.Provider value={chatRailValue}>
-      <div className="authenticated-app-root relative min-h-svh w-full">
+      <div className="authenticated-app-root relative h-svh max-h-[100dvh] min-h-0 w-full overflow-hidden">
         <AuthenticatedSpaceBackdrop />
-        <SidebarProvider className="relative z-10 flex min-h-svh w-full min-w-0 bg-transparent">
-          <div className="flex flex-1 min-h-0 min-w-0 w-full">
+        <SidebarProvider className="relative z-10 flex h-full min-h-0 max-h-full w-full min-w-0 flex-col bg-transparent">
+          <div className="flex h-full min-h-0 flex-1 min-w-0 w-full">
             {!isChatLayout ? <Sidebar /> : null}
             {isChatLayout ? <ChatHistoryRail /> : null}
             <SidebarInset
               className={cn(
-                "min-w-0 min-h-0 flex flex-col flex-1 text-foreground",
+                "min-w-0 min-h-0 flex flex-col flex-1 h-full max-h-full text-foreground",
                 "bg-background/52 backdrop-blur-xl dark:bg-background/46 supports-[backdrop-filter]:bg-background/48 supports-[backdrop-filter]:dark:bg-background/42",
               )}
             >
@@ -58,23 +61,31 @@ export function AppShell() {
                     </div>
                   </div>
                   <div
-                    ref={mainScrollRef}
+                    ref={useShellMainScroll ? mainScrollRef : undefined}
                     className={cn(
-                      "flex-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-reveal",
-                      isChatLayout && "flex flex-col",
+                      "flex-1 min-h-0 overflow-x-hidden scrollbar-reveal",
+                      useShellMainScroll && "overflow-y-auto",
+                      !useShellMainScroll && "flex flex-col overflow-hidden",
+                      isChatLayout && useShellMainScroll && "flex flex-col",
                     )}
                   >
-                    <div className="flex min-h-full flex-col">
-                      <div
-                        className={cn(
-                          "flex-1 min-w-0",
-                          isChatLayout && "min-h-0 flex flex-col",
-                        )}
-                      >
+                    {isChatRoomDetail ? (
+                      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                         <Outlet />
                       </div>
-                      <AuthenticatedFooter />
-                    </div>
+                    ) : (
+                      <div className="flex min-h-full flex-col">
+                        <div
+                          className={cn(
+                            "flex-1 min-w-0",
+                            isChatLayout && "min-h-0 flex flex-col",
+                          )}
+                        >
+                          <Outlet />
+                        </div>
+                        <AuthenticatedFooter />
+                      </div>
+                    )}
                   </div>
                 </div>
                 {showRightSidebar ? <RightSidebar /> : null}
