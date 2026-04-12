@@ -154,26 +154,26 @@ export default function SettingsPage() {
 
           {active === "authorship" && (
             <div className="rounded-xl border border-border bg-card p-5 md:p-6 shadow-sm space-y-4">
-              <h2 className="text-lg font-medium text-foreground">Authorship</h2>
+              <h2 className="text-lg font-medium text-foreground">Publishing</h2>
               <p className="text-sm text-muted-foreground">
-                Everyone joins Xpert as a reader. Becoming an author is a{" "}
-                <span className="text-foreground font-medium">one-time, permanent</span> choice: it unlocks Author
-                Studio (knowledge bases, author discussions, trust tools) and a public author profile that anyone on
-                the platform can open.
+                Everyone joins as a reader. Becoming a publisher is a{" "}
+                <span className="text-foreground font-medium">one-time, permanent</span> choice: it unlocks Publisher
+                Studio (desks, publisher discussions, trust tools) and a public publisher profile that anyone on the
+                platform can open.
               </p>
               {user.author_opted_in ? (
                 <Alert className="border-border bg-muted/30">
                   <PenLine className="h-4 w-4" />
-                  <AlertTitle className="text-foreground">Author status locked</AlertTitle>
+                  <AlertTitle className="text-foreground">Publisher status locked</AlertTitle>
                   <AlertDescription className="text-muted-foreground space-y-2">
                     <p>
-                      You are registered as an author
+                      You are registered as a publisher
                       {user.author_opted_in_at ? ` since ${String(user.author_opted_in_at).slice(0, 10)}` : ""}.
                       This cannot be reversed from the product UI.
                     </p>
                     <Button variant="secondary" size="sm" asChild>
                       <Link to={`/public/authors/${user.user_id}`} target="_blank" rel="noreferrer">
-                        View public author page
+                        View public publisher page
                       </Link>
                     </Button>
                   </AlertDescription>
@@ -183,12 +183,12 @@ export default function SettingsPage() {
                   <Alert variant="destructive" className="border-destructive/40 bg-destructive/5">
                     <AlertTitle className="text-foreground font-medium">Permanent choice</AlertTitle>
                     <AlertDescription>
-                      Once you continue, your account will permanently include author capabilities. You will still use
+                      Once you continue, your account will permanently include publisher capabilities. You will still use
                       the same login and keep using subscriptions and reader features as before.
                     </AlertDescription>
                   </Alert>
                   <Button type="button" onClick={onAuthorOptIn} disabled={optBusy}>
-                    {optBusy ? "Updating…" : "Become an author"}
+                    {optBusy ? "Updating…" : "Become a publisher"}
                   </Button>
                 </div>
               )}

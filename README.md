@@ -1,6 +1,6 @@
-# Xpert
+# aierex
 
-Xpert is a modular knowledge-executing system that turns expert knowledge
+aierex is a modular knowledge-executing system that turns expert knowledge
 into a structured substrate, plans queries deterministically, and retrieves
 high-density evidence for reliable synthesis.
 

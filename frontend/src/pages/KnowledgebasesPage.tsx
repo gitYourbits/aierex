@@ -92,17 +92,17 @@ export default function KnowledgebasesPage() {
       {/* Header */}
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
-          <h1 className="text-2xl font-medium text-foreground">Knowledgebases</h1>
+          <h1 className="text-2xl font-medium text-foreground">Desks</h1>
           <p className="text-sm text-muted-foreground mt-1">
             {canCreate
-              ? "Manage your published knowledge repositories and document collections."
-              : "Explore published knowledgebases, search by topic, and jump into queries."}
+              ? "Manage your knowledge desks—document collections on your site."
+              : "Explore published desks, search by topic, and jump into queries."}
           </p>
         </div>
         {canCreate && (
           <Button onClick={() => navigate("/knowledgebases/new")} className="gap-2">
             <Plus className="h-4 w-4" />
-            New Knowledgebase
+            New desk
           </Button>
         )}
       </div>
@@ -113,7 +113,7 @@ export default function KnowledgebasesPage() {
         <div className="relative flex-1 max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search KBs..."
+            placeholder="Search desks..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9 h-9"
@@ -143,9 +143,9 @@ export default function KnowledgebasesPage() {
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={Database}
-          title="No knowledgebases found"
-          description={canCreate ? "Try adjusting your search or filters, or create a new knowledgebase." : "Try adjusting your search or browse trending published knowledge."}
-          action={canCreate ? { label: "Create Knowledgebase", onClick: () => navigate("/knowledgebases/new") } : undefined}
+          title="No desks found"
+          description={canCreate ? "Try adjusting your search or filters, or create a new desk." : "Try adjusting your search or browse trending published desks."}
+          action={canCreate ? { label: "Create desk", onClick: () => navigate("/knowledgebases/new") } : undefined}
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">

@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { MessageSquare, Search } from "lucide-react";
 
 /**
- * Author Studio → Discussions: threads linked to this author's knowledge bases or reader chats on those KBs.
+ * Publisher Studio → Discussions: threads linked to this publisher's desks or reader chats on those desks.
  */
 export default function AuthorDiscussionsPage() {
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -49,7 +49,7 @@ export default function AuthorDiscussionsPage() {
       <div>
         <h1 className="text-2xl font-medium text-foreground tracking-tight">Discussions on your work</h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
-          Discussions that reference your knowledge bases or reader chats scoped to them — including platform-wide
+          Discussions that reference your desks or reader chats scoped to them — including platform-wide
           questions that surfaced from your content. This is separate from{" "}
           <span className="text-foreground font-medium">Social → Discussions</span> (what you joined as a reader) and{" "}
           <span className="text-foreground font-medium">Home → Discussions</span> (open exploration).

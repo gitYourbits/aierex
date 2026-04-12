@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { PublicMarketingShell } from "@/components/layout/PublicMarketingShell";
+import { PLATFORM_NAME } from "@/constants/branding";
 
 /**
  * Placeholder terms & conditions — styling matches marketing shell; copy is not legal advice.
@@ -28,7 +29,7 @@ export default function TermsPage() {
 
           <h2>1. Acceptance</h2>
           <p>
-            By accessing Xpert you agree to future, real terms of service once published. Until then, this page exists
+            By accessing {PLATFORM_NAME} you agree to future, real terms of service once published. Until then, this page exists
             solely to exercise routing, typography, and theme blending in both light and dark modes.
           </p>
 
@@ -40,8 +41,8 @@ export default function TermsPage() {
 
           <h2>3. Content &amp; licenses</h2>
           <p>
-            Authors retain ownership of their uploads subject to the license they grant the platform. Readers receive
-            whatever access scope the author defines. Do not upload third-party confidential data without permission.
+            Publishers retain ownership of their uploads subject to the license they grant the platform. Readers receive
+            whatever access scope the publisher defines. Do not upload third-party confidential data without permission.
           </p>
 
           <h2>4. Acceptable use (illustrative)</h2>

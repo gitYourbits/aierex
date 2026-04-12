@@ -39,9 +39,10 @@ export default function ReaderFeedPage() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-medium">Knowledge Feed</h1>
+        <h1 className="text-2xl font-medium">Desk feed</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Reader home for discovery. Explore platform-wide trending KBs, subscribed authors, and recommendations shaped by your activity.
+          Reader home for discovery. Explore platform-wide trending desks, publishers you subscribe to, and recommendations
+          shaped by your activity.
         </p>
       </div>
 
@@ -50,7 +51,7 @@ export default function ReaderFeedPage() {
           <div>
             <h2 className="font-medium">Subscriptions</h2>
             <p className="text-sm text-muted-foreground">
-              Subscriptions boost published KBs from those authors in your feeds. They do not hide or gate public KBs.
+              Subscriptions boost published desks from those publishers in your feeds. They do not hide or gate public desks.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -105,7 +106,9 @@ export default function ReaderFeedPage() {
             </button>
           ))}
           {trending.length === 0 && (
-            <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">No trending KBs matched your current filter.</div>
+            <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
+              No trending desks matched your current filter.
+            </div>
           )}
         </div>
       </section>
@@ -148,7 +151,7 @@ export default function ReaderFeedPage() {
         </div>
         {personalized.length === 0 && (
           <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
-            No KBs matched your current feed filter. Try a broader search or explore community threads from the sidebar.
+            No desks matched your current feed filter. Try a broader search or explore community threads from the sidebar.
           </div>
         )}
       </section>
@@ -158,11 +161,12 @@ export default function ReaderFeedPage() {
           <div>
             <h2 className="font-medium">Boost what you care about</h2>
             <p className="text-sm text-muted-foreground mt-1">
-              Subscribing to an author workspace boosts its public KBs in your feed and dashboard, but the broader public feed still remains open for discovery.
+              Subscribing to a publisher boosts their public desks in your feed and dashboard, but the broader public feed
+              still remains open for discovery.
             </p>
           </div>
           <Button variant="outline" onClick={() => navigate("/knowledgebases")}>
-            Explore all KBs
+            Explore all desks
           </Button>
         </div>
       )}

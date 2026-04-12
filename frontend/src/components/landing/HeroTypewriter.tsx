@@ -1,21 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 
-/** Engaging one-line headlines; last word gets accent (deep green in light, deep blue in dark). */
+/** Rotating hero lines; last word gets accent (deep green in light, deep blue in dark). */
 const PHRASES = [
-  "Trusted knowledge, verified by experts!",
-  "Answers grounded in real documents!",
-  "Knowledge you can trace, trust you can defend!",
-  "Ask boldly—every reply cites the proof!",
-  "Expert-authored truth, ready to query!",
-  "Built for people who read the footnotes!",
-  "Your questions, tied to real sources!",
-  "Serious research, without the noise!",
-  "Stop guessing—start citing!",
-  "Curiosity meets rigor, in one search!",
-  "Where expertise meets evidence!",
-  "Turn scattered docs into clear answers!",
-  "Read less noise, find more signal!",
-  "The answer is only as good as its sources!",
+  "World's First AI Information Browser!",
+  "Browse knowledge, experience, and insight—not generic noise!",
+  "Publishers share desks; seekers subscribe and learn!",
+  "New AI-era browsing for what actually matters!",
+  "Your time saved—experts and learners both!",
+  "Community, trust, and grounded AI in one ecosystem!",
 ];
 
 /** Darker than default success/info so the hero accent reads crisp, not pastel. */

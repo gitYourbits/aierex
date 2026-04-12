@@ -205,7 +205,7 @@ export default function HomeFeedPage() {
     if (ownerId && uid && ownerId === uid) {
       toast({
         title: "Cannot vote",
-        description: "You can't upvote or downvote your own knowledge base.",
+        description: "You can't upvote or downvote your own desk.",
         variant: "destructive",
       });
       return;
@@ -266,7 +266,9 @@ export default function HomeFeedPage() {
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <h1 className="text-xl font-medium text-foreground">History</h1>
-            <p className="text-sm text-muted-foreground mt-1">Unified recent events across KB activity and community threads.</p>
+            <p className="text-sm text-muted-foreground mt-1">
+              Unified recent events across desk activity and community threads.
+            </p>
           </div>
           <Button variant="outline" size="sm" onClick={() => navigate("/home")}>
             Back to Home
@@ -375,7 +377,7 @@ export default function HomeFeedPage() {
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <Input
           className="pl-9 h-9"
-          placeholder="Filter this tab (KBs, discussions, or authors)…"
+          placeholder="Filter this tab (desks, discussions, or publishers)…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -383,9 +385,9 @@ export default function HomeFeedPage() {
 
       <div className="flex gap-6 border-b border-border pb-3">
         {([
-          ["knowledgebases", "Knowledgebases"],
+          ["knowledgebases", "Desks"],
           ["discussions", "Discussions"],
-          ["authors", "Authors"],
+          ["authors", "Publishers"],
         ] as Array<[HomeSection, string]>).map(([id, label]) => (
           <button
             key={id}
@@ -436,7 +438,7 @@ export default function HomeFeedPage() {
                     footerSlot={
                       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <p className="text-[11px] text-muted-foreground order-last sm:order-none">
-                          {kb.domain || "General"} · {kb.owner_name || "Author"} · {formatDate(kb.updated_at)}
+                          {kb.domain || "General"} · {kb.owner_name || "Publisher"} · {formatDate(kb.updated_at)}
                           {typeof kb.query_count === "number" ? ` · ${kb.query_count.toLocaleString()} queries` : null} · Trust{" "}
                           {(trustNorm * 100).toFixed(0)}
                         </p>
@@ -444,12 +446,12 @@ export default function HomeFeedPage() {
                           <div
                             className="flex items-center gap-1 rounded-md border border-border/60 bg-muted/20 px-1 py-0.5"
                             role="group"
-                            aria-label="Knowledge base votes"
+                            aria-label="Desk votes"
                           >
                             <button
                               type="button"
                               disabled={voteBusy || isOwnKb}
-                              title={isOwnKb ? "You can't vote on your own KB" : kb.user_vote === "up" ? "Remove upvote" : "Upvote"}
+                              title={isOwnKb ? "You can't vote on your own desk" : kb.user_vote === "up" ? "Remove upvote" : "Upvote"}
                               aria-pressed={kb.user_vote === "up"}
                               onClick={(e) => handleFeedVote(e, kb, kb.user_vote === "up" ? "neutral" : "up")}
                               className={cn(
@@ -465,7 +467,7 @@ export default function HomeFeedPage() {
                             <button
                               type="button"
                               disabled={voteBusy || isOwnKb}
-                              title={isOwnKb ? "You can't vote on your own KB" : kb.user_vote === "down" ? "Remove downvote" : "Downvote"}
+                              title={isOwnKb ? "You can't vote on your own desk" : kb.user_vote === "down" ? "Remove downvote" : "Downvote"}
                               aria-pressed={kb.user_vote === "down"}
                               onClick={(e) => handleFeedVote(e, kb, kb.user_vote === "down" ? "neutral" : "down")}
                               className={cn(
@@ -498,7 +500,7 @@ export default function HomeFeedPage() {
                               <Bookmark className={cn("h-4 w-4", kb.is_saved && "fill-primary text-primary")} />
                             </button>
                           </div>
-                          <span className="text-[11px] text-muted-foreground hidden sm:inline">Chat / save from KB page</span>
+                          <span className="text-[11px] text-muted-foreground hidden sm:inline">Chat / save from desk page</span>
                         </div>
                       </div>
                     }
@@ -508,7 +510,7 @@ export default function HomeFeedPage() {
             </div>
             {filteredKnowledgebases.length === 0 && (
               <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
-                No knowledge bases match your filters. Try a different category or search.
+                No desks match your filters. Try a different category or search.
               </div>
             )}
           </>
@@ -571,7 +573,7 @@ export default function HomeFeedPage() {
             ))}
             {filteredAuthors.length === 0 && (
               <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
-                No authors match your filters. Try a different category or search.
+                No publishers match your filters. Try a different category or search.
               </div>
             )}
           </>

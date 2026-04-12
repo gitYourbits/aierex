@@ -17,6 +17,7 @@ import { AmbientLandingBackground } from "@/components/landing/AmbientLandingBac
 import { HeroHeadingBlob } from "@/components/landing/HeroHeadingBlob";
 import { HeroTypewriter } from "@/components/landing/HeroTypewriter";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
+import { PLATFORM_NAME } from "@/constants/branding";
 
 type PublicLandingData = {
   hot_kbs?: Array<{
@@ -138,7 +139,8 @@ export default function LandingPage() {
             <HeroTypewriter />
           </div>
           <p className="relative z-10 text-[14px] leading-[1.55] tracking-[-0.011em] text-muted-foreground mb-10 max-w-xl mx-auto">
-            Xpert connects you with expert-authored knowledge, AI-powered querying, and community-validated insights.
+            {PLATFORM_NAME} is a new AI-era browser for knowledge, experience, and information—publishers share desks,
+            subscribers learn with grounded AI, and community keeps it honest.
           </p>
           <div className="relative z-10 flex gap-3 justify-center flex-wrap">
             <Link to="/signup"><Button size="lg" className="h-10 px-5 text-[13px] font-medium">Get Started <ArrowRight className="ml-2 h-4 w-4" /></Button></Link>
@@ -229,7 +231,7 @@ export default function LandingPage() {
         <section id="explore-categories" className="mx-auto w-full max-w-4xl px-3 pb-12 text-center sm:px-4">
           <h2 className="text-[13px] font-medium mb-2 text-foreground tracking-tight">Explore Categories</h2>
           <p className="text-[12px] text-muted-foreground mb-4 max-w-md mx-auto leading-relaxed">
-            Browse discussions and knowledgebases organized by the themes people care about most.
+            Browse discussions and desks organized by the themes people care about most.
           </p>
           <div className="flex flex-wrap justify-center gap-2">
             {landing.discussion_topics.map((t) => (
@@ -248,16 +250,16 @@ export default function LandingPage() {
 
       {/* How it works */}
       <section id="how-it-works" className="mx-auto w-full max-w-5xl px-3 pb-12 sm:px-4">
-        <h2 className="text-[13px] font-medium mb-2 text-center text-foreground tracking-tight">How Xpert works</h2>
+        <h2 className="text-[13px] font-medium mb-2 text-center text-foreground tracking-tight">How {PLATFORM_NAME} works</h2>
         <p className="text-[12px] text-muted-foreground text-center mb-8 max-w-lg mx-auto">Three steps from discovery to evidence-backed answers.</p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-[13px]">
           <div className={`${landingCard} p-5 text-center space-y-3`}>
             <div className="mx-auto h-9 w-9 rounded-md bg-primary/10 flex items-center justify-center text-primary text-sm font-medium tabular-nums">
               1
             </div>
-            <p className="text-[14px] font-medium text-foreground tracking-tight">Browse Experiences</p>
+            <p className="text-[14px] font-medium text-foreground tracking-tight">Browse desks</p>
             <p className="text-[12px] text-muted-foreground leading-relaxed">
-              Explore real knowledgebases from authors who have shipped systems, policies, and workflows in the real world.
+              Explore knowledge desks from publishers—structured sources you can query with AI, not random web pages.
             </p>
           </div>
           <div className={`${landingCard} p-5 text-center space-y-3`}>
@@ -266,7 +268,7 @@ export default function LandingPage() {
             </div>
             <p className="text-[14px] font-medium text-foreground tracking-tight">Ask Grounded Questions</p>
             <p className="text-[12px] text-muted-foreground leading-relaxed">
-              Query with AI that answers based on those knowledgebases, not generic internet text. Choose scope and depth.
+              Query with AI grounded in those desks—not generic internet text. Choose scope and depth.
             </p>
           </div>
           <div className={`${landingCard} p-5 text-center space-y-3`}>
@@ -275,7 +277,7 @@ export default function LandingPage() {
             </div>
             <p className="text-[14px] font-medium text-foreground tracking-tight">Trust the Source</p>
             <p className="text-[12px] text-muted-foreground leading-relaxed">
-              Every answer is backed by documents, author reputation, and community validation so you can see why it’s trustworthy.
+              Answers tie back to documents, publisher reputation, and community validation—inspectable, not vibes.
             </p>
           </div>
         </div>
@@ -298,7 +300,8 @@ export default function LandingPage() {
           <div className={`${landingCard} p-5 space-y-3`}>
             <p className="text-warning text-[11px] tracking-wide">★★★★★</p>
             <p className="text-[12px] text-muted-foreground leading-relaxed">
-              “Xpert made it easy to audit complex decisions and see exactly which documents backed each answer.”
+              “{PLATFORM_NAME} made it easy to audit complex decisions and see exactly which documents backed each
+              answer.”
             </p>
             <div className="text-[11px]">
               <p className="font-medium text-foreground tracking-tight">Maria L.</p>
@@ -396,21 +399,27 @@ export default function LandingPage() {
         <h2 className="text-[13px] font-medium mb-6 text-center text-foreground tracking-tight">FAQ</h2>
         <div className="space-y-3 text-[13px]">
           <details className={`${landingCard} px-4 py-3`}>
-            <summary className="cursor-pointer text-[14px] font-medium text-foreground tracking-tight">What is Xpert?</summary>
+            <summary className="cursor-pointer text-[14px] font-medium text-foreground tracking-tight">
+              What is {PLATFORM_NAME}?
+            </summary>
             <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
-              Xpert is a platform where authors publish structured knowledgebases and readers query them with AI that is grounded in those sources.
+              {PLATFORM_NAME} is an AI information browser: publishers share desks (knowledge, experience, and curated
+              information), subscribers explore with grounded AI, and community discussions add transparency—unlike a
+              generic web browser or a single-purpose chatbot.
             </p>
           </details>
           <details className={`${landingCard} px-4 py-3`}>
             <summary className="cursor-pointer text-[14px] font-medium text-foreground tracking-tight">How is this different from generic chatbots?</summary>
             <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
-              Answers are constrained to vetted knowledgebases, with document citations, author reputation, and community validation instead of opaque web scrapes.
+              Answers are constrained to vetted desks and documents, with citations, publisher reputation, and
+              community validation—not opaque web scrapes.
             </p>
           </details>
           <details className={`${landingCard} px-4 py-3`}>
-            <summary className="cursor-pointer text-[14px] font-medium text-foreground tracking-tight">Who can become an author?</summary>
+            <summary className="cursor-pointer text-[14px] font-medium text-foreground tracking-tight">Who can become a publisher?</summary>
             <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
-              Anyone who maintains reliable knowledge for a team, company, or community can opt in as an author and publish knowledgebases on their account.
+              Anyone who maintains reliable knowledge for a team, company, or community can opt in and publish desks on
+              their site.
             </p>
           </details>
         </div>
@@ -426,8 +435,8 @@ export default function LandingPage() {
       {/* Hot knowledgebases (experience-style cards) */}
       {landing.hot_kbs && landing.hot_kbs.length > 0 && (
         <section className="mx-auto w-full max-w-4xl px-3 pb-12 sm:px-4">
-          <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Trending Knowledgebases</h2>
-          <p className="text-[12px] text-muted-foreground mb-4">Popular public knowledgebases you can open without signing in.</p>
+          <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Trending desks</h2>
+          <p className="text-[12px] text-muted-foreground mb-4">Popular public desks you can open without signing in.</p>
           <div className="space-y-3">
             {landing.hot_kbs.map((kb) => (
               <button
@@ -470,7 +479,7 @@ export default function LandingPage() {
                   </div>
                 </div>
                 <div className="shrink-0 self-center">
-                  <span className="text-[11px] font-medium text-primary">View KB</span>
+                  <span className="text-[11px] font-medium text-primary">View desk</span>
                 </div>
               </button>
             ))}
@@ -478,11 +487,11 @@ export default function LandingPage() {
         </section>
       )}
 
-      {/* Top authors (experience-style; reputation 0–1) */}
+      {/* Top publishers (hot_authors API; reputation 0–1) */}
       {landing.hot_authors && landing.hot_authors.length > 0 && (
         <section id="top-authors" className="mx-auto w-full max-w-4xl scroll-mt-24 px-3 pb-12 sm:px-4">
-          <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Top Authors</h2>
-          <p className="text-[12px] text-muted-foreground mb-4">Verified creators behind trending knowledgebases.</p>
+          <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Top publishers</h2>
+          <p className="text-[12px] text-muted-foreground mb-4">Verified publishers behind trending desks.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {landing.hot_authors.map((a) => (
                 <button

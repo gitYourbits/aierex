@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
 import { categoryService } from "@/services/categoryService";
 import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
+import { PLATFORM_NAME } from "@/constants/branding";
 import type { CategoryOption } from "@/types";
 
 type SectionKey = "browse" | "social" | "personal" | "author" | "categories";
@@ -194,10 +195,10 @@ export function Sidebar() {
               "flex items-center gap-2 font-medium text-sidebar-foreground hover:text-sidebar-foreground/90 transition-colors",
               collapsed ? "p-2" : "min-w-0"
             )}
-            aria-label="Xpert home"
+            aria-label={`${PLATFORM_NAME} home`}
           >
             <BookOpen className="h-5 w-5 shrink-0 text-primary" />
-            {!collapsed && <span className="truncate text-base">Xpert</span>}
+            {!collapsed && <span className="truncate text-base">{PLATFORM_NAME}</span>}
           </Link>
         </div>
         <CollapsibleSection id="browse" label="Browse" open={sections.browse} onToggle={() => toggle("browse")}>
@@ -211,7 +212,7 @@ export function Sidebar() {
 
         <CollapsibleSection id="social" label="Social" open={sections.social} onToggle={() => toggle("social")}>
           <SidebarMenu>
-            {link("/threads", "threads", MessageSquare, "Threads")}
+            {link("/threads", "threads", MessageSquare, "Experience desks")}
             {link("/community", "community", MessageCircle, "Discussions")}
           </SidebarMenu>
         </CollapsibleSection>
@@ -227,9 +228,9 @@ export function Sidebar() {
         </CollapsibleSection>
 
         {isAuthor ? (
-          <CollapsibleSection id="author" label="Author Studio" open={sections.author} onToggle={() => toggle("author")}>
+          <CollapsibleSection id="author" label="Publisher Studio" open={sections.author} onToggle={() => toggle("author")}>
             <SidebarMenu>
-              {link("/knowledgebases", "knowledgebases", Database, "KBs")}
+              {link("/knowledgebases", "knowledgebases", Database, "Desks")}
               {link("/discussions", "discussions", MessageCircle, "Discussions")}
               {link("/author/stats", "author-stats", BarChart3, "Stats")}
               {link("/trust", "trust", Shield, "Trust and reputation")}

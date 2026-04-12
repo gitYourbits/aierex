@@ -16,7 +16,7 @@ interface KnowledgebaseListCardProps {
 }
 
 /**
- * Shared card for listing a knowledge base in Likes, Saved, and feed-style views.
+ * Shared card for listing a desk in Likes, Saved, and feed-style views.
  * Theme-consistent with rounded-xl border bg-card and hover styles.
  */
 export function KnowledgebaseListCard({
@@ -39,7 +39,7 @@ export function KnowledgebaseListCard({
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-xs text-muted-foreground">
-            {kb.domain || "General"} · {kb.owner_name || "Author"} · {formatDate(kb.updated_at)}
+            {kb.domain || "General"} · {kb.owner_name || "Publisher"} · {formatDate(kb.updated_at)}
           </p>
           <p className="font-medium text-foreground mt-0.5">{kb.name}</p>
           <div className="flex flex-wrap gap-1.5 mt-2">

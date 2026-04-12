@@ -6,6 +6,7 @@ import type { Knowledgebase } from "@/types";
 import { SkeletonList } from "@/components/shared/StateComponents";
 import { publicAuthorService, type PublicAuthorProfile } from "@/services/publicAuthorService";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
+import { PLATFORM_NAME } from "@/constants/branding";
 
 export default function PublicAuthorPage() {
   const { author_id } = useParams<{ author_id: string }>();
@@ -29,7 +30,7 @@ export default function PublicAuthorPage() {
       .catch(() => {
         if (!cancelled) {
           setProfile(null);
-          setError("This author profile is not available. The user may not have opted into public authorship.");
+          setError("This publisher profile is not available. The user may not have opted into public publishing.");
         }
       });
     knowledgebaseService
@@ -53,7 +54,7 @@ export default function PublicAuthorPage() {
   if (!author_id) {
     return (
       <div className="min-h-screen bg-background p-6">
-        <p className="text-sm text-muted-foreground">Invalid author.</p>
+        <p className="text-sm text-muted-foreground">Invalid profile.</p>
         <Link to="/" className="text-sm text-primary mt-2 inline-block">
           Back to home
         </Link>
@@ -82,7 +83,7 @@ export default function PublicAuthorPage() {
               <ArrowLeft className="h-4 w-4" /> Back
             </button>
             <Link to="/" className="text-sm font-medium text-foreground">
-              Xpert
+              {PLATFORM_NAME}
             </Link>
           </div>
         </header>
@@ -116,7 +117,7 @@ export default function PublicAuthorPage() {
             <ArrowLeft className="h-4 w-4" /> Back
           </button>
           <Link to="/" className="text-sm font-medium text-foreground">
-            Xpert
+            {PLATFORM_NAME}
           </Link>
         </div>
       </header>
@@ -132,12 +133,12 @@ export default function PublicAuthorPage() {
               <h1 className="text-xl font-medium text-foreground truncate">{profile.name}</h1>
               <AuthorReputationSubline score={profile.reputation_score} className="mt-2" />
               <p className="text-sm text-muted-foreground mt-2 line-clamp-3">
-                {profile.bio?.trim() || "Author on Xpert"}
+                {profile.bio?.trim() || `Publisher on ${PLATFORM_NAME}`}
               </p>
               {profile.location?.trim() ? (
                 <p className="text-xs text-muted-foreground mt-2">{profile.location}</p>
               ) : null}
-              <p className="text-xs text-muted-foreground mt-2">Public author profile</p>
+              <p className="text-xs text-muted-foreground mt-2">Public publisher profile</p>
             </div>
           </div>
         </div>
@@ -174,7 +175,7 @@ export default function PublicAuthorPage() {
               <Database className="h-5 w-5" />
             </div>
             <p className="text-2xl font-medium mt-2 text-foreground tabular-nums">{s.knowledgebases}</p>
-            <p className="text-xs text-muted-foreground">Knowledgebases</p>
+            <p className="text-xs text-muted-foreground">Desks</p>
           </div>
           <div className="rounded-xl border border-border bg-card p-4 text-center shadow-sm">
             <div className="flex justify-center text-primary">
@@ -193,9 +194,9 @@ export default function PublicAuthorPage() {
         </div>
 
         <div>
-          <h2 className="text-lg font-medium text-foreground mb-4">Knowledgebases</h2>
+          <h2 className="text-lg font-medium text-foreground mb-4">Desks</h2>
           {kbs.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No public knowledgebases listed yet.</p>
+            <p className="text-sm text-muted-foreground">No public desks listed yet.</p>
           ) : (
             <div className="space-y-3">
               {kbs.map((kb) => (

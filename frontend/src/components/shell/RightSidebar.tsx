@@ -62,11 +62,13 @@ export function RightSidebar() {
       <section className="rounded-xl border bg-card p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Users className="h-5 w-5 text-primary" />
-          <h2 className="font-medium text-sm">Authors you follow</h2>
+          <h2 className="font-medium text-sm">Publishers you follow</h2>
         </div>
         <div className="space-y-2">
           {subscriptions.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Subscribe to authors from a knowledge base or from author cards on your home feed.</p>
+            <p className="text-xs text-muted-foreground">
+              Subscribe to publishers from a desk or from publisher cards on your home feed.
+            </p>
           ) : (
             subscriptions.slice(0, 3).map((sub) => (
               <div
@@ -79,7 +81,9 @@ export function RightSidebar() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium truncate">{sub.name}</p>
-                    <p className="text-xs text-muted-foreground truncate">Public KBs from this author rank higher in your Home feed.</p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      Public desks from this publisher rank higher in your Home feed.
+                    </p>
                   </div>
                 </div>
                 <Button
@@ -88,7 +92,7 @@ export function RightSidebar() {
                   className="w-full"
                   onClick={() => navigate(`/public/authors/${sub.author_id}`)}
                 >
-                  View channel
+                  View site
                 </Button>
               </div>
             ))

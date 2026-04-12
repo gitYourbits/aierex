@@ -30,7 +30,7 @@ export default function KBDocumentDetailPage() {
 
   useEffect(() => {
     if (!kb_id || !doc_id) {
-      setError("Missing knowledge base or document.");
+      setError("Missing desk or document.");
       setLoading(false);
       return;
     }
@@ -61,7 +61,7 @@ export default function KBDocumentDetailPage() {
       <div className="p-6 max-w-3xl mx-auto">
         <p className="text-sm text-destructive">Invalid document link.</p>
         <Button variant="outline" className="mt-4" onClick={() => navigate("/knowledgebases")}>
-          Knowledge bases
+          Desks
         </Button>
       </div>
     );
@@ -82,7 +82,7 @@ export default function KBDocumentDetailPage() {
           {error || "Document not found."}
         </p>
         <Button variant="outline" asChild>
-          <Link to={backHref}>Back to knowledgebase</Link>
+          <Link to={backHref}>Back to desk</Link>
         </Button>
       </div>
     );
@@ -127,13 +127,13 @@ export default function KBDocumentDetailPage() {
 
         <div className="rounded-lg border bg-muted/30 px-4 py-3 text-sm space-y-1">
           <p>
-            <span className="text-muted-foreground">Knowledge base: </span>
+            <span className="text-muted-foreground">Desk: </span>
             <Link to={`/knowledgebases/${kb.kb_id}`} className="font-medium text-foreground hover:underline">
               {kb.name || kb.kb_id}
             </Link>
           </p>
           <p>
-            <span className="text-muted-foreground">Author: </span>
+            <span className="text-muted-foreground">Publisher: </span>
             <span className="font-medium text-foreground">{kb.owner_name || "—"}</span>
             {kb.domain ? <span className="text-muted-foreground"> · {kb.domain}</span> : null}
           </p>

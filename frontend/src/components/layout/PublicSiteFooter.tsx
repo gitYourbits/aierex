@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { PLATFORM_NAME } from "@/constants/branding";
 
 type PublicSiteFooterProps = {
   variant?: "solid" | "blend";
@@ -27,9 +28,9 @@ export function PublicSiteFooter({ variant = "solid", landingExtras = false }: P
     <footer className={shell}>
       <div className={cn("mx-auto grid w-full min-w-0 max-w-6xl grid-cols-2 gap-8 px-3 py-10 md:grid-cols-4 sm:px-4", bodyClass)}>
         <div className="space-y-2 col-span-2 md:col-span-1">
-          <p className={titleClass}>Xpert</p>
+          <p className={titleClass}>{PLATFORM_NAME}</p>
           <p className="text-muted-foreground">
-            Trusted knowledge execution for authors, readers, and evidence-first collaboration.
+            AI-era browsing for knowledge, experience, and information—publishers, subscribers, and community in one place.
           </p>
         </div>
         <div className="space-y-2">
@@ -38,7 +39,7 @@ export function PublicSiteFooter({ variant = "solid", landingExtras = false }: P
             Home
           </Link>
           <Link to="/#top-authors" className="block text-muted-foreground hover:text-foreground transition-colors">
-            Top authors
+            Top publishers
           </Link>
           <Link to="/about" className="block text-muted-foreground hover:text-foreground transition-colors">
             About

@@ -46,11 +46,11 @@ describe("top bar platform assistant entry", () => {
     });
     authServiceMock.getCurrentTenant.mockReturnValue({
       tenant_id: "t-001",
-      name: "Xpert Labs",
+      name: "aierex Labs",
       plan: "enterprise",
     });
     authServiceMock.getTenants.mockReturnValue([
-      { tenant_id: "t-001", name: "Xpert Labs", plan: "enterprise" },
+      { tenant_id: "t-001", name: "aierex Labs", plan: "enterprise" },
     ]);
   });
 

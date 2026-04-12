@@ -58,18 +58,18 @@ export default function NewKBPage() {
         try {
           await knowledgebaseService.uploadThumbnail(kb.kb_id, coverFile);
         } catch {
-          coverNote = " Cover image did not upload — you can add one from the KB management page.";
+          coverNote = " Cover image did not upload — you can add one from the desk management page.";
         }
       }
       toast({
-        title: "Knowledge base created",
+        title: "Desk created",
         description: `"${kb.name}" is ready for documents.${coverNote}`,
       });
       navigate(`/knowledgebases/${kb.kb_id}/manage`);
     } catch (err) {
       toast({
         title: "Create failed",
-        description: err instanceof Error ? err.message : "Failed to create knowledgebase.",
+        description: err instanceof Error ? err.message : "Failed to create desk.",
         variant: "destructive",
       });
     } finally {
@@ -82,10 +82,10 @@ export default function NewKBPage() {
       <div>
         <button onClick={() => navigate("/knowledgebases")} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-6 transition-colors">
           <ArrowLeft className="h-4 w-4" />
-          Back to Knowledgebases
+          Back to Desks
         </button>
-        <h1 className="text-2xl font-medium text-foreground">New Knowledgebase</h1>
-        <p className="text-sm text-muted-foreground mt-1">Create a new knowledge repository and start uploading documents.</p>
+        <h1 className="text-2xl font-medium text-foreground">New knowledge desk</h1>
+        <p className="text-sm text-muted-foreground mt-1">Create a desk and start uploading documents.</p>
       </div>
 
       <form onSubmit={handleCreate} className="space-y-5 rounded-2xl border bg-card p-6 shadow-sm">
@@ -115,7 +115,7 @@ export default function NewKBPage() {
             Cover image (optional)
           </Label>
           <p className="text-xs text-muted-foreground">
-            Shown on your KB card in feeds and on the public detail page. You can change it later under Manage.
+            Shown on your desk card in feeds and on the public detail page. You can change it later under Manage.
           </p>
           <Input
             type="file"
@@ -215,7 +215,7 @@ export default function NewKBPage() {
             ) : (
               <Database className="h-4 w-4" />
             )}
-            {creating ? "Creating..." : "Create Knowledgebase"}
+            {creating ? "Creating..." : "Create desk"}
           </Button>
           <Button type="button" variant="outline" onClick={() => navigate("/knowledgebases")}>
             Cancel

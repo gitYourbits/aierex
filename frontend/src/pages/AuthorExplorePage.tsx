@@ -71,16 +71,16 @@ export default function AuthorExplorePage() {
   const summaryCards = useMemo(
     () => [
       {
-        label: "Public Knowledgebases",
+        label: "Public desks",
         value: publicKbs.length,
         icon: Database,
-        hint: "Published KBs available for platform-wide discovery.",
+        hint: "Published desks available for platform-wide discovery.",
       },
       {
-        label: "Trending Authors",
+        label: "Trending publishers",
         value: landing.hot_authors.length,
         icon: Users,
-        hint: "Authors currently drawing the most platform attention.",
+        hint: "Publishers currently drawing the most platform attention.",
       },
       {
         label: "Active Threads",
@@ -109,11 +109,12 @@ export default function AuthorExplorePage() {
           <div className="max-w-3xl">
             <div className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground">
               <Compass className="h-3.5 w-3.5" />
-              Author Explore
+              Publisher Explore
             </div>
             <h1 className="mt-4 text-3xl font-medium tracking-tight">See the platform beyond your own workspace</h1>
             <p className="mt-3 text-sm text-muted-foreground md:text-base">
-              Track platform-wide momentum across authors, knowledgebases, and community threads. This surface is intentionally read-only so you can explore the wider ecosystem without affecting your own authored operations.
+              Track platform-wide momentum across publishers, desks, and community threads. This surface is intentionally
+              read-only so you can explore the wider ecosystem without affecting your own publishing operations.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -148,13 +149,18 @@ export default function AuthorExplorePage() {
         <section className="xl:col-span-2 rounded-2xl border bg-card p-5 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
-              <h2 className="font-medium">Trending Knowledgebases</h2>
-              <p className="text-sm text-muted-foreground mt-1">Published KBs drawing the most query and discovery momentum across the platform.</p>
+              <h2 className="font-medium">Trending desks</h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Published desks drawing the most query and discovery momentum across the platform.
+              </p>
             </div>
             <TrendingUp className="h-4.5 w-4.5 text-primary" />
           </div>
           {landing.hot_kbs.length === 0 ? (
-            <EmptyState title="No trending knowledgebases yet" description="Platform-wide discovery will appear here once published KB activity grows." />
+            <EmptyState
+              title="No trending desks yet"
+              description="Platform-wide discovery will appear here once published desk activity grows."
+            />
           ) : (
             <div className="space-y-3">
               {landing.hot_kbs.slice(0, 6).map((kb) => (
@@ -189,13 +195,13 @@ export default function AuthorExplorePage() {
         <section className="rounded-2xl border bg-card p-5 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
-              <h2 className="font-medium">Trending Authors</h2>
-              <p className="text-sm text-muted-foreground mt-1">Authors currently leading discovery and trust visibility.</p>
+              <h2 className="font-medium">Trending publishers</h2>
+              <p className="text-sm text-muted-foreground mt-1">Publishers currently leading discovery and trust visibility.</p>
             </div>
             <Users className="h-4.5 w-4.5 text-primary" />
           </div>
           {landing.hot_authors.length === 0 ? (
-            <EmptyState title="No author trends yet" description="Top authors will appear here as platform activity grows." />
+            <EmptyState title="No publisher trends yet" description="Top publishers will appear here as platform activity grows." />
           ) : (
             <div className="space-y-3">
               {landing.hot_authors.slice(0, 6).map((author) => (
@@ -262,7 +268,7 @@ export default function AuthorExplorePage() {
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
               <h2 className="font-medium">Platform Summary</h2>
-              <p className="text-sm text-muted-foreground mt-1">High-signal patterns helping authors understand the broader ecosystem.</p>
+              <p className="text-sm text-muted-foreground mt-1">High-signal patterns helping publishers understand the broader ecosystem.</p>
             </div>
             <Sparkles className="h-4.5 w-4.5 text-primary" />
           </div>
@@ -298,9 +304,10 @@ export default function AuthorExplorePage() {
             </div>
 
             <div className="rounded-xl border bg-background p-4">
-              <p className="text-sm font-medium">Explore the platform, then return to your authored work with better context.</p>
+              <p className="text-sm font-medium">Explore the platform, then return to your publishing work with better context.</p>
               <p className="text-xs text-muted-foreground mt-1">
-                This page is intentionally broader than the author dashboard: it helps you understand where platform attention, trust, and discussion energy are moving overall.
+                This page is intentionally broader than the publisher dashboard: it helps you understand where platform
+                attention, trust, and discussion energy are moving overall.
               </p>
               <Button variant="ghost" size="sm" className="mt-3 px-0" onClick={() => navigate("/home")}>
                 Back to your dashboard

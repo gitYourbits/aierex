@@ -52,7 +52,7 @@ export default function SubscriptionsPage() {
       <div>
         <h1 className="text-xl font-medium text-foreground">Subscriptions</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Authors you follow. Their public knowledgebases are boosted in your Home feed. Subscribe from any knowledge base page.
+          Publishers you follow. Their public desks are boosted in your Home feed. Subscribe from any desk page.
         </p>
       </div>
 
@@ -68,7 +68,7 @@ export default function SubscriptionsPage() {
         <EmptyState
           icon={Bookmark}
           title="No subscriptions yet"
-          description="Subscribe to an author from a knowledge base page. Their content will appear higher in your Home feed."
+          description="Subscribe to a publisher from a desk page. Their content will appear higher in your Home feed."
           action={{
             label: "Go to Home",
             onClick: () => navigate("/home"),
@@ -85,7 +85,7 @@ export default function SubscriptionsPage() {
                 <BookmarkCheck className="h-5 w-5" aria-hidden />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-xs text-muted-foreground">Author channel</p>
+                <p className="text-xs text-muted-foreground">Site</p>
                 <p className="font-medium text-foreground mt-0.5">{sub.name}</p>
                 <AuthorReputationSubline score={sub.reputation_score ?? 0} className="mt-1" />
                 <span className="text-xs text-muted-foreground mt-2 block">

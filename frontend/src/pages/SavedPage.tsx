@@ -46,7 +46,7 @@ export default function SavedPage() {
       <div>
         <h1 className="text-xl font-medium text-foreground">Saved</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Knowledge bases you’ve saved for later. Save any KB from its detail page or from the Home feed.
+          Desks you’ve saved for later. Save any desk from its detail page or from the Home feed.
         </p>
       </div>
 
@@ -62,7 +62,7 @@ export default function SavedPage() {
         <EmptyState
           icon={Bookmark}
           title="No saved items yet"
-          description="Save knowledge bases from their detail page or from the Home feed to see them here."
+          description="Save desks from their detail page or from the Home feed to see them here."
           action={{
             label: "Go to Home",
             onClick: () => navigate("/home"),

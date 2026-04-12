@@ -9,6 +9,7 @@ import { knowledgebaseService } from "@/services/knowledgebaseService";
 import type { Knowledgebase } from "@/types";
 import { ArrowLeft, Sparkles, Database, Send } from "lucide-react";
 import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
+import { PLATFORM_NAME } from "@/constants/branding";
 
 type GuideMessage = {
   id: string;
@@ -122,10 +123,10 @@ export default function ReaderAssistantPage() {
           <div>
             <h1 className="text-2xl font-medium text-foreground">Platform assistant</h1>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Personalized help for Xpert—your subscriptions, activity, and (if you author) your KBs and discussions.
-              This chat is <span className="text-foreground font-medium">not</span> document-grounded RAG; open a knowledge
-              base and use <span className="text-foreground font-medium">KB chat</span> for cited answers from specific
-              content. Session is temporary per browser tab.
+              Personalized help for {PLATFORM_NAME}—your subscriptions, activity, and (if you publish) your desks and
+              discussions. This chat is <span className="text-foreground font-medium">not</span> document-grounded RAG;
+              open a desk and use <span className="text-foreground font-medium">desk chat</span> for cited answers from
+              specific content. Session is temporary per browser tab.
             </p>
           </div>
         </div>
@@ -135,13 +136,14 @@ export default function ReaderAssistantPage() {
         {messages.length === 0 && (
           <div className="rounded-xl border bg-card p-6 space-y-4">
             <p className="text-sm text-muted-foreground">
-              Ask how the product works, what to do next as a reader or author, or how your feed and discussions fit together.
+              Ask how the product works, what to do next as a reader or publisher, or how your feed and discussions fit
+              together.
             </p>
             <div className="flex flex-wrap gap-2">
               {[
-                "What should I do next on Xpert given my activity?",
-                "How do threads differ from KB chat?",
-                "I'm an author—what should I check today?",
+                `What should I do next on ${PLATFORM_NAME} given my activity?`,
+                "How do experience desks (threads) differ from desk chat?",
+                "I'm a publisher—what should I check today?",
               ].map((prompt) => (
                 <Button key={prompt} variant="outline" size="sm" onClick={() => void submit(prompt)}>
                   {prompt}
@@ -177,7 +179,7 @@ export default function ReaderAssistantPage() {
 
       {suggestedKbs.length > 0 && (
         <div className="rounded-xl border bg-card p-5 space-y-3">
-          <h2 className="font-medium">Jump into a KB</h2>
+          <h2 className="font-medium">Jump into a desk</h2>
           <div className="grid gap-3 md:grid-cols-3">
             {suggestedKbs.map((kb) => (
               <button
@@ -187,7 +189,7 @@ export default function ReaderAssistantPage() {
               >
                 <div className="flex items-center gap-2 text-xs text-muted-foreground mb-2">
                   <Database className="h-3.5 w-3.5" />
-                  KB
+                  Desk
                 </div>
                 <p className="font-medium">{kbMap.get(kb.kb_id)?.name ?? kb.name}</p>
                 <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{kb.description}</p>

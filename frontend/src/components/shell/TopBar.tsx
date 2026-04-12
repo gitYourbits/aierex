@@ -32,6 +32,7 @@ import { useChatRailLayout } from "@/contexts/ChatRailLayoutContext";
 import { useShellChrome } from "@/contexts/ShellChromeContext";
 import { isChatShellPath } from "@/lib/chatShellPaths";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
+import { PLATFORM_NAME } from "@/constants/branding";
 
 export function TopBar() {
   const [searchQuery, setSearchQuery] = useState("");
@@ -46,7 +47,7 @@ export function TopBar() {
   const showMainSidebarTrigger = !isChatLayout && (isMobile || location.pathname === "/home");
   const unreadNotifications = useNotificationUnread(40000);
   const avatarSrc = resolveMediaUrl(user?.avatar_url);
-  const searchPlaceholder = "Ask the platform assistant about Xpert and your activity…";
+  const searchPlaceholder = `Ask the platform assistant about ${PLATFORM_NAME} and your activity…`;
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();

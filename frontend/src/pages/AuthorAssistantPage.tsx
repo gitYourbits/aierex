@@ -77,7 +77,7 @@ export default function AuthorAssistantPage() {
       setSuggestedThreadIds(result.suggested_thread_ids ?? []);
       setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: "assistant", content: result.answer }]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Author assistant unavailable.");
+      setError(err instanceof Error ? err.message : "Publisher assistant unavailable.");
     } finally {
       setLoading(false);
     }
@@ -116,9 +116,10 @@ export default function AuthorAssistantPage() {
             <Compass className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-2xl font-medium">Author Assistant</h1>
+            <h1 className="text-2xl font-medium">Publisher assistant</h1>
             <p className="text-sm text-muted-foreground">
-              Personalized operations assistant for your authored KBs, discussions, trust queue, and platform rules. This is separate from legacy KB querying.
+              Personalized operations assistant for your desks, discussions, trust queue, and platform rules. This is
+              separate from desk chat and Query Studio.
             </p>
           </div>
         </div>
@@ -128,12 +129,13 @@ export default function AuthorAssistantPage() {
         {messages.length === 0 && (
           <div className="rounded-xl border bg-card p-6 space-y-4">
             <p className="text-sm text-muted-foreground">
-              Ask what needs attention, which KBs are slipping in trust, what discussions are active around your work, or how author-side platform rules work.
+              Ask what needs attention, which desks are slipping in trust, what discussions are active around your work, or
+              how publisher-side platform rules work.
             </p>
             <div className="flex flex-wrap gap-2">
               {[
                 "What needs my attention today?",
-                "Which of my KBs are most active?",
+                "Which of my desks are most active?",
                 "Summarize open discussions around my work.",
               ].map((prompt) => (
                 <Button key={prompt} variant="outline" size="sm" onClick={() => void submit(prompt)}>
@@ -171,9 +173,9 @@ export default function AuthorAssistantPage() {
       {(suggestedKbs.length > 0 || suggestedThreads.length > 0) && (
         <div className="grid gap-4 md:grid-cols-2">
           <div className="rounded-xl border bg-card p-5 space-y-3">
-            <h2 className="font-medium">Relevant KBs</h2>
+            <h2 className="font-medium">Relevant desks</h2>
             {suggestedKbs.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No KB suggestions yet.</p>
+              <p className="text-sm text-muted-foreground">No desk suggestions yet.</p>
             ) : (
               suggestedKbs.map((kb) => (
                 <button
@@ -183,7 +185,7 @@ export default function AuthorAssistantPage() {
                 >
                   <div className="flex items-center gap-2 text-xs text-muted-foreground mb-2">
                     <Database className="h-3.5 w-3.5" />
-                    KB
+                    Desk
                   </div>
                   <p className="font-medium">{kb.name}</p>
                   <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{kb.description}</p>
@@ -226,7 +228,7 @@ export default function AuthorAssistantPage() {
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Ask the author assistant..."
+            placeholder="Ask the publisher assistant..."
           />
           <Button type="submit" disabled={!query.trim() || loading} className="gap-2">
             <Send className="h-4 w-4" />

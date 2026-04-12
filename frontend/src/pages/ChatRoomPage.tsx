@@ -272,7 +272,7 @@ export default function ChatRoomPage() {
                 sendQuery();
               }
             }}
-            placeholder="Ask about this knowledge base…"
+            placeholder="Ask about this desk…"
             rows={2}
             className="flex-1 min-h-[44px] max-h-32 px-4 py-3 rounded-xl border bg-background text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring focus:border-primary"
           />

@@ -9,6 +9,7 @@ import { ReaderPreferencesForm } from "@/components/profile/ReaderPreferencesFor
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { subscriptionService } from "@/services/subscriptionService";
 import { cn } from "@/lib/utils";
+import { PLATFORM_NAME } from "@/constants/branding";
 
 function StatCard({
   icon: Icon,
@@ -99,7 +100,7 @@ export default function ProfilePage() {
 
       <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard icon={Shield} value={trustScore} label="Trust score" />
-        <StatCard icon={FileText} value={kbCount ?? "—"} label="Knowledge bases" />
+        <StatCard icon={FileText} value={kbCount ?? "—"} label="Desks" />
         <StatCard icon={Bookmark} value={subscriptionCount ?? "—"} label="Subscriptions" />
         <StatCard icon={Calendar} value={joined} label="Joined" />
       </div>
@@ -117,9 +118,9 @@ export default function ProfilePage() {
               Display name, bio, and location are shown here and in{" "}
               <span className="text-foreground font-medium">Settings → Profile</span> for the same fields.
               {isAuthor && user.author_opted_in
-                ? " They also appear on your public author page."
+                ? " They also appear on your public publisher page."
                 : isAuthor
-                  ? " Opt in to authorship in Settings to publish a public author page."
+                  ? ` Opt in to publishing in Settings to publish a public publisher page on ${PLATFORM_NAME}.`
                   : ""}
             </p>
           </div>

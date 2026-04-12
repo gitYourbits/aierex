@@ -164,7 +164,7 @@ export default function KBDetailPage() {
           setEvents([]);
         }
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load knowledgebase details."))
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load desk details."))
       .finally(() => setLoading(false));
   }, [kb_id, user.user_id, user.role]);
 
@@ -296,7 +296,7 @@ export default function KBDetailPage() {
 
   if (loading) return <div className="p-6"><SkeletonList count={4} /></div>;
   if (error) return <div className="p-6 text-confidence-low">{error}</div>;
-  if (!kb) return <div className="p-6 text-muted-foreground">Knowledgebase not found.</div>;
+  if (!kb) return <div className="p-6 text-muted-foreground">Desk not found.</div>;
   const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
   const ownerId = String(kb.owner_id ?? "").trim();
   const userId = String(user.user_id ?? "").trim();
@@ -317,11 +317,11 @@ export default function KBDetailPage() {
       if (subscribed) {
         await subscriptionService.unsubscribe(String(kb.owner_id));
         setSubscribed(false);
-        toast({ title: "Subscription removed", description: "This author's published KBs will appear less prominently in your feed." });
+        toast({ title: "Subscription removed", description: "This publisher's published desks will appear less prominently in your feed." });
       } else {
         await subscriptionService.subscribe(String(kb.owner_id));
         setSubscribed(true);
-        toast({ title: "Subscribed", description: "This author's published KBs will now be boosted in your feed and dashboard." });
+        toast({ title: "Subscribed", description: "This publisher's published desks will now be boosted in your feed and dashboard." });
       }
     } catch (err) {
       toast({
@@ -360,7 +360,7 @@ export default function KBDetailPage() {
     try {
       const updated = await knowledgebaseService.patch(kb_id, { thumbnail_url: "" });
       setKb(updated);
-      toast({ title: "Cover removed", description: "The knowledgebase no longer uses a custom thumbnail." });
+      toast({ title: "Cover removed", description: "The desk no longer uses a custom thumbnail." });
     } catch (err) {
       toast({
         title: "Could not update",
@@ -378,7 +378,7 @@ export default function KBDetailPage() {
     }
     setCreatingChat(true);
     try {
-      const chat = await chatService.create({ kb_id, title: `Chat for ${kb?.name ?? "KB"}` });
+      const chat = await chatService.create({ kb_id, title: `Chat for ${kb?.name ?? "desk"}` });
       navigate(`/chats/${chat.chat_id}`);
     } catch (err) {
       toast({
@@ -397,7 +397,7 @@ export default function KBDetailPage() {
       <div>
         <button onClick={() => navigate(authorView ? "/knowledgebases" : "/home")} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
           <ArrowLeft className="h-4 w-4" />
-          {authorView ? "Back to Knowledgebases" : "Back to Home"}
+          {authorView ? "Back to Desks" : "Back to Home"}
         </button>
         <div className="flex items-start justify-between flex-wrap gap-4">
           <div className="flex items-start gap-4 min-w-0">
@@ -496,7 +496,7 @@ export default function KBDetailPage() {
                 onClick={() => navigate(`/chats/studio?kb=${kb_id}`)}
               >
                 <Upload className="h-4 w-4" />
-                Query this KB
+                Query this desk
               </Button>
             )}
           </div>
@@ -523,7 +523,7 @@ export default function KBDetailPage() {
               { label: "Trust", value: `${kb.trust_score}/100` },
               { label: "Unique views", value: kb.unique_view_count ?? "—" },
               { label: "Votes ↑ / ↓", value: `${kb.upvote_count ?? 0} / ${kb.downvote_count ?? 0}` },
-              { label: "Likes (excl. author)", value: kb.like_count ?? "—" },
+              { label: "Likes (excl. publisher)", value: kb.like_count ?? "—" },
             ]
         ).map((s) => (
           <div key={s.label} className="rounded-lg border border-border bg-card p-4 shadow-sm">
@@ -538,7 +538,7 @@ export default function KBDetailPage() {
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="documents">Documents ({docs.length})</TabsTrigger>
           {authorView && <TabsTrigger value="ingestion">Ingestion Log</TabsTrigger>}
-          <TabsTrigger value="authors">Authors ({authors.length})</TabsTrigger>
+          <TabsTrigger value="authors">Publishers ({authors.length})</TabsTrigger>
           <TabsTrigger value="trust">Trust Signals</TabsTrigger>
         </TabsList>
 
@@ -547,9 +547,10 @@ export default function KBDetailPage() {
             <div className="rounded-xl border bg-card p-5 space-y-4">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>
-                  <h3 className="font-medium">Query This KB</h3>
+                  <h3 className="font-medium">Query this desk</h3>
                   <p className="text-sm text-muted-foreground mt-1">
-                    This KB detail page is your reader hub. Start a persistent KB chat, run a quick one-off query, or reopen an existing chat scoped to this knowledgebase.
+                    This desk page is your reader hub. Start a persistent desk chat, run a quick one-off query, or reopen an
+                    existing chat scoped to this desk.
                   </p>
                 </div>
                 <div className="flex gap-2 flex-wrap">
@@ -562,7 +563,7 @@ export default function KBDetailPage() {
               </div>
               <div className="space-y-2">
                 {kbChats.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No chats yet for this KB. Start one and the history will stay attached to this knowledgebase.</p>
+                  <p className="text-sm text-muted-foreground">No chats yet for this desk. Start one and the history will stay attached to this desk.</p>
                 ) : (
                   kbChats.slice(0, 6).map((chat) => (
                     <button
@@ -588,7 +589,7 @@ export default function KBDetailPage() {
             <h3 className="font-medium mb-1">About</h3>
             <p className="text-sm text-muted-foreground">{kb.description}</p>
             <div className="mt-4 grid grid-cols-2 gap-4 text-sm">
-              <div><span className="text-muted-foreground">Owner:</span> <span className="font-medium">{kb.owner_name}</span></div>
+              <div><span className="text-muted-foreground">Publisher:</span> <span className="font-medium">{kb.owner_name}</span></div>
               <div><span className="text-muted-foreground">Domain:</span> <span className="font-medium">{kb.domain}</span></div>
               <div><span className="text-muted-foreground">Created:</span> <span className="font-medium">{new Date(kb.created_at).toLocaleDateString()}</span></div>
               <div><span className="text-muted-foreground">Updated:</span> <span className="font-medium">{new Date(kb.updated_at).toLocaleDateString()}</span></div>
@@ -623,7 +624,8 @@ export default function KBDetailPage() {
             </div>
           ) : (
             <div className="rounded-xl border bg-muted/40 p-4 text-sm text-muted-foreground">
-              This is a published knowledgebase. Readers can inspect its indexed documents and run queries, while document management stays private to the author.
+              This is a published knowledge desk. Readers can inspect its indexed documents and run queries, while document
+              management stays private to the publisher.
             </div>
           )}
 

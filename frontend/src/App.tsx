@@ -25,7 +25,6 @@ import MyThreadsPage from "./pages/MyThreadsPage";
 import AuthorDiscussionsPage from "./pages/AuthorDiscussionsPage";
 import ThreadDetailPage from "./pages/ThreadDetailPage";
 import ReaderAssistantPage from "./pages/ReaderAssistantPage";
-import AuthorAssistantPage from "./pages/AuthorAssistantPage";
 import TrustPage from "./pages/TrustPage";
 import AuthorStatsPage from "./pages/AuthorStatsPage";
 import SubscriptionsPage from "./pages/SubscriptionsPage";
@@ -67,7 +66,7 @@ const ROUTE_TITLE: Record<string, string> = {
   signup: "Sign up",
   assistant: "Platform assistant",
   home: "Home",
-  knowledgebases: "Knowledge bases",
+  knowledgebases: "Desks",
   community: "Community",
   threads: "Threads",
   chats: "Chats",
@@ -89,7 +88,7 @@ function DocumentTitle() {
   useEffect(() => {
     const first = pathname.split("/").filter(Boolean)[0] ?? "";
     const sub = ROUTE_TITLE[first];
-    document.title = sub ? `${sub} · Xpert` : "Xpert";
+    document.title = sub ? `${sub} · aierex` : "aierex";
   }, [pathname]);
   return null;
 }

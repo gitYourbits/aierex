@@ -98,10 +98,10 @@ export default function MyThreadsPage() {
       <div className="space-y-2">
         <h1 className="text-2xl font-medium text-foreground tracking-tight">Threads</h1>
         <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
-          Short, standalone posts — like a lighter knowledge base without documents. Share an idea in plain text; the
-          community discusses underneath. These become the same discussions you see elsewhere, but started here as{" "}
-          <span className="text-foreground font-medium">thread posts</span>. There is no KB query against thread content
-          (discussion assistant comes later).
+          Short, standalone posts — experience desks (threads): lighter than knowledge desks and without documents. Share
+          an idea in plain text; the community discusses underneath. These become the same discussions you see elsewhere,
+          but started here as <span className="text-foreground font-medium">thread posts</span>. There is no desk query
+          against thread content (in-discussion assistant comes later).
         </p>
       </div>
 

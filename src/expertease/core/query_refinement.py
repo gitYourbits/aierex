@@ -17,7 +17,7 @@ from expertease.assistants.openai_client import openai_responses_text
 
 # How downstream retrieval uses the query (keep in sync with web_api + PlanDrivenRetrieval).
 RETRIEVER_INSTRUCTIONS = """
-## How Xpert retrieval uses your output
+## How aierex retrieval uses your output
 
 1) **PageIndex stage 1 (document routing)**  
    - Token overlap between your query string and each document's **catalog text**  
@@ -109,7 +109,7 @@ def refine_query_for_retrieval(
     lu = (last_user_message or "").strip()[:4000]
     la = (last_assistant_message or "").strip()[:6000]
 
-    prompt = f"""You are the Xpert **query refinement** step (internal only). Your output is consumed by
+    prompt = f"""You are the aierex **query refinement** step (internal only). Your output is consumed by
 search/indexing code — not shown to the user.
 
 {RETRIEVER_INSTRUCTIONS}

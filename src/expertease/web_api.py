@@ -328,7 +328,7 @@ def _seed_auth(state: "WebApiState") -> None:
     state.tenants = {
         "t-001": {
             "tenant_id": "t-001",
-            "name": "Xpert Labs",
+            "name": "aierex Labs",
             "domain": "xpertt.in",
             "plan": "enterprise",
         },
@@ -1965,7 +1965,7 @@ def _humanize_source_label(state: "WebApiState", raw_source: str) -> str:
     doc_match = re.search(r"doc:([^;]+)", source)
     kb_id = kb_match.group(1).strip() if kb_match else ""
     doc_id = doc_match.group(1).strip() if doc_match else ""
-    kb_name = str(state.kb_records.get(kb_id, {}).get("name", kb_id or "Knowledgebase")).strip()
+    kb_name = str(state.kb_records.get(kb_id, {}).get("name", kb_id or "Desk")).strip()
     if doc_id:
         for docs in state.documents.values():
             for doc in docs:
@@ -2409,7 +2409,7 @@ def _synthesize_with_openai(
     router_block = build_router_synthesis_instruction(router_route)
     citation_marker_block = build_citation_marker_synthesis_instruction()
     prompt = (
-        "You are the **Xpert knowledge assistant** for this chat: a capable human teammate who helps "
+        "You are **Xpert**, the **desk chat assistant** for this chat: a capable human teammate who helps "
         "the user using the organization's uploaded materials. You represent the product with ownership "
         "and warmth—never a detached analyst.\n\n"
         "Style and voice:\n"
@@ -3347,7 +3347,7 @@ def create_app() -> FastAPI:
     # Set EXPERTEASE_EXPOSE_OPENAPI=false (see docs/env.md) to disable; default true when unset for local DX.
     expose_openapi = _env_true("EXPERTEASE_EXPOSE_OPENAPI", default=True)
     app = FastAPI(
-        title="Xpert Web API",
+        title="aierex Web API",
         version="0.1.0",
         docs_url="/docs" if expose_openapi else None,
         redoc_url="/redoc" if expose_openapi else None,
@@ -6847,7 +6847,7 @@ def create_app() -> FastAPI:
                             "description": f"Drift alert needs review: {alert.get('kb_name', kb_id)}",
                             "actor_name": "Xpert",
                             "created_at": alert.get("detected_at", _now_iso()),
-                            "metadata": {"path": f"/author/knowledgebases/{kb_id}", "label": "Review KB trust", "kb_id": kb_id},
+                            "metadata": {"path": f"/author/knowledgebases/{kb_id}", "label": "Review desk trust", "kb_id": kb_id},
                         }
                     )
 
@@ -6878,10 +6878,10 @@ def create_app() -> FastAPI:
                 {
                     "activity_id": f"sub-{aid}-{sub.get('subscribed_at', '')}",
                     "type": "query",
-                    "description": f"Subscribed to author: {aname}",
+                    "description": f"Subscribed to publisher: {aname}",
                     "actor_name": user_name,
                     "created_at": sub.get("subscribed_at", _now_iso()),
-                    "metadata": {"path": f"/public/authors/{aid}", "label": "View author", "author_id": aid},
+                    "metadata": {"path": f"/public/authors/{aid}", "label": "View site", "author_id": aid},
                 }
             )
 
@@ -6889,7 +6889,7 @@ def create_app() -> FastAPI:
             if not _chat_visible_to(principal, chat):
                 continue
             kb_id = str(chat.get("kb_id", "") or "")
-            kb_name = str(runtime.kb_records.get(kb_id, {}).get("name", kb_id or "Knowledgebase"))
+            kb_name = str(runtime.kb_records.get(kb_id, {}).get("name", kb_id or "Desk"))
             chat_path = f"{prefix}/query/chats/{chat.get('chat_id')}"
             rows.append(
                 {

@@ -123,7 +123,7 @@ export default function CommunityPage() {
         <div className="rounded-xl border border-border bg-card p-5 space-y-3 shadow-sm animate-fade-in">
           <h3 className="font-medium text-foreground">Start a discussion</h3>
           <p className="text-xs text-muted-foreground">
-            Optional links to a knowledge base or document. For ideas without KBs, use Threads instead.
+            Optional links to a desk or document. For ideas without desks, use experience desks (threads) instead.
           </p>
           <Input
             value={newTitle}
@@ -136,7 +136,7 @@ export default function CommunityPage() {
               value={selectedKbId}
               onChange={(e) => setSelectedKbId(e.target.value)}
             >
-              <option value="">Optional: link a knowledge base</option>
+              <option value="">Optional: link a desk</option>
               {kbs.map((kb) => (
                 <option key={kb.kb_id} value={kb.kb_id}>
                   {kb.name}

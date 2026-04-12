@@ -9,6 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import type { CategoryOption } from "@/types";
 import { cn } from "@/lib/utils";
+import { PLATFORM_NAME } from "@/constants/branding";
 import {
   Select,
   SelectContent,
@@ -90,7 +91,7 @@ export function ReaderPreferencesForm() {
         <h2 className="text-lg font-medium text-foreground">Reader personalization</h2>
         <p className="text-sm text-muted-foreground mt-1">
           Shapes your <span className="text-foreground font-medium">Home feed</span> together with likes and saves.
-          Same preferences apply whether or not you use Author Studio — reader flows are shared.
+          Same preferences apply whether or not you use Publisher Studio — reader flows are shared.
         </p>
       </div>
 
@@ -110,7 +111,7 @@ export function ReaderPreferencesForm() {
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="rp-goals">Why are you on Xpert?</Label>
+        <Label htmlFor="rp-goals">Why are you on {PLATFORM_NAME}?</Label>
         <Textarea
           id="rp-goals"
           value={goals}
@@ -124,7 +125,7 @@ export function ReaderPreferencesForm() {
       <div className="space-y-2">
         <Label>Preferred categories</Label>
         <p className="text-xs text-muted-foreground mb-2">
-          Explicit boosts for the feed (in addition to inferred interests and your liked/saved KBs).
+          Explicit boosts for the feed (in addition to inferred interests and your liked/saved desks).
         </p>
         <div className="flex flex-wrap gap-2">
           {catList.map((c) => {
@@ -150,7 +151,7 @@ export function ReaderPreferencesForm() {
 
       <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-4">
         <div>
-          <h3 className="text-sm font-medium text-foreground">KB Q&amp;A (core RAG) defaults</h3>
+          <h3 className="text-sm font-medium text-foreground">Desk Q&amp;A (core RAG) defaults</h3>
           <p className="text-xs text-muted-foreground mt-1">
             Applied when you ask questions unless you override options in the query UI.
           </p>

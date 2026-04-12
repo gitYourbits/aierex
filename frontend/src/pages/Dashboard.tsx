@@ -143,14 +143,14 @@ export default function Dashboard() {
           <h1 className="text-2xl font-medium text-foreground">Good morning, {user.name.split(" ")[0]} 👋</h1>
           <p className="text-sm text-muted-foreground mt-1">
             {normalizedRole === "author" || normalizedRole === "admin"
-              ? "Here is the current state of your authored knowledge, discussions, and trust queue."
-              : "Here's what's happening in your knowledge workspace today."}
+              ? "Here is the current state of your published desks, discussions, and trust queue."
+              : "Here's what's happening in your workspace today."}
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
           <Button variant="outline" size="sm" onClick={() => navigate("/knowledgebases")} className="gap-2">
             <Upload className="h-4 w-4" />
-            {normalizedRole === "author" || normalizedRole === "admin" ? "Open KBs" : "Upload Docs"}
+            {normalizedRole === "author" || normalizedRole === "admin" ? "Open desks" : "Upload docs"}
           </Button>
           <Button variant="outline" size="sm" onClick={() => navigate("/community")} className="gap-2">
             <MessageSquare className="h-4 w-4" />
@@ -202,17 +202,18 @@ export default function Dashboard() {
 
         {/* Side widgets */}
         <div className="space-y-6">
-          {/* Top trusted authors */}
+          {/* Top trusted publishers */}
           <div className="rounded-xl border bg-card">
             <div className="flex items-center justify-between p-4 border-b border-border">
-              <h2 className="font-medium text-foreground text-sm">Top Trusted Authors</h2>
+              <h2 className="font-medium text-foreground text-sm">Top trusted publishers</h2>
               <Button variant="ghost" size="sm" className="text-xs" onClick={() => navigate("/trust")}>
                 View all
               </Button>
             </div>
             <div className="p-4 space-y-3">
               <p className="text-xs text-muted-foreground">
-                Benchmark of the strongest author trust records in this workspace so you can compare where your published work stands today.
+                Benchmark of the strongest publisher trust records in this workspace so you can compare where your published
+                work stands today.
               </p>
               {reputation.filter((r) => r.role === "author" || r.role === "admin").slice(0, 3).map((r) => (
                 <div key={r.user_id} className="flex items-center gap-3">
@@ -237,7 +238,7 @@ export default function Dashboard() {
             <div className="p-4 border-b border-border">
               <h2 className="font-medium text-foreground text-sm">Needs Review</h2>
               <p className="text-xs text-muted-foreground mt-1">
-                Your action queue across disputes, drift alerts, and contested discussions tied to your authored work.
+                Your action queue across disputes, drift alerts, and contested discussions tied to your published work.
               </p>
             </div>
             <div className="p-4 space-y-2">

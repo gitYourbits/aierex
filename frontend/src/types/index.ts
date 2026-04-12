@@ -1,5 +1,5 @@
 // ============================================================
-// Xpert — core types & data contracts (API shapes)
+// aierex — core types & data contracts (API shapes; module names unchanged)
 // Backend API contract naming
 // ============================================================
 

@@ -62,7 +62,11 @@ function QueryComposer({
         <textarea
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={lockedKbScope ? "Ask a quick question about this selected KB..." : "Ask a question across your knowledge base..."}
+          placeholder={
+            lockedKbScope
+              ? "Ask a quick question about this selected desk..."
+              : "Ask a question across your desks..."
+          }
           className="w-full pl-12 pr-4 py-3.5 rounded-lg bg-muted border-0 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring transition-shadow min-h-[80px]"
           rows={3}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) handleSubmit(e as any); }}
@@ -109,7 +113,7 @@ function QueryComposer({
             {/* KB Scope */}
             <div className="sm:col-span-2">
               <p className="text-xs font-medium mb-2 text-muted-foreground">
-                {lockedKbScope ? "KB scope is locked from the selected KB." : "Scope to KBs (leave empty for all)"}
+                {lockedKbScope ? "Desk scope is locked from the desk you selected." : "Scope to desks (leave empty for all)"}
               </p>
               <div className="flex flex-wrap gap-2">
                 {kbs.map((kb) => (
@@ -134,7 +138,9 @@ function QueryComposer({
 
       <AssistantPhaseIndicator message={loadingPhase} className="mt-1" />
       <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground">Searching across {selectedKBs.length || kbs.length} knowledge base{(selectedKBs.length || kbs.length) !== 1 ? "s" : ""}</p>
+        <p className="text-xs text-muted-foreground">
+          Searching across {selectedKBs.length || kbs.length} desk{(selectedKBs.length || kbs.length) !== 1 ? "s" : ""}
+        </p>
         <Button type="submit" disabled={!query.trim() || loading} className="gap-2 min-w-[120px]">
           {loading ? <><div className="h-4 w-4 rounded-full border-2 border-primary-foreground/30 border-t-primary-foreground animate-spin" />Thinking...</> : <><Zap className="h-4 w-4" />Ask</>}
         </Button>
@@ -344,7 +350,7 @@ export default function QueryStudioPage() {
     knowledgebaseService
       .list()
       .then((kbs) => setKbOptions(kbs.map((kb) => ({ kb_id: kb.kb_id, name: kb.name }))))
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load KB scope options."));
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load desk scope options."));
 
     if (initialQuery) {
       void handleSubmit(initialQuery, {
@@ -361,7 +367,7 @@ export default function QueryStudioPage() {
       <div>
         <h1 className="text-2xl font-medium text-foreground">Query Studio</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Ask questions across your knowledge bases with evidence-first, cited answers.
+          Ask questions across your desks with evidence-first, cited answers.
         </p>
       </div>
       <QueryComposer
@@ -379,7 +385,7 @@ export default function QueryStudioPage() {
             <div className="w-16 h-16 rounded-full border-4 border-primary/20 border-t-primary animate-spin" />
             <Zap className="absolute inset-0 m-auto h-6 w-6 text-primary" />
           </div>
-          <p className="text-sm font-medium text-foreground">Searching knowledge bases...</p>
+          <p className="text-sm font-medium text-foreground">Searching desks...</p>
           <p className="text-xs text-muted-foreground">Retrieving evidence, validating claims, checking for contradictions</p>
         </div>
       )}
@@ -389,7 +395,7 @@ export default function QueryStudioPage() {
       {!response && !loading && (
         <div className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">
           {lockedKbScope
-            ? "This quick query is locked to the KB you selected from the reader feed."
+            ? "This quick query is locked to the desk you selected from the reader feed."
             : "Choose scope and ask a focused question to generate an evidence-first answer."}
         </div>
       )}

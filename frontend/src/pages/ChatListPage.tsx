@@ -48,7 +48,7 @@ export default function ChatListPage() {
         const kbList = await knowledgebaseService.list();
         if (!cancelled) setKbs(kbList);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load knowledge bases.");
+        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load desks.");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -79,7 +79,7 @@ export default function ChatListPage() {
       <div>
         <h1 className="text-xl font-medium text-foreground">Chats</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          KB-focused conversations. Start a new chat from a knowledgebase or open an existing one from the left panel.
+          Desk-focused conversations. Start a new chat from a desk or open an existing one from the left panel.
         </p>
       </div>
 
@@ -89,7 +89,7 @@ export default function ChatListPage() {
           New chat
         </h2>
         {loading ? (
-          <p className="text-sm text-muted-foreground">Loading knowledge bases…</p>
+          <p className="text-sm text-muted-foreground">Loading desks…</p>
         ) : null}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="md:col-span-2">
@@ -102,7 +102,7 @@ export default function ChatListPage() {
             />
           </div>
           <div>
-            <label className="text-xs font-medium text-muted-foreground block mb-1.5">Knowledge base</label>
+            <label className="text-xs font-medium text-muted-foreground block mb-1.5">Desk</label>
             {kbFromQuery ? (
               <div className="h-9 px-3 py-2 rounded-md border bg-muted/50 text-sm flex items-center gap-2">
                 <FileText className="h-3.5 w-3.5 text-muted-foreground" />
@@ -114,7 +114,7 @@ export default function ChatListPage() {
                 value={selectedKb}
                 onChange={(e) => setSelectedKb(e.target.value)}
               >
-                <option value="">Choose knowledge base</option>
+                <option value="">Choose desk</option>
                 {kbs.map((kb) => (
                   <option key={kb.kb_id} value={kb.kb_id}>
                     {kb.name}

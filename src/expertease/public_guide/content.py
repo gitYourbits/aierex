@@ -12,44 +12,43 @@ from typing import Any, Dict, List
 # In future: load from EXPERTEASE_PUBLIC_GUIDE_CONTENT_DIR or DB tables (public_guide_platform, public_guide_sections).
 
 PLATFORM_ABOUT = (
-    "Xpert is a reliability-first knowledge platform. "
-    "Authors publish structured knowledgebases (docs, policies, runbooks); "
-    "readers query them with AI that is grounded in those sources. "
-    "Every answer can be traced to documents, author reputation, and community validation."
+    "aierex is an AI-era information browser: publishers share knowledge desks (documents and grounded AI Q&A); "
+    "readers explore and subscribe; the in-product assistant is named Xpert. "
+    "Answers can be traced to sources, publisher reputation, and community validation."
 )
 
 PLATFORM_VISION = (
     "We believe trusted knowledge should be findable, queryable, and verifiable—not buried in wikis or generic chatbots. "
-    "Xpert connects expert-authored content with people who need it, through AI that stays within guardrails."
+    "aierex connects expert-authored desks with people who need them, through AI that stays within guardrails."
 )
 
 PLATFORM_WHAT_WHY = (
-    "What: Xpert offers knowledgebases (KBs) organized by domain, tenant, and author; "
-    "AI-powered Q&A over those KBs; community discussions; and trust/reputation signals. "
+    "What: aierex offers knowledge desks organized by domain and publisher site; "
+    "AI-powered Q&A over those desks; experience desks (threads) for community discussion; and trust/reputation signals. "
     "Why: So teams and individuals can get answers backed by real sources instead of opaque web scrapes."
 )
 
 # --- Reader workflow guide ---
 READER_GUIDE = (
-    "As a reader: Sign up or log in, then go to the Reader feed. "
-    "You can browse and explore tenants (channels) and knowledgebases from the landing or Explore Tenants. "
-    "Subscribe to tenants you care about; your feed will show their published KBs. "
-    "Open any KB to ask questions—answers are grounded in that KB's documents. "
+    "As a reader: Sign up or log in, then go to Home. "
+    "You can browse desks and publishers from the landing page and Explore. "
+    "Subscribe to publisher sites you care about; your feed will surface their published desks. "
+    "Open any desk to ask questions—answers are grounded in that desk's documents. "
     "You can also join community discussions and see trending topics."
 )
 
-# --- Author workflow guide ---
+# --- Publisher workflow guide ---
 AUTHOR_GUIDE = (
-    "As an author: Sign up and create or join a tenant (channel). "
-    "From the Author dashboard you manage your tenant's knowledgebases: create KBs, upload documents, and set domain/tags. "
-    "Readers can discover your KBs and run queries; you can track usage and reputation. "
-    "Authors can also participate in community threads and build trust over time."
+    "As a publisher: Sign up and opt in to publishing. "
+    "From Publisher Studio you manage desks: create them, upload documents, and set domain/tags. "
+    "Readers can discover your desks and run queries; you can track usage and reputation. "
+    "Publishers can also participate in community threads and build trust over time."
 )
 
 # --- Out-of-scope / contact hint (used in LLM prompt) ---
 CONTACT_HINT = (
     "If the visitor asks about something beyond the platform (billing, account-specific issues, custom integrations, "
-    "or anything you're not sure about), politely say you're here to help with understanding and using Xpert, "
+    "or anything you're not sure about), politely say you're here to help with understanding and using aierex, "
     "and suggest they use the Contact section on this page so the team can help them directly."
 )
 
@@ -64,18 +63,18 @@ def _trending_summary_from_landing(landing_data: Dict[str, Any]) -> str:
     if hot_kbs:
         names = [str(kb.get("name", "")).strip() for kb in hot_kbs[:5] if str(kb.get("name", "")).strip()]
         if names:
-            parts.append("Trending knowledgebases right now: " + ", ".join(names) + ".")
+            parts.append("Trending desks right now: " + ", ".join(names) + ".")
     if hot_authors:
         names = [str(a.get("name", "")).strip() for a in hot_authors[:3] if str(a.get("name", "")).strip()]
         if names:
-            parts.append("Notable authors: " + ", ".join(names) + ".")
+            parts.append("Notable publishers: " + ", ".join(names) + ".")
     if discussion_topics:
         topics = [str(t.get("topic", "")).strip() for t in discussion_topics[:5] if str(t.get("topic", "")).strip()]
         if topics:
             parts.append("Active discussion topics: " + ", ".join(topics) + ".")
 
     if not parts:
-        return "No trending data available at the moment; invite authors and readers to grow the platform."
+        return "No trending data available at the moment; invite publishers and readers to grow the platform."
     return " ".join(parts)
 
 
@@ -92,7 +91,7 @@ def get_public_guide_context(landing_data: Dict[str, Any]) -> str:
         f"{trending}\n\n"
         "--- How to use the platform ---\n"
         f"Reader workflow: {READER_GUIDE}\n\n"
-        f"Author workflow: {AUTHOR_GUIDE}\n\n"
+        f"Publisher workflow: {AUTHOR_GUIDE}\n\n"
         "--- Note ---\n"
         f"{CONTACT_HINT}"
     )

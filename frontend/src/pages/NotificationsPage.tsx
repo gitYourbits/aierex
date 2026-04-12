@@ -95,7 +95,7 @@ export default function NotificationsPage() {
         <div>
           <h1 className="text-2xl font-medium text-foreground tracking-tight">Notifications</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-xl leading-relaxed">
-            Updates on discussions you follow and on your knowledge base documents when indexing finishes. Open any card
+            Updates on discussions you follow and on your desk documents when indexing finishes. Open any card
             to go to the right place in the app.
           </p>
         </div>

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useTheme } from "@/lib/theme";
 import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
+import { PLATFORM_NAME } from "@/constants/branding";
 
 type HeaderVariant = "solid" | "blend";
 
@@ -30,7 +31,7 @@ export function PublicSiteHeader({ variant = "solid" }: { variant?: HeaderVarian
           )}
         >
           <BookOpen className={cn("opacity-90", variant === "blend" ? "h-[18px] w-[18px]" : "h-[17px] w-[17px]")} aria-hidden />
-          Xpert
+          {PLATFORM_NAME}
         </Link>
         <nav className="hidden min-w-0 items-center gap-1 sm:flex sm:gap-2" aria-label="Site">
           <Link
