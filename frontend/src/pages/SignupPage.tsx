@@ -33,8 +33,8 @@ export default function SignupPage() {
         <div className="mb-8">
           <h1 className="text-xl font-medium tracking-tight text-foreground">Create your account</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            New accounts are readers by default. You can become an author anytime in Settings — it&apos;s a one-time
-            choice.
+            New accounts are readers by default. You can apply to become a publisher from Settings when you&apos;re
+            ready—reviewed by our team.
           </p>
         </div>
 

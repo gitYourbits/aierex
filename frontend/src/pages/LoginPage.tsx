@@ -19,8 +19,12 @@ export default function LoginPage() {
     setError(null);
     try {
       await authService.login(email, password);
-      const nextPath = (location.state as { from?: string } | null)?.from || "/home";
-      navigate(nextPath, { replace: true });
+      const nextPath = (location.state as { from?: string } | null)?.from;
+      if (authService.getActiveRole() === "admin") {
+        navigate("/admin", { replace: true });
+      } else {
+        navigate(nextPath || "/home", { replace: true });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
     } finally {

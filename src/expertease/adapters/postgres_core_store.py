@@ -210,6 +210,35 @@ class PostgresCoreStore:
                     ON core_platform_assistant_memory (user_id, updated_at DESC);
                     """
                 )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS core_publisher_applications (
+                        application_id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL,
+                        tenant_id TEXT NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'pending',
+                        answers_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                        admin_remarks TEXT,
+                        reviewed_by_user_id TEXT,
+                        reviewed_at TIMESTAMPTZ,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        CONSTRAINT core_publisher_applications_user_unique UNIQUE (user_id)
+                    );
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_core_publisher_apps_status_created
+                    ON core_publisher_applications (status, created_at DESC);
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_core_publisher_apps_user
+                    ON core_publisher_applications (user_id);
+                    """
+                )
                 conn.commit()
 
     def ping(self) -> bool:
@@ -855,3 +884,154 @@ class PostgresCoreStore:
                     ),
                 )
                 conn.commit()
+
+    def upsert_publisher_application(
+        self,
+        *,
+        application_id: str,
+        user_id: str,
+        tenant_id: str,
+        status: str,
+        answers: Dict[str, Any],
+    ) -> None:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO core_publisher_applications (
+                        application_id, user_id, tenant_id, status, answers_json, updated_at
+                    ) VALUES (
+                        %(application_id)s, %(user_id)s, %(tenant_id)s, %(status)s, %(answers)s::jsonb, NOW()
+                    )
+                    ON CONFLICT ON CONSTRAINT core_publisher_applications_user_unique DO UPDATE SET
+                        application_id = EXCLUDED.application_id,
+                        tenant_id = EXCLUDED.tenant_id,
+                        status = EXCLUDED.status,
+                        answers_json = EXCLUDED.answers_json,
+                        admin_remarks = NULL,
+                        reviewed_by_user_id = NULL,
+                        reviewed_at = NULL,
+                        updated_at = NOW();
+                    """,
+                    {
+                        "application_id": application_id,
+                        "user_id": user_id,
+                        "tenant_id": tenant_id,
+                        "status": status,
+                        "answers": json.dumps(answers or {}),
+                    },
+                )
+                conn.commit()
+
+    def get_publisher_application_by_user(self, user_id: str) -> Optional[Dict[str, Any]]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT application_id, user_id, tenant_id, status, answers_json, admin_remarks,
+                           reviewed_by_user_id,
+                           reviewed_at::text, created_at::text, updated_at::text
+                    FROM core_publisher_applications
+                    WHERE user_id = %s
+                    LIMIT 1;
+                    """,
+                    (user_id,),
+                )
+                row = cur.fetchone()
+        if not row:
+            return None
+        return self._row_publisher_application(row)
+
+    def get_publisher_application_by_id(self, application_id: str) -> Optional[Dict[str, Any]]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT application_id, user_id, tenant_id, status, answers_json, admin_remarks,
+                           reviewed_by_user_id,
+                           reviewed_at::text, created_at::text, updated_at::text
+                    FROM core_publisher_applications
+                    WHERE application_id = %s
+                    LIMIT 1;
+                    """,
+                    (application_id,),
+                )
+                row = cur.fetchone()
+        if not row:
+            return None
+        return self._row_publisher_application(row)
+
+    def list_publisher_applications(self, *, status: Optional[str] = None) -> List[Dict[str, Any]]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                if status:
+                    cur.execute(
+                        """
+                        SELECT application_id, user_id, tenant_id, status, answers_json, admin_remarks,
+                               reviewed_by_user_id,
+                               reviewed_at::text, created_at::text, updated_at::text
+                        FROM core_publisher_applications
+                        WHERE status = %s
+                        ORDER BY created_at DESC;
+                        """,
+                        (status,),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT application_id, user_id, tenant_id, status, answers_json, admin_remarks,
+                               reviewed_by_user_id,
+                               reviewed_at::text, created_at::text, updated_at::text
+                        FROM core_publisher_applications
+                        ORDER BY created_at DESC;
+                        """,
+                    )
+                rows = cur.fetchall()
+        return [self._row_publisher_application(r) for r in rows]
+
+    @staticmethod
+    def _row_publisher_application(row: Dict[str, Any]) -> Dict[str, Any]:
+        aj = row.get("answers_json")
+        if isinstance(aj, str):
+            try:
+                aj = json.loads(aj)
+            except Exception:
+                aj = {}
+        return {
+            "application_id": str(row.get("application_id", "")),
+            "user_id": str(row.get("user_id", "")),
+            "tenant_id": str(row.get("tenant_id", "")),
+            "status": str(row.get("status", "")),
+            "answers": aj if isinstance(aj, dict) else {},
+            "admin_remarks": row.get("admin_remarks"),
+            "reviewed_by_user_id": row.get("reviewed_by_user_id"),
+            "reviewed_at": row.get("reviewed_at"),
+            "created_at": row.get("created_at"),
+            "updated_at": row.get("updated_at"),
+        }
+
+    def update_publisher_application_review(
+        self,
+        *,
+        application_id: str,
+        status: str,
+        admin_remarks: Optional[str],
+        reviewed_by_user_id: str,
+    ) -> bool:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE core_publisher_applications
+                    SET status = %s,
+                        admin_remarks = %s,
+                        reviewed_by_user_id = %s,
+                        reviewed_at = NOW(),
+                        updated_at = NOW()
+                    WHERE application_id = %s;
+                    """,
+                    (status, admin_remarks, reviewed_by_user_id, application_id),
+                )
+                updated = cur.rowcount > 0
+                conn.commit()
+        return updated

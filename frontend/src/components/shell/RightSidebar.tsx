@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { usePublisherApplicationMine } from "@/hooks/usePublisherApplicationMine";
 import { useScrollbarReveal } from "@/hooks/useScrollbarReveal";
 import { MessageCircle, PanelRightClose, PenLine, Sparkles, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,8 @@ const PUBLISHER_CTA_SURFACE =
   "bg-[hsl(220_52%_94.8%)] dark:bg-[hsl(158_11%_13%)] border border-border/40 dark:border-border/30";
 
 export function RightSidebar() {
-  const { user } = useAuth();
+  const { user, isAuthor, isAdmin } = useAuth();
+  const { application: pubApp } = usePublisherApplicationMine(Boolean(user && !user.author_opted_in && !isAuthor && !isAdmin));
   const { toggleHomeRightSidebar } = useShellChrome();
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([]);
@@ -71,20 +73,22 @@ export function RightSidebar() {
                 id="home-publisher-cta-title"
                 className="text-[12px] font-semibold leading-snug tracking-tight text-[hsl(220_28%_16%)] dark:text-[hsl(158_20%_92%)]"
               >
-                Become a publisher and get paid for your expertise that you share on the platform
+                {pubApp ? "Your publisher application" : "Become a publisher and get paid for your expertise that you share on the platform"}
               </h2>
               <p className="text-[11px] leading-relaxed text-[hsl(220_22%_34%)]/95 dark:text-[hsl(158_12%_72%)]">
-                One-time opt-in unlocks Author Studio, desks, and your public publisher profile.
+                {pubApp
+                  ? "Status and team updates live in one place until you're approved."
+                  : "One-time opt-in unlocks Author Studio, desks, and your public publisher profile."}
               </p>
             </div>
           </div>
           <Button
             size="sm"
             className="w-full gap-2 font-medium shadow-sm"
-            onClick={() => navigate("/settings?section=authorship")}
+            onClick={() => navigate(pubApp ? "/publisher" : "/apply/publisher")}
           >
             <PenLine className="h-3.5 w-3.5 opacity-90" aria-hidden />
-            Publisher setup
+            {pubApp ? "Open application status" : "Apply to publish"}
           </Button>
         </section>
       ) : null}

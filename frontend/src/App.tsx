@@ -32,6 +32,9 @@ import LikesPage from "./pages/LikesPage";
 import SavedPage from "./pages/SavedPage";
 import SettingsPage from "./pages/SettingsPage";
 import ProfilePage from "./pages/ProfilePage";
+import PublisherApplicationPage from "./pages/PublisherApplicationPage";
+import PublisherStudioHubPage from "./pages/PublisherStudioHubPage";
+import AdminDashboardPage from "./pages/AdminDashboardPage";
 import NotificationsPage from "./pages/NotificationsPage";
 import { RequireAuthorStudio } from "./components/auth/RequireAuthorStudio";
 import NotFound from "./pages/NotFound";
@@ -81,6 +84,9 @@ const ROUTE_TITLE: Record<string, string> = {
   discussions: "Discussions",
   about: "About",
   terms: "Terms & conditions",
+  apply: "Apply to publish",
+  publisher: "Publisher application",
+  admin: "Team dashboard",
 };
 
 function DocumentTitle() {
@@ -209,6 +215,9 @@ const App = () => {
                   <Route path="/likes" element={<LikesPage />} />
                   <Route path="/saved" element={<SavedPage />} />
                   <Route path="/profile" element={<ProfilePage />} />
+                  <Route path="/apply/publisher" element={<PublisherApplicationPage />} />
+                  <Route path="/publisher" element={<PublisherStudioHubPage />} />
+                  <Route path="/admin" element={<AdminDashboardPage />} />
                   <Route path="/notifications" element={<NotificationsPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="/explore" element={<AuthorExplorePage />} />

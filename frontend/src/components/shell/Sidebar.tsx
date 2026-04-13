@@ -16,6 +16,7 @@ import {
   BookOpen,
   Info,
   FileText,
+  PenLine,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import {
@@ -36,8 +37,9 @@ import { categoryService } from "@/services/categoryService";
 import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
 import { PLATFORM_NAME } from "@/constants/branding";
 import type { CategoryOption } from "@/types";
+import { usePublisherApplicationMine } from "@/hooks/usePublisherApplicationMine";
 
-type SectionKey = "browse" | "social" | "personal" | "author" | "categories";
+type SectionKey = "browse" | "social" | "personal" | "author" | "categories" | "publisherApp";
 
 const sectionStateKey = "sidebar-sections";
 
@@ -46,12 +48,12 @@ function getStoredSections(): Record<SectionKey, boolean> {
     const raw = localStorage.getItem(sectionStateKey);
     if (raw) {
       const parsed = JSON.parse(raw) as Record<string, boolean>;
-      return { browse: true, social: true, personal: true, author: true, categories: true, ...parsed };
+      return { browse: true, social: true, personal: true, author: true, categories: true, publisherApp: true, ...parsed };
     }
   } catch {
     /* ignore */
   }
-  return { browse: true, social: true, personal: true, author: true, categories: true };
+  return { browse: true, social: true, personal: true, author: true, categories: true, publisherApp: true };
 }
 
 function setStoredSections(sections: Record<SectionKey, boolean>) {
@@ -97,7 +99,8 @@ export function Sidebar() {
   const closeMobileNav = () => {
     if (isMobile) setOpenMobile(false);
   };
-  const { user, isAuthor } = useAuth();
+  const { user, isAuthor, isAdmin } = useAuth();
+  const { application: readerPublisherApp } = usePublisherApplicationMine(Boolean(user && !isAuthor && !isAdmin));
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const [sections, setSections] = useState<Record<SectionKey, boolean>>(getStoredSections);
@@ -147,7 +150,9 @@ export function Sidebar() {
                   ? "saved"
                   : path.startsWith("/chats")
                 ? "chats"
-                : path.startsWith("/knowledgebases")
+                : path === "/publisher"
+        ? "publisher"
+        : path.startsWith("/knowledgebases")
                   ? "knowledgebases"
                   : path === "/trust"
                     ? "trust"
@@ -226,6 +231,14 @@ export function Sidebar() {
             {link("/chats", "chats", MessageCircle, "Chats")}
           </SidebarMenu>
         </CollapsibleSection>
+
+        {!isAuthor && !isAdmin && readerPublisherApp ? (
+          <CollapsibleSection id="publisherApp" label="Publisher Studio" open={sections.publisherApp} onToggle={() => toggle("publisherApp")}>
+            <SidebarMenu>
+              {link("/publisher", "publisher", PenLine, "Your application")}
+            </SidebarMenu>
+          </CollapsibleSection>
+        ) : null}
 
         {isAuthor ? (
           <CollapsibleSection id="author" label="Publisher Studio" open={sections.author} onToggle={() => toggle("author")}>

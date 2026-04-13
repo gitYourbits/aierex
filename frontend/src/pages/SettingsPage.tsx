@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { ProfileFieldsForm } from "@/components/profile/ProfileFieldsForm";
 import { useAuth } from "@/hooks/useAuth";
+import { usePublisherApplicationMine } from "@/hooks/usePublisherApplicationMine";
 import { useTheme } from "@/lib/theme";
 import { useToast } from "@/hooks/use-toast";
 
@@ -65,7 +66,8 @@ export default function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const section = (searchParams.get("section") as SectionId) || "profile";
   const active: SectionId = NAV.some((n) => n.id === section) ? section : "profile";
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
+  const { application: publisherApplication } = usePublisherApplicationMine(Boolean(!user.author_opted_in && !isAdmin));
   const { theme, setTheme } = useTheme();
   const { toast } = useToast();
   const [optBusy, setOptBusy] = useState(false);
@@ -178,17 +180,28 @@ export default function SettingsPage() {
                     </Button>
                   </AlertDescription>
                 </Alert>
-              ) : (
+              ) : isAdmin ? (
                 <div className="space-y-3">
-                  <Alert variant="destructive" className="border-destructive/40 bg-destructive/5">
-                    <AlertTitle className="text-foreground font-medium">Permanent choice</AlertTitle>
-                    <AlertDescription>
-                      Once you continue, your account will permanently include publisher capabilities. You will still use
-                      the same login and keep using subscriptions and reader features as before.
+                  <Alert className="border-border bg-muted/25">
+                    <AlertTitle className="text-foreground font-medium">Team account</AlertTitle>
+                    <AlertDescription className="text-muted-foreground">
+                      Administrator accounts can enable Publisher Studio directly without a public application.
                     </AlertDescription>
                   </Alert>
                   <Button type="button" onClick={onAuthorOptIn} disabled={optBusy}>
-                    {optBusy ? "Updating…" : "Become a publisher"}
+                    {optBusy ? "Updating…" : "Enable Publisher Studio"}
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground leading-relaxed">
+                    Submit a short qualification questionnaire. Our team reviews every request; once approved, your
+                    account permanently unlocks Publisher Studio and your public publisher profile.
+                  </p>
+                  <Button type="button" asChild>
+                    <Link to="/publisher">
+                      {publisherApplication ? "Open publisher application" : "Start qualification questionnaire"}
+                    </Link>
                   </Button>
                 </div>
               )}

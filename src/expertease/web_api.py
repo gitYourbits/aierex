@@ -23,6 +23,14 @@ from pydantic import BaseModel, Field
 from starlette.responses import StreamingResponse
 from starlette.staticfiles import StaticFiles
 from expertease.auth_password import hash_password as _hash_password, verify_password as _verify_password
+from expertease.publisher_applications_repo import (
+    get_by_application_id as _pubapp_get_by_app_id,
+    get_by_user as _pubapp_get_by_user,
+    list_all as _pubapp_list_all,
+    new_application_id as _pubapp_new_id,
+    update_review as _pubapp_update_review,
+    upsert_application as _pubapp_upsert,
+)
 from expertease.adapters.pageindex_adapter import PageIndexAdapter
 from expertease.adapters.postgres_core_store import PostgresCoreStore
 from expertease.adapters.redis_queue import RedisJobQueue
@@ -181,6 +189,33 @@ def _canonical_role(role: str) -> str:
 
 def _role_can_write(role: str) -> bool:
     return _canonical_role(role) in {"writer", "admin", "author"}
+
+
+def _principal_is_admin(principal: Dict[str, Any]) -> bool:
+    return _canonical_role(str(principal.get("role", ""))) == "admin"
+
+
+def _strip_non_admin_information_tags(raw_tags: List[str], principal: Dict[str, Any]) -> List[str]:
+    if _principal_is_admin(principal):
+        return list(raw_tags)
+    return [t for t in raw_tags if slugify_category(str(t)) != "information"]
+
+
+def _apply_author_publisher_opt_in(runtime: WebApiState, user_id: str) -> None:
+    """Promote a user to publisher (author) after admin approval."""
+    user = runtime.users.get(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.get("author_opted_in"):
+        return
+    user["author_opted_in"] = True
+    user["author_opted_in_at"] = _now_iso()
+    uid = str(user["user_id"])
+    for m in runtime.memberships.get(uid, []):
+        if _canonical_role(str(m.get("role", ""))) == "reader":
+            m["role"] = "author"
+    if _canonical_role(str(user.get("role", ""))) == "reader":
+        user["role"] = "author"
 
 
 def _author_trust_views_personalized(principal: Dict[str, str]) -> bool:
@@ -507,6 +542,27 @@ class ContactBody(BaseModel):
     content: str = Field(..., min_length=1, max_length=10000)
 
 
+class PublisherApplicationSubmitBody(BaseModel):
+    """Structured publisher qualification questionnaire (stored as JSON)."""
+
+    professional_title: str = Field(..., min_length=1, max_length=200)
+    years_experience: str = Field(..., min_length=1, max_length=120)
+    primary_domain: str = Field(..., min_length=1, max_length=160)
+    roles_and_impact: str = Field(..., min_length=30, max_length=12000)
+    credentials_or_proof: str = Field(..., min_length=10, max_length=12000)
+    personal_learning: str = Field(..., min_length=10, max_length=12000)
+    motivation: str = Field(..., min_length=20, max_length=12000)
+    leadership_example: str = Field(..., min_length=20, max_length=12000)
+    intellectual_honesty_scenario: str = Field(..., min_length=20, max_length=12000)
+    integrity_self_rating: int = Field(..., ge=1, le=5)
+    additional_notes: str = Field("", max_length=12000)
+
+
+class PublisherApplicationReviewBody(BaseModel):
+    action: str = Field(..., min_length=3, max_length=32)
+    remarks: str = Field("", max_length=12000)
+
+
 @dataclass
 class WebApiState:
     service: ExperteaseService
@@ -549,6 +605,8 @@ class WebApiState:
     feed_trending_snapshot: Dict[str, Any] = field(default_factory=dict)
     core_store: Optional[PostgresCoreStore] = None
     ingestion_queue: Optional[RedisJobQueue] = None
+    # Fallback when Postgres is off: user_id -> application record (same shape as DB rows).
+    publisher_applications: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
 def _sync_categories_state(runtime: WebApiState) -> None:
@@ -2483,6 +2541,7 @@ def _persist_runtime_state(state: WebApiState) -> None:
         "author_reputation_history": state.author_reputation_history,
         "category_registry": state.category_registry,
         "feed_trending_snapshot": state.feed_trending_snapshot,
+        "publisher_applications": state.publisher_applications,
     }
     os.makedirs(os.path.dirname(state.state_file) or ".", exist_ok=True)
     try:
@@ -2534,6 +2593,7 @@ def _load_runtime_state(state: WebApiState) -> bool:
     state.author_reputation_history = dict(payload.get("author_reputation_history", {}))
     state.category_registry = dict(payload.get("category_registry", {}))
     state.feed_trending_snapshot = dict(payload.get("feed_trending_snapshot", {}))
+    state.publisher_applications = dict(payload.get("publisher_applications", {}))
     for thread in payload.get("threads", []):
         thread_id = str(thread.get("thread_id", "")).strip()
         if not thread_id:
@@ -3619,6 +3679,12 @@ def create_app() -> FastAPI:
         user = runtime.users.get(principal["user_id"])
         if not user:
             raise HTTPException(status_code=401, detail="Not authenticated")
+        # Team accounts only: readers must complete the publisher questionnaire and admin approval.
+        if not _principal_is_admin(principal):
+            raise HTTPException(
+                status_code=403,
+                detail="Publisher access is granted after your application is approved. Submit the questionnaire from Apply to publish.",
+            )
         if not user.get("author_opted_in"):
             user["author_opted_in"] = True
             user["author_opted_in_at"] = _now_iso()
@@ -3658,6 +3724,108 @@ def create_app() -> FastAPI:
             "tenant": runtime.tenants.get(active_tenant, {"tenant_id": active_tenant}),
             "memberships": _public_memberships(runtime, user["user_id"]),
         }
+
+    @app.post("/api/publisher-applications")
+    def submit_publisher_application(body: PublisherApplicationSubmitBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal or principal.get("auth_type") != "user":
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        uid = str(principal.get("user_id", "")).strip()
+        user = runtime.users.get(uid)
+        if not user:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        if bool(user.get("author_opted_in")):
+            raise HTTPException(status_code=400, detail="You are already a publisher.")
+        if _principal_is_admin(principal):
+            raise HTTPException(status_code=400, detail="Administrator accounts already use Author Studio.")
+        existing = _pubapp_get_by_user(runtime, uid)
+        if existing and str(existing.get("status", "")) == "pending":
+            raise HTTPException(status_code=409, detail="An application is already being reviewed.")
+        answers = body.model_dump()
+        aid = _pubapp_new_id()
+        rec = _pubapp_upsert(
+            runtime,
+            application_id=aid,
+            user_id=uid,
+            tenant_id=str(principal.get("tenant_id", "")),
+            status="pending",
+            answers=answers,
+            clear_review=True,
+        )
+        _persist_runtime_state(runtime)
+        return rec
+
+    @app.get("/api/publisher-applications/me")
+    def publisher_application_me(request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal or principal.get("auth_type") != "user":
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        uid = str(principal.get("user_id", "")).strip()
+        row = _pubapp_get_by_user(runtime, uid)
+        if not row:
+            return {"application": None}
+        return {"application": row}
+
+    @app.get("/api/admin/publisher-applications")
+    def admin_list_publisher_applications(request: Request) -> List[Dict[str, Any]]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal or principal.get("auth_type") != "user":
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        if not _principal_is_admin(principal):
+            raise HTTPException(status_code=403, detail="Admin only")
+        rows = _pubapp_list_all(runtime, status=None)
+        out: List[Dict[str, Any]] = []
+        for row in rows:
+            u = runtime.users.get(str(row.get("user_id", "")))
+            out.append(
+                {
+                    **row,
+                    "applicant_name": (u or {}).get("name"),
+                    "applicant_email": (u or {}).get("email"),
+                }
+            )
+        return out
+
+    @app.patch("/api/admin/publisher-applications/{application_id}")
+    def admin_review_publisher_application(
+        application_id: str, body: PublisherApplicationReviewBody, request: Request
+    ) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal or principal.get("auth_type") != "user":
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        if not _principal_is_admin(principal):
+            raise HTTPException(status_code=403, detail="Admin only")
+        action = str(body.action or "").strip().casefold()
+        if action not in {"approve", "reject", "clarify"}:
+            raise HTTPException(status_code=400, detail="action must be approve, reject, or clarify")
+        row = _pubapp_get_by_app_id(runtime, application_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="Application not found")
+        reviewer = str(principal.get("user_id", "")).strip()
+        if action == "approve":
+            status = "approved"
+        elif action == "reject":
+            status = "rejected"
+        else:
+            status = "clarification_requested"
+        ok = _pubapp_update_review(
+            runtime,
+            application_id=application_id,
+            status=status,
+            admin_remarks=str(body.remarks or "").strip() or None,
+            reviewed_by_user_id=reviewer,
+        )
+        if not ok:
+            raise HTTPException(status_code=500, detail="Failed to update application")
+        if action == "approve":
+            _apply_author_publisher_opt_in(runtime, str(row.get("user_id", "")))
+        _persist_runtime_state(runtime)
+        out = _pubapp_get_by_app_id(runtime, application_id)
+        return out or {}
 
     @app.get("/api/auth/tenants")
     def tenants(request: Request) -> List[Dict[str, Any]]:
@@ -4259,9 +4427,9 @@ def create_app() -> FastAPI:
         principal_user = runtime.users.get(principal.get("user_id", ""))
         owner_uid = str(principal.get("user_id", "")).strip() or "u-001"
         kb_id = f"kb-{uuid4().hex[:8]}"
-        raw_kb_tags = [str(t) for t in (body.tags or [])]
-        # Implicit "Information" tag for company/admin-created knowledge desks (trial & discovery positioning).
-        if _canonical_role(str(principal.get("role", ""))) == "admin":
+        raw_kb_tags = _strip_non_admin_information_tags([str(t) for t in (body.tags or [])], principal)
+        # Implicit Information tag for admin-created knowledge desks only (reserved tag for non-admins).
+        if _principal_is_admin(principal):
             raw_kb_tags.append("information")
         norm_tags = normalize_tag_list(raw_kb_tags)
         payload = {
@@ -6132,8 +6300,8 @@ def create_app() -> FastAPI:
             else ""
         ) or str(body.created_by_name).strip()
         thread_id = f"th-{uuid4().hex[:8]}"
-        raw_thread_tags = [str(t) for t in (body.tags or [])]
-        if _canonical_role(str(principal.get("role", ""))) == "admin":
+        raw_thread_tags = _strip_non_admin_information_tags([str(t) for t in (body.tags or [])], principal)
+        if _principal_is_admin(principal):
             raw_thread_tags.append("information")
         norm_thread_tags = normalize_tag_list(raw_thread_tags)
         runtime.service.create_thread(
