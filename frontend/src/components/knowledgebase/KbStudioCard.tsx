@@ -5,6 +5,7 @@ import { ConfidenceMeter } from "@/components/shared/ConfidenceMeter";
 import { FileText, Zap, Clock, Eye } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
+import { AvatarOrInitial } from "@/components/shared/AvatarOrInitial";
 
 const STATUS_COLORS: Record<string, string> = {
   active: "bg-confidence-high-bg text-confidence-high",
@@ -26,32 +27,81 @@ export type KbStudioCardProps = {
    * `horizontal`: single-row feed — fixed thumbnail column + compact body (Home shell only).
    */
   layout?: "default" | "horizontal";
+  /**
+   * When false, hides the circular publisher avatar (e.g. author viewing their own desks in Publisher workspace).
+   * Home feed and public discovery keep this true.
+   */
+  showPublisherAvatar?: boolean;
 };
 
 /**
  * Author-studio style KB card with optional cover thumbnail — shared by /knowledgebases and Home feed.
  */
-export function KbStudioCard({ kb, onClick, className, footerSlot, badges, layout = "default" }: KbStudioCardProps) {
+export function KbStudioCard({
+  kb,
+  onClick,
+  className,
+  footerSlot,
+  badges,
+  layout = "default",
+  showPublisherAvatar = true,
+}: KbStudioCardProps) {
   const thumb = resolveMediaUrl(kb.thumbnail_url);
   const isHorizontal = layout === "horizontal";
 
   const tags = kb.tags ?? [];
   const tagSlice = isHorizontal ? 3 : 4;
+  const showPublisher = Boolean(kb.owner_id || kb.owner_name);
 
   const bodyBlock = (
     <>
-      <div className={cn("flex items-start justify-between gap-3", isHorizontal && "gap-2")}>
-        <div className="flex-1 min-w-0">
-          <div className={cn("flex items-center gap-2 mb-1 flex-wrap", isHorizontal && "mb-0.5")}>
-            <h3 className={cn("font-medium text-foreground truncate", isHorizontal && "text-[15px]")}>{kb.name}</h3>
-            <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium capitalize", STATUS_COLORS[kb.status])}>
-              {kb.status}
-            </span>
+      <div className={cn("flex items-start gap-3", isHorizontal && "gap-2.5")}>
+        {showPublisher && showPublisherAvatar ? (
+          <div
+            className={cn(
+              "shrink-0 rounded-full border border-border/60 bg-muted/40 ring-2 ring-background",
+              isHorizontal ? "h-9 w-9" : "h-11 w-11",
+            )}
+          >
+            <AvatarOrInitial
+              imageUrl={kb.owner_avatar_url}
+              name={kb.owner_name || "Publisher"}
+              className={cn(isHorizontal ? "h-9 w-9" : "h-11 w-11")}
+            />
           </div>
-          {badges ? <div className="flex flex-wrap items-center gap-1.5 mt-1">{badges}</div> : null}
-          <p className="mt-1 text-sm text-muted-foreground line-clamp-2">{kb.description}</p>
+        ) : null}
+        <div className={cn("min-w-0 flex-1", !showPublisher && "pl-0")}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className={cn("flex items-center gap-2 mb-1 flex-wrap", isHorizontal && "mb-0.5")}>
+                <h3 className={cn("font-medium text-foreground truncate", isHorizontal && "text-[15px]")}>{kb.name}</h3>
+                <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium capitalize", STATUS_COLORS[kb.status])}>
+                  {kb.status}
+                </span>
+              </div>
+              {kb.owner_name ? (
+                <p className={cn("text-xs text-muted-foreground mb-1", isHorizontal && "text-[11px]")}>
+                  <span className="text-foreground/80 font-medium">Publisher</span>
+                  {" · "}
+                  {kb.owner_name}
+                </p>
+              ) : null}
+              {badges ? <div className="flex flex-wrap items-center gap-1.5 mt-1">{badges}</div> : null}
+              <p className="mt-1 text-sm text-muted-foreground line-clamp-2">{kb.description}</p>
+              {kb.owner_bio ? (
+                <p
+                  className={cn(
+                    "mt-1.5 text-xs leading-snug text-muted-foreground line-clamp-2 border-l-2 border-primary/25 pl-2",
+                    isHorizontal && "line-clamp-2",
+                  )}
+                >
+                  {kb.owner_bio}
+                </p>
+              ) : null}
+            </div>
+            <TrustBadge tier={kb.trust_tier} score={kb.trust_score} showScore size="sm" />
+          </div>
         </div>
-        <TrustBadge tier={kb.trust_tier} score={kb.trust_score} showScore size="sm" />
       </div>
 
       <ConfidenceMeter confidence={Math.min(1, Math.max(0, (kb.trust_score ?? 0) / 100))} showValue={false} size="sm" />

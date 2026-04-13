@@ -32,6 +32,9 @@ Modular docs aligned with the current product UX and backend. Start here, then o
 
 | Doc | Purpose |
 |-----|---------|
+| [`admin_user_cli.md`](./admin_user_cli.md) | Create or promote **admin** users via `scripts/create_admin_user.py` (JSON state file); includes **Postgres production** notes |
+| [`public_discovery_and_feeds.md`](./public_discovery_and_feeds.md) | Landing vs Home discovery, why not every publisher appears in lists |
+| [`about.md`](./about.md) | Internal product vocabulary & roadmap notes (**not** the public `/about` page) |
 | [`env.md`](./env.md) | Environment variables |
 | [`vps_production_deployment_guide.md`](./vps_production_deployment_guide.md) | Full VPS production deployment (Linux, Nginx, domain/no-domain, redeploy/rollback/backups) |
 | [`production_setup.md`](./production_setup.md) | Production wiring |

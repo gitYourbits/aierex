@@ -63,6 +63,10 @@ SQL migrations live under `scripts/migrations/` and are applied in **lexical fil
 python scripts/run_migrations.py
 ```
 
+## 5b) Optional: create an admin user (CLI)
+
+When using the JSON runtime state file (same path as `EXPERTEASE_STATE_FILE`), operators can create or promote an admin account from the shell. See **[`admin_user_cli.md`](./admin_user_cli.md)** for `scripts/create_admin_user.py`, examples for Windows and Unix, and troubleshooting.
+
 ## 6) Start backend API
 
 ```bash

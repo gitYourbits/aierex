@@ -7,6 +7,7 @@ import { SkeletonList } from "@/components/shared/StateComponents";
 import { publicAuthorService, type PublicAuthorProfile } from "@/services/publicAuthorService";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { PLATFORM_NAME } from "@/constants/branding";
+import { resolveMediaUrl } from "@/utils/mediaUrl";
 
 export default function PublicAuthorPage() {
   const { author_id } = useParams<{ author_id: string }>();
@@ -126,8 +127,12 @@ export default function PublicAuthorPage() {
         <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
           <div className="h-24 bg-muted/80" />
           <div className="p-6 -mt-12 flex flex-col sm:flex-row gap-4 items-start">
-            <div className="h-20 w-20 rounded-full border-4 border-background bg-primary/15 flex items-center justify-center text-xl font-medium text-foreground shrink-0">
-              {initials}
+            <div className="h-20 w-20 rounded-full border-4 border-background bg-primary/15 flex items-center justify-center text-xl font-medium text-foreground shrink-0 overflow-hidden">
+              {resolveMediaUrl(profile.avatar_url) ? (
+                <img src={resolveMediaUrl(profile.avatar_url)} alt="" className="h-full w-full object-cover" />
+              ) : (
+                initials
+              )}
             </div>
             <div className="min-w-0 flex-1 pt-2">
               <h1 className="text-xl font-medium text-foreground truncate">{profile.name}</h1>

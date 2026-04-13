@@ -21,7 +21,7 @@ export interface DiscussionThreadCardProps {
 }
 
 /**
- * Shared discussion card: Home explore, Social participated, Author Studio, and thread posts list.
+ * Shared discussion card: Home explore, Social participated, publisher workspace, and experience-desk posts list.
  * Theme-safe (card / border / muted) for light and dark.
  */
 export function DiscussionThreadCard({
@@ -71,7 +71,7 @@ export function DiscussionThreadCard({
           </p>
           {isIdea ? (
             <Badge variant="secondary" className="text-[10px] h-5 px-1.5 font-medium">
-              Thread post
+              Experience desk post
             </Badge>
           ) : null}
           {(thread.kb_ids ?? []).length > 0 ? (

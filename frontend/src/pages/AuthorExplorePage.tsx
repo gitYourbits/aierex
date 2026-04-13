@@ -18,6 +18,7 @@ import {
   Sparkles,
   ArrowRight,
 } from "lucide-react";
+import { resolveMediaUrl } from "@/utils/mediaUrl";
 
 type PublicLandingData = {
   hot_kbs: Knowledgebase[];
@@ -83,7 +84,7 @@ export default function AuthorExplorePage() {
         hint: "Publishers currently drawing the most platform attention.",
       },
       {
-        label: "Active Threads",
+        label: "Active experience desks",
         value: threads.length,
         icon: MessageSquare,
         hint: "Open and evolving discussions across the platform.",
@@ -113,7 +114,7 @@ export default function AuthorExplorePage() {
             </div>
             <h1 className="mt-4 text-3xl font-medium tracking-tight">See the platform beyond your own workspace</h1>
             <p className="mt-3 text-sm text-muted-foreground md:text-base">
-              Track platform-wide momentum across publishers, desks, and community threads. This surface is intentionally
+              Track platform-wide momentum across publishers, desks, and community discussions. This surface is intentionally
               read-only so you can explore the wider ecosystem without affecting your own publishing operations.
             </p>
           </div>
@@ -206,18 +207,27 @@ export default function AuthorExplorePage() {
             <div className="space-y-3">
               {landing.hot_authors.slice(0, 6).map((author) => (
                 <div key={author.author_id} className="rounded-xl border bg-background p-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-full bg-gradient-primary flex items-center justify-center shrink-0">
-                      <span className="text-xs font-medium text-white">{author.name?.[0] ?? "A"}</span>
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-full bg-gradient-primary flex items-center justify-center shrink-0 overflow-hidden">
+                      {resolveMediaUrl(author.avatar_url) ? (
+                        <img src={resolveMediaUrl(author.avatar_url)} alt="" className="h-full w-full object-cover" loading="lazy" />
+                      ) : (
+                        <span className="text-xs font-medium text-white">{author.name?.[0] ?? "A"}</span>
+                      )}
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="font-medium truncate">{author.name}</p>
                       <AuthorReputationSubline score={author.trust_score} className="mt-1" />
-                      <p className="text-xs text-muted-foreground truncate mt-1">{author.domain}</p>
+                      {author.bio ? (
+                        <p className="text-xs text-muted-foreground line-clamp-2 mt-1 leading-relaxed">{author.bio}</p>
+                      ) : (
+                        <p className="text-xs text-muted-foreground truncate mt-1">{author.domain}</p>
+                      )}
                     </div>
                   </div>
-                  <div className="mt-3 flex items-center justify-end gap-3">
-                    <span className="text-xs text-muted-foreground">{author.doc_count} docs</span>
+                  <div className="mt-3 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                    {(author.desk_count ?? 0) > 0 && <span>{author.desk_count} desks</span>}
+                    <span>{author.document_count ?? author.doc_count ?? 0} docs</span>
                   </div>
                 </div>
               ))}
@@ -230,8 +240,8 @@ export default function AuthorExplorePage() {
         <section className="rounded-2xl border bg-card p-5 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
-              <h2 className="font-medium">Trending Threads</h2>
-              <p className="text-sm text-muted-foreground mt-1">The most active knowledge discussions on the platform right now.</p>
+              <h2 className="font-medium">Trending discussions</h2>
+              <p className="text-sm text-muted-foreground mt-1">Active discussion threads across the platform right now.</p>
             </div>
             <MessageSquare className="h-4.5 w-4.5 text-primary" />
           </div>

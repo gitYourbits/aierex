@@ -1,6 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { BookOpen, ArrowRight, Send, AlertTriangle, ChevronUp, ChevronDown, MessageSquare, Mail } from "lucide-react";
+import {
+  BookOpen,
+  ArrowRight,
+  Send,
+  AlertTriangle,
+  ChevronUp,
+  ChevronDown,
+  MessageSquare,
+  Mail,
+  MapPin,
+} from "lucide-react";
 import { authService } from "@/services/authService";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { queryService } from "@/services/queryService";
@@ -11,13 +21,15 @@ import { BetaBanner } from "@/components/shared/BetaBanner";
 import { PublicSiteFooter } from "@/components/layout/PublicSiteFooter";
 import { PublicSiteHeader } from "@/components/layout/PublicSiteHeader";
 import { useTheme } from "@/lib/theme";
-import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
+import { AvatarOrInitial } from "@/components/shared/AvatarOrInitial";
+import { TrustBadge } from "@/components/shared/TrustBadge";
 import { AmbientLandingBackground } from "@/components/landing/AmbientLandingBackground";
 import { HeroHeadingBlob } from "@/components/landing/HeroHeadingBlob";
 import { HeroTypewriter } from "@/components/landing/HeroTypewriter";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
 import { PLATFORM_NAME } from "@/constants/branding";
+import type { TrustTier } from "@/types";
 
 type PublicLandingData = {
   hot_kbs?: Array<{
@@ -29,13 +41,20 @@ type PublicLandingData = {
     doc_count?: number;
     tags?: string[];
     thumbnail_url?: string;
+    owner_name?: string;
+    owner_avatar_url?: string;
+    owner_bio?: string;
   }>;
   hot_authors?: Array<{
     author_id: string;
     name: string;
     trust_score?: number;
-    trust_tier?: "verified" | "trusted" | "provisional" | "contested";
+    trust_tier?: TrustTier;
     avatar_url?: string;
+    bio?: string;
+    location?: string;
+    desk_count?: number;
+    document_count?: number;
   }>;
   discussion_topics?: Array<{
     topic: string;
@@ -443,9 +462,19 @@ export default function LandingPage() {
                 key={kb.kb_id}
                 type="button"
                 onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)}
-                className={`w-full min-w-0 ${landingCard} p-4 text-left flex gap-4 items-stretch`}
+                className={`w-full min-w-0 ${landingCard} p-4 text-left flex gap-3 sm:gap-4 items-stretch`}
               >
-                <div className="flex flex-col items-center justify-center w-11 shrink-0 text-muted-foreground">
+                <div
+                  className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 overflow-hidden rounded-full border-2 border-border/70 bg-muted/40 shadow-sm"
+                  title={kb.owner_name ? `Publisher: ${kb.owner_name}` : "Publisher"}
+                >
+                  <AvatarOrInitial
+                    imageUrl={kb.owner_avatar_url}
+                    name={kb.owner_name || "Publisher"}
+                    className="h-full w-full"
+                  />
+                </div>
+                <div className="flex flex-col items-center justify-center w-10 shrink-0 text-muted-foreground">
                   <ChevronUp className="h-3.5 w-3.5" />
                   <span className="text-[15px] font-medium tabular-nums text-foreground">{kb.query_count ?? 0}</span>
                   <ChevronDown className="h-3.5 w-3.5" />
@@ -466,13 +495,23 @@ export default function LandingPage() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-[14px] font-medium text-foreground tracking-tight">{kb.name}</p>
+                  {kb.owner_name ? (
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      <span className="text-foreground/90 font-medium">Publisher</span> · {kb.owner_name}
+                    </p>
+                  ) : null}
                   {kb.description && <p className="text-[12px] text-muted-foreground mt-1 line-clamp-2 leading-relaxed">{kb.description}</p>}
+                  {kb.owner_bio ? (
+                    <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed mt-1.5 border-l-2 border-primary/30 pl-2">
+                      {kb.owner_bio}
+                    </p>
+                  ) : null}
                   <div className="flex flex-wrap gap-1.5 mt-2">
                     {(kb.tags ?? []).slice(0, 3).map((tag) => (
                       <span key={tag} className="text-[11px] rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-muted-foreground">{tag}</span>
                     ))}
                   </div>
-                  <div className="flex items-center gap-3 mt-2 text-[11px] text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[11px] text-muted-foreground">
                     {kb.domain && <span>{kb.domain}</span>}
                     {kb.query_count != null && <span>{kb.query_count} queries</span>}
                     {(kb.doc_count ?? 0) > 0 && <span>{kb.doc_count} docs</span>}
@@ -491,28 +530,52 @@ export default function LandingPage() {
       {landing.hot_authors && landing.hot_authors.length > 0 && (
         <section id="top-authors" className="mx-auto w-full max-w-4xl scroll-mt-24 px-3 pb-12 sm:px-4">
           <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Top publishers</h2>
-          <p className="text-[12px] text-muted-foreground mb-4">Verified publishers behind trending desks.</p>
+          <p className="text-[12px] text-muted-foreground mb-4">
+            People behind trending desks—photo, bio, and activity when they&apos;ve shared it publicly.
+          </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {landing.hot_authors.map((a) => (
-                <button
-                  key={a.author_id}
-                  type="button"
-                  onClick={() => navigate(`/public/authors/${a.author_id}`)}
-                  className={`${landingCard} flex w-full min-w-0 items-center gap-3 p-4 text-left`}
-                >
-                  <div className="h-10 w-10 rounded-full border border-border/60 bg-muted/30 overflow-hidden shrink-0 flex items-center justify-center text-[13px] font-medium text-muted-foreground">
-                    {resolveMediaUrl(a.avatar_url) ? (
-                      <img src={resolveMediaUrl(a.avatar_url)} alt="" className="h-full w-full object-cover" loading="lazy" />
-                    ) : (
-                      a.name?.charAt(0)?.toUpperCase() ?? "A"
-                    )}
+              <button
+                key={a.author_id}
+                type="button"
+                onClick={() => navigate(`/public/authors/${a.author_id}`)}
+                className={`${landingCard} flex w-full min-h-[9.5rem] min-w-0 flex-col items-stretch gap-3 p-4 text-left sm:flex-row sm:items-start`}
+              >
+                <div className="h-14 w-14 shrink-0 rounded-full border border-border/60 bg-muted/30 ring-2 ring-background">
+                  <AvatarOrInitial imageUrl={a.avatar_url} name={a.name || "Publisher"} className="h-14 w-14" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Publisher</p>
+                      <p className="font-medium text-[14px] leading-snug tracking-tight text-foreground">{a.name}</p>
+                    </div>
+                    <TrustBadge
+                      tier={a.trust_tier ?? "provisional"}
+                      score={a.trust_score ?? 0}
+                      showScore
+                      size="sm"
+                      className="shrink-0"
+                    />
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium text-[13px] truncate tracking-tight">{a.name}</p>
-                    <AuthorReputationSubline score={a.trust_score ?? 0} className="mt-1" />
+                  {a.bio ? (
+                    <p className="text-[11px] leading-relaxed text-muted-foreground line-clamp-4 border-l-2 border-primary/30 pl-2">
+                      {a.bio}
+                    </p>
+                  ) : null}
+                  {a.location ? (
+                    <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                      <MapPin className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
+                      <span className="line-clamp-2">{a.location}</span>
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
+                    {(a.desk_count ?? 0) > 0 && <span>{a.desk_count} public desks</span>}
+                    {(a.document_count ?? 0) > 0 && <span>{a.document_count} docs</span>}
                   </div>
-                </button>
-              ))}
+                </div>
+              </button>
+            ))}
           </div>
         </section>
       )}

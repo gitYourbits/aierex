@@ -132,8 +132,8 @@ export default function AdminDashboardPage() {
         <Card className="border-border/80 bg-card/90 shadow-sm transition-colors hover:bg-muted/20">
           <Link to="/threads" className="block p-5">
             <MessageSquare className="h-5 w-5 text-primary mb-2" />
-            <h2 className="font-medium text-foreground">Experience & threads</h2>
-            <p className="text-xs text-muted-foreground mt-1 leading-relaxed">Open Social threads and discussions.</p>
+            <h2 className="font-medium text-foreground">Experience desks &amp; community</h2>
+            <p className="text-xs text-muted-foreground mt-1 leading-relaxed">Open experience desks and community discussions.</p>
           </Link>
         </Card>
         <Card className="border-border/80 bg-card/90 shadow-sm transition-colors hover:bg-muted/20">

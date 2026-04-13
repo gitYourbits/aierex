@@ -24,10 +24,10 @@ export default function ThreadDetailPage() {
     discussionBack === "/home"
       ? "Home feed"
       : discussionBack === "/threads"
-        ? "Threads"
+        ? "Experience desks"
         : discussionBack === "/discussions"
-          ? "Author discussions"
-          : "Discussions";
+          ? "Publisher discussions"
+          : "Community";
   const [thread, setThread] = useState<Thread | null>(null);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [loading, setLoading] = useState(true);

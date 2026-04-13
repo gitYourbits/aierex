@@ -142,7 +142,7 @@ export default function ReaderAssistantPage() {
             <div className="flex flex-wrap gap-2">
               {[
                 `What should I do next on ${PLATFORM_NAME} given my activity?`,
-                "How do experience desks (threads) differ from desk chat?",
+                "How do experience desks differ from desk chat?",
                 "I'm a publisher—what should I check today?",
               ].map((prompt) => (
                 <Button key={prompt} variant="outline" size="sm" onClick={() => void submit(prompt)}>

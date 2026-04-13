@@ -78,7 +78,7 @@ export function RightSidebar() {
               <p className="text-[11px] leading-relaxed text-[hsl(220_22%_34%)]/95 dark:text-[hsl(158_12%_72%)]">
                 {pubApp
                   ? "Status and team updates live in one place until you're approved."
-                  : "One-time opt-in unlocks Author Studio, desks, and your public publisher profile."}
+                  : "One-time opt-in unlocks publisher workspace, desks, and your public publisher profile."}
               </p>
             </div>
           </div>

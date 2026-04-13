@@ -141,7 +141,7 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
             <div className="space-y-3">
               {kbs.length === 0 ? (
                 <p className="text-sm text-muted-foreground rounded-xl border border-border bg-card p-6">
-                  No knowledgebases yet. Create one from Author Studio to see trust here.
+                  No knowledgebases yet. Create one from publisher workspace to see trust here.
                 </p>
               ) : null}
               {kbs.map((kb) => (

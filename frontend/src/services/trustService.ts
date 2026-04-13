@@ -18,7 +18,7 @@ function ensureBackend(): void {
 }
 
 export const trustService = {
-  /** @param discovery When true, lists authors platform-wide (Home feed). Omit/false for Author Studio (your row only). */
+  /** @param discovery When true, lists authors platform-wide (Home feed). Omit/false for publisher workspace (your row only). */
   getAuthorTrust: async (opts?: { discovery?: boolean }): Promise<AuthorTrust[]> => {
     ensureBackend();
     const q = opts?.discovery ? "?discovery=true" : "";
@@ -28,7 +28,7 @@ export const trustService = {
     ensureBackend();
     return apiClient.get<KBTrust[]>("/trust/kbs");
   },
-  /** @param discovery When true, full author list (dashboard). Omit/false for Author Studio (your row only if you are an author). */
+  /** @param discovery When true, full author list (dashboard). Omit/false for publisher workspace (your row only if you are an author). */
   getReputation: async (opts?: { discovery?: boolean }): Promise<ReputationSummary[]> => {
     ensureBackend();
     const q = opts?.discovery ? "?discovery=true" : "";

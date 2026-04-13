@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { MessageSquare, Search } from "lucide-react";
 
 /**
- * Publisher Studio → Discussions: threads linked to this publisher's desks or reader chats on those desks.
+ * Publisher workspace → Discussions: threads linked to this publisher's desks or reader chats on those desks.
  */
 export default function AuthorDiscussionsPage() {
   const [threads, setThreads] = useState<Thread[]>([]);

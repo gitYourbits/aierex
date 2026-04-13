@@ -3,8 +3,7 @@ import { PublicMarketingShell } from "@/components/layout/PublicMarketingShell";
 import { PLATFORM_NAME, ASSISTANT_NAME } from "@/constants/branding";
 
 /**
- * Long-form product overview (public + in-app). Nomenclature: desks, publishers, sites;
- * routes and APIs keep legacy paths (`/knowledgebases`, `author`, etc.).
+ * Public marketing About page. Detailed internal roadmap notes live in `docs/about.md`.
  */
 export default function AboutPage() {
   return (
@@ -13,189 +12,172 @@ export default function AboutPage() {
         <header className="mb-10 border-b border-border/60 pb-8">
           <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">About {PLATFORM_NAME}</p>
           <h1 className="mt-2 text-2xl font-medium tracking-tight text-foreground md:text-3xl">
-            The AI information browser for knowledge, experience, and insight
+            Browse knowledge and experience—with evidence, not guesswork
           </h1>
           <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-            {PLATFORM_NAME} is a new-era way to browse what matters: structured{" "}
-            <strong>knowledge</strong>, lived <strong>experience</strong>, and vetted{" "}
-            <strong>information</strong> from publishers worldwide—not random web pages. In-app AI assistants keep the{" "}
-            <strong>{ASSISTANT_NAME}</strong> name you already see in discussions and help surfaces. This page explains
-            concepts, what is live today, and what is on the roadmap.
+            The {PLATFORM_NAME} team built this platform so people can explore <strong>desks</strong> curated by publishers,
+            ask questions with AI that stays <strong>grounded in real documents</strong>, and join{' '}
+            <strong>community discussions</strong> where claims can be checked instead of amplified by noise. The assistant
+            name you see in the product is <strong>{ASSISTANT_NAME}</strong>.
           </p>
         </header>
 
         <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:scroll-mt-24 prose-headings:font-medium prose-headings:tracking-tight prose-p:text-muted-foreground prose-p:leading-relaxed prose-li:text-muted-foreground prose-strong:text-foreground">
-          <h2 id="mission">What {PLATFORM_NAME} is</h2>
+          <h2 id="what">What {PLATFORM_NAME} is</h2>
           <p>
-            {PLATFORM_NAME} is positioned as the <strong>world&apos;s first AI information browser</strong>: a place to
-            explore <strong>desks</strong> (curated bodies of content), subscribe to publishers you trust, run grounded AI
-            Q&amp;A on real documents, and participate in <strong>community discussions</strong>—with transparency and
-            traceability, not opaque generic chat.
-          </p>
-          <p>
-            Unlike traditional browsers optimized for any URL, {PLATFORM_NAME} is tailored for{" "}
-            <strong>browsing knowledge, experiences, and information</strong> that people stand behind. When your
-            expertise helps someone else&apos;s learning, the product&apos;s <strong>revenue model</strong> (details
-            published separately) is designed so value can flow back to publishers—without always selling time by the
-            hour.
-          </p>
-          <p>
-            The product is in <strong>beta</strong>: some UI may be simplified while core flows (sign-in, desks, upload,
-            chat, query, community) run against live APIs.
+            {PLATFORM_NAME} is an <strong>AI information browser</strong>: a place to discover publisher-maintained{' '}
+            <strong>desks</strong> (collections of material you can open and query), follow publishers you trust, and take
+            part in open conversations. Answers are meant to cite sources and reflect publisher reputation—not to invent
+            facts from the open web.
           </p>
 
-          <h2 id="desks">Desks (three types)</h2>
+          <h2 id="how">How it works</h2>
           <p>
-            In the product vocabulary, <strong>knowledgebases</strong> are referred to as <strong>desks</strong>. There
-            are three desk <strong>types</strong>:
+            <strong>Readers</strong> sign in, browse the home feed, filter by topics, and open desks. Each desk can include
+            documents and metadata; when you run Q&amp;A or chat scoped to a desk, responses are constrained to that
+            material so you can see <strong>where information came from</strong>. You can save desks, like them, and follow
+            publishers. A separate <strong>community</strong> area hosts platform-wide discussions; shorter standalone posts
+            and async conversations live under <strong>experience desks</strong> in the product navigation.
           </p>
-          <ul>
-            <li>
-              <strong>Knowledge desks</strong> — the same structured, document-backed collections you create and query
-              today (files, metadata, access rules). Upcoming <strong>training infrastructure</strong> will let
-              publishers tune how AI reflects their insights, tone, and identity on top of those desks.
-            </li>
-            <li>
-              <strong>Experience desks</strong> — the same <strong>thread</strong>-based discussions you use under Social
-              (async conversation, linked context). Logical behavior is unchanged; the label reflects &quot;experience&quot;
-              as a first-class desk type.
-            </li>
-            <li>
-              <strong>Information desks</strong> — a <strong>tag</strong> for desks (often knowledge desks) that are
-              offered <strong>free to access</strong> under the revenue model for trial and discovery. Initial
-              information desks may be populated by the team so visitors can try {PLATFORM_NAME} without a paywall;
-              they are intended as broadly useful public information, not tied to a single publisher&apos;s paid
-              offering.
-            </li>
-          </ul>
-
-          <h2 id="publishers">Publishers and sites</h2>
           <p>
-            <strong>Authors</strong> are called <strong>publishers</strong> in product copy. A publisher&apos;s{" "}
-            <strong>channel</strong> is called a <strong>site</strong> (your space for desks, visibility, and
-            subscriptions). Backend fields may still use names like <code className="text-foreground">author</code> or{" "}
-            <code className="text-foreground">tenant</code>; the UI uses publisher/site language.
+            <strong>Publishers</strong> apply to join, then maintain desks on their <strong>site</strong> (their channel on
+            the platform). They upload supported documents, describe what a desk is for, and participate in discussions where
+            clarification helps everyone. Trust and activity signals are surfaced so readers can judge reliability over
+            time—not from a single headline.
           </p>
 
-          <h2 id="consultancy">Consultancy (roadmap)</h2>
+          <h2 id="platform-guide">End-to-end: how to use the platform</h2>
           <p>
-            Full <strong>consultancy workflows</strong> (e.g. booking paid sessions, video calls, or structured
-            engagements beyond async desks and discussions) are <strong>not yet built in the app</strong>. The direction is
-            a <strong>smart consultancy ecosystem</strong>: subscribers get value from desks and AI first; live
-            consultation becomes the exception when depth is truly needed—saving time for experts and seekers. When shipped,
-            expect controls aligned with the revenue model and publisher tools.
+            The sections below walk through <strong>every major public-facing flow</strong>—from anonymous browsing to signed-in
+            reading, discussions, and publisher discovery—so you know what to click and what to expect.
           </p>
 
-          <h2 id="training">Desk training (near-term roadmap)</h2>
+          <h3 className="!text-base !mt-6">1. Visiting without an account</h3>
           <p>
-            For <strong>knowledge desks</strong> specifically, planned <strong>training infrastructure</strong> will
-            allow publishers to: refine how retrieval and answers reflect their material; inject{" "}
-            <strong>personal expertise and insights</strong>; customize assistant behavior; and present a consistent{" "}
-            <strong>identity</strong> to readers—within safety and policy limits. Until that ships, desks behave as they do
-            today.
+            From the <strong>landing page</strong> you can read the product story, use <strong>Ask the Public Guide</strong>{' '}
+            (one-shot questions about how {PLATFORM_NAME} works—each message should be self-contained), browse{' '}
+            <strong>trending desks</strong> and <strong>top publishers</strong> (a curated sample of public activity, not a
+            full directory), scan <strong>trending topics</strong>, and send a message via <strong>Contact</strong>. Opening a
+            desk from here uses the same public desk view you get after sign-in. Use <strong>Get started</strong> or{' '}
+            <strong>Log in</strong> when you are ready for a persistent profile, subscriptions, and personalized home.
           </p>
 
-          <h2 id="use-cases">Example use cases</h2>
-          <ul>
-            <li>
-              <strong>Certification prep (e.g. OSCP):</strong> a senior publisher can share materials via knowledge desks
-              and engage the community so aspirants learn collectively—grounded in uploaded sources, not forum noise
-              alone.
-            </li>
-            <li>
-              <strong>Teaching:</strong> educators can maintain knowledge desks so students study from structured content
-              and AI grounded in it, reducing repetitive explanations.
-            </li>
-            <li>
-              <strong>Professional identity:</strong> reputation and activity on {PLATFORM_NAME} compound over time—aiming
-              for a <strong>credible, evidence-linked profile</strong> beyond a static résumé (complementary to networks
-              like LinkedIn, not a drop-in replacement).
-            </li>
-          </ul>
-
-          <h2 id="private-desks">Private desks &amp; personal AI (future)</h2>
+          <h3 className="!text-base !mt-6">2. Creating an account and signing in</h3>
           <p>
-            A future offering will let users create <strong>private knowledgebases</strong> to organize personal
-            documents, use the same advanced retrieval stack, and get an <strong>all-in-one AI advisor / personal
-            assistant</strong> over their own corpus. Not available in the current beta scope.
+            <strong>Sign up</strong> creates a reader account (publisher features require a separate opt-in flow in{' '}
+            <strong>Settings</strong>). <strong>Log in</strong> restores your session, subscriptions, saved desks, and
+            notification history. If you land on a deep link (for example a desk or discussion), signing in typically returns
+            you to that destination depending on the link you followed.
           </p>
 
-          <h2 id="enterprise">Enterprise APIs &amp; SDK (future)</h2>
+          <h3 className="!text-base !mt-6">3. Home after sign-in</h3>
           <p>
-            The platform&apos;s APIs are intended to support <strong>enterprise integrations</strong> later via a planned{" "}
-            <strong>SDK</strong> (language clients, stable auth, and scoped access). Today, APIs power the web app; formal
-            enterprise packaging, SLAs, and docs will ship alongside that program.
+            The <strong>Home</strong> area is organized into tabs: <strong>Desks</strong> (knowledge desks you can open, with
+            personalization and category filters), <strong>Discussions</strong> (community threads you have not joined yet—your
+            own threads appear under <strong>Social → Community</strong>), and <strong>Sites</strong> (publisher profiles that
+            have opted in and published at least one <strong>public</strong> desk—this is a discovery list, not every user on
+            the platform). Use the category strip and search field to narrow what you see on the current tab. Optional{' '}
+            <strong>History</strong> mode (when enabled in the URL) shows your recent activity in one place.
           </p>
 
-          <h2 id="community">Community and assistants</h2>
+          <h3 className="!text-base !mt-6">4. Desks: browse, read, and ask grounded questions</h3>
           <p>
-            <strong>Discussions</strong> and thread-based workflows remain the validated community layer. In-thread and
-            platform help continue to use the <strong>{ASSISTANT_NAME}</strong> assistant branding you see in the product.
+            Open any desk card to see its description, trust signals, documents, and actions. Run <strong>Q&amp;A or chat</strong>{' '}
+            scoped to that desk so answers stay tied to the publisher&apos;s material. You can <strong>like</strong>,{' '}
+            <strong>save</strong>, and <strong>subscribe</strong> to the publisher; subscriptions influence how their desks rank
+            in your feed. Desk pages are the right place for document-grounded work; they are not generic open-web chat.
           </p>
 
-          <h2 id="reader-guide">Quick start (readers)</h2>
-          <ol>
-            <li>
-              <strong>Sign in</strong> for feeds, subscriptions, saved items, and personalized surfaces.
-            </li>
-            <li>
-              Use <strong>Home</strong> and <strong>History</strong> to discover and resume.
-            </li>
-            <li>
-              Open <strong>desks</strong> (<code className="text-foreground">/knowledgebases</code>), then chat or query
-              with scope grounded in documents.
-            </li>
-            <li>
-              Join <strong>Experience desks</strong> (threads) and <strong>Discussions</strong> where your context helps
-              others.
-            </li>
-          </ol>
+          <h3 className="!text-base !mt-6">5. Community discussions</h3>
+          <p>
+            <strong>Social → Community</strong> lists discussions you participate in; <strong>Home → Discussions</strong>{' '}
+            helps you discover new threads. Thread detail behaves like a normal discussion: replies, participants, and (where
+            enabled) the in-discussion assistant. Some content may reference desks or claims—use desk-scoped Q&amp;A when you
+            need citations back to files.
+          </p>
 
-          <h2 id="publisher-guide">Quick start (publishers)</h2>
-          <ol>
-            <li>
-              Opt in to publishing in <strong>Settings</strong>, then use <strong>Publisher Studio</strong> →{" "}
-              <strong>Desks</strong>.
-            </li>
-            <li>
-              Create a desk with clear title, description, and tags; upload supported documents.
-            </li>
-            <li>
-              Monitor <strong>trust</strong> and stats; use discussions to clarify and correct transparently.
-            </li>
-          </ol>
+          <h3 className="!text-base !mt-6">6. Experience desks</h3>
+          <p>
+            Under <strong>Social → Experience desks</strong> you can publish short standalone posts that open as standard
+            discussions. They are meant for hypotheses, notes, and ideas without attaching a full document set—lighter than a
+            knowledge desk but still part of the same discussion system.
+          </p>
 
-          <h2 id="navigation">Where things live</h2>
-          <ul>
-            <li>
-              <strong>Browse:</strong> Home, History, About, Terms.
-            </li>
-            <li>
-              <strong>Social:</strong> Experience desks (threads), Discussions.
-            </li>
-            <li>
-              <strong>Personal:</strong> Notifications, subscriptions, likes, saved, Chats.
-            </li>
-            <li>
-              <strong>Publisher Studio</strong> (when eligible): Desks, publisher discussions, stats, trust.
-            </li>
-          </ul>
+          <h3 className="!text-base !mt-6">7. Profile, settings, and becoming a publisher</h3>
+          <p>
+            Your <strong>profile</strong> shows how you present to others; update name, bio, and avatar where the product
+            allows. <strong>Settings</strong> is where long-running choices live— including applying to become a{' '}
+            <strong>publisher</strong>, managing opt-in, and workspace access when approved. Publishers maintain desks and
+            appear on public publisher pages when they opt into public visibility.
+          </p>
 
-          <h2 id="support">Help &amp; contact</h2>
+          <h3 className="!text-base !mt-6">8. Public publisher pages</h3>
+          <p>
+            Each opted-in publisher can have a <strong>public publisher page</strong> (often linked from desk cards and Home →
+            Sites). If someone has not opted in or has no public desks, they will not appear in discovery lists—open their
+            content via a direct link or invitation if your organization uses one.
+          </p>
+
+          <h3 className="!text-base !mt-6">9. Assistant, notifications, and policies</h3>
+          <p>
+            The product <strong>assistant</strong> (see branding in-app) can explain features and next steps. The{' '}
+            <strong>notifications</strong> bell surfaces activity that matters to your account. Legal and usage rules are in{' '}
+            <Link to="/terms" className="text-foreground underline-offset-4 hover:underline">
+              Terms &amp; conditions
+            </Link>
+            ; the marketing <Link to="/" className="text-foreground underline-offset-4 hover:underline">
+              home page
+            </Link>{' '}
+            and this About page stay high-level by design.
+          </p>
+
+          <h2 id="desks">Desks in plain language</h2>
+          <p>
+            A <strong>knowledge desk</strong> is a structured, document-backed collection: files, descriptions, tags, and
+            access rules readers can query. An <strong>experience desk</strong> is the same product area used for async,
+            conversation-style posts tied to real context—not generic chat. Some desks may be tagged or presented so they
+            are easier to try without a paywall; specifics depend on how publishers configure visibility.
+          </p>
+
+          <h2 id="assistant">{ASSISTANT_NAME} and transparency</h2>
+          <p>
+            {ASSISTANT_NAME} appears where the product offers help: platform guidance, desk-scoped Q&amp;A, and in
+            discussion flows where enabled. The intent is <strong>traceability</strong>—showing sources and publisher
+            context—rather than open-ended speculation.
+          </p>
+
+          <h2 id="beta">Beta</h2>
+          <p>
+            {PLATFORM_NAME} is in <strong>beta</strong>: core flows run against live services, but interfaces and policies
+            may evolve. The team prioritizes safety, clarity, and fair treatment of publishers and readers as features roll
+            out.
+          </p>
+
+          <h2 id="next">What&apos;s on the way</h2>
+          <p>
+            The roadmap includes capabilities that make the platform more useful for real-world work—without turning this
+            page into a spec sheet. Expect continued investment in{' '}
+            <strong>consultancy-style services</strong> that connect experts and readers when async desks are not enough,{' '}
+            <strong>revenue tools for publishers</strong> so value flows back to people who maintain quality material, and{' '}
+            <strong>richer personal and private workflows</strong> so individuals can organize and query their own trusted
+            corpora as those features mature. Timelines and packaging are announced when they are ready.
+          </p>
+
+          <h2 id="contact">Contact</h2>
           <p>
             Email{" "}
             <a href="mailto:hello@xpertt.in" className="text-foreground underline-offset-4 hover:underline">
               hello@xpertt.in
-            </a>{" "}
-            or use the contact form on the{" "}
+            </a>
+            , or use the contact section on the{" "}
             <Link to="/" className="text-foreground underline-offset-4 hover:underline">
               home page
             </Link>
-            . Terms placeholders:{" "}
+            . The{" "}
             <Link to="/terms" className="text-foreground underline-offset-4 hover:underline">
-              Terms
-            </Link>
-            .
+              Terms &amp; conditions
+            </Link>{" "}
+            describe rules of use.
           </p>
         </div>
       </article>

@@ -11,8 +11,8 @@ import { cn } from "@/lib/utils";
 import { MessageSquare, Plus, Search } from "lucide-react";
 
 /**
- * Social → Discussions: threads you have participated in (started or replied).
- * Platform-wide discovery lives on Home → Discussions; short standalone posts live under Social → Threads.
+ * Social → Community: discussions you have participated in (started or replied).
+ * Platform-wide discovery: Home feed → Discussions tab; short standalone posts: Social → Experience desks.
  */
 export default function CommunityPage() {
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -98,16 +98,16 @@ export default function CommunityPage() {
     <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-4">
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
-          <h1 className="text-xl font-medium text-foreground">Discussions</h1>
+          <h1 className="text-xl font-medium text-foreground">Community</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-xl leading-relaxed">
             Conversations you&apos;ve joined — as starter or participant. To browse everything on the platform before
             joining, use{" "}
             <Link to="/home" className="text-primary font-medium hover:underline">
-              Home → Discussions
+              Home feed → Discussions
             </Link>
             . For short standalone posts, use{" "}
             <Link to="/threads" className="text-primary font-medium hover:underline">
-              Social → Threads
+              Social → Experience desks
             </Link>
             .
           </p>
@@ -123,7 +123,7 @@ export default function CommunityPage() {
         <div className="rounded-xl border border-border bg-card p-5 space-y-3 shadow-sm animate-fade-in">
           <h3 className="font-medium text-foreground">Start a discussion</h3>
           <p className="text-xs text-muted-foreground">
-            Optional links to a desk or document. For ideas without desks, use experience desks (threads) instead.
+            Optional links to a desk or document. For ideas without desks, use experience desks instead.
           </p>
           <Input
             value={newTitle}
@@ -204,7 +204,7 @@ export default function CommunityPage() {
         <EmptyState
           icon={MessageSquare}
           title="No discussions yet"
-          description="When you start or reply to a thread, it appears here. Explore open topics from Home, or post a thread from Social → Threads."
+          description="When you start or reply to a discussion, it appears here. Explore open topics from Home, or post from Social → Experience desks."
           action={{ label: "Go to Home", onClick: () => navigate("/home") }}
         />
       ) : (

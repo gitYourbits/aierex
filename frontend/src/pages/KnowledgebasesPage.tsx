@@ -153,6 +153,7 @@ export default function KnowledgebasesPage() {
             <KbStudioCard
               key={kb.kb_id}
               kb={kb}
+              showPublisherAvatar={!canCreate}
               onClick={() =>
                 navigate(canCreate ? `/knowledgebases/${kb.kb_id}/manage` : `/knowledgebases/${kb.kb_id}`)
               }

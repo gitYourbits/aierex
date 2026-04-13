@@ -237,7 +237,7 @@ export const authService = {
   getTenants: (): Tenant[] => tenantList,
   getCurrentTenant: (): Tenant => currentTenant,
   getActiveRole: (): "reader" | "author" | "admin" => normalizeRole(currentUser.role),
-  /** Author Studio (KB management, author discussions, trust dashboard). Admins always have access. */
+  /** Publisher workspace (KB management, publisher discussions, trust dashboard). Admins always have access. */
   canAccessAuthorStudio: (): boolean => {
     const r = normalizeRole(currentUser.role);
     return r === "admin" || r === "author";

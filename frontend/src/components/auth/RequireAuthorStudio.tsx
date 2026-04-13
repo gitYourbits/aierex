@@ -3,7 +3,7 @@ import { authService } from "@/services/authService";
 import { usePublisherApplicationMine } from "@/hooks/usePublisherApplicationMine";
 
 /**
- * Author Studio routes (KB list/new/manage, author discussions, trust).
+ * Publisher workspace routes (KB list/new/manage, publisher discussions, trust).
  * Readers without an application are sent to the questionnaire.
  * Readers with an open application (any non-approved workflow state) use the Publisher hub until approved.
  */

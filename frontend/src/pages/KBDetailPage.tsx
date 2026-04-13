@@ -22,7 +22,7 @@ import { resolveMediaUrl } from "@/utils/mediaUrl";
 /**
  * KB detail: one component, two views by URL.
  * - /knowledgebases/:kb_id        → Reader view (chats, subscribe, like, save). Used from Home feed, Likes, Saved, etc.
- * - /knowledgebases/:kb_id/manage → Author management view (documents, upload, ingestion). Used from Author Studio → KBs.
+ * - /knowledgebases/:kb_id/manage → Publisher management view (documents, upload, ingestion). Used from publisher workspace → KBs.
  */
 const docStatusConfig = {
   indexed: { icon: CheckCircle, color: "text-confidence-high", label: "Indexed" },

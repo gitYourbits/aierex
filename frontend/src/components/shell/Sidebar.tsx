@@ -35,7 +35,7 @@ import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
 import { categoryService } from "@/services/categoryService";
 import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
-import { PLATFORM_NAME } from "@/constants/branding";
+import { LABEL_PUBLISHER_WORKSPACE, PLATFORM_NAME } from "@/constants/branding";
 import type { CategoryOption } from "@/types";
 import { usePublisherApplicationMine } from "@/hooks/usePublisherApplicationMine";
 
@@ -218,7 +218,7 @@ export function Sidebar() {
         <CollapsibleSection id="social" label="Social" open={sections.social} onToggle={() => toggle("social")}>
           <SidebarMenu>
             {link("/threads", "threads", MessageSquare, "Experience desks")}
-            {link("/community", "community", MessageCircle, "Discussions")}
+            {link("/community", "community", MessageCircle, "Community")}
           </SidebarMenu>
         </CollapsibleSection>
 
@@ -233,7 +233,7 @@ export function Sidebar() {
         </CollapsibleSection>
 
         {!isAuthor && !isAdmin && readerPublisherApp ? (
-          <CollapsibleSection id="publisherApp" label="Publisher Studio" open={sections.publisherApp} onToggle={() => toggle("publisherApp")}>
+          <CollapsibleSection id="publisherApp" label={LABEL_PUBLISHER_WORKSPACE} open={sections.publisherApp} onToggle={() => toggle("publisherApp")}>
             <SidebarMenu>
               {link("/publisher", "publisher", PenLine, "Your application")}
             </SidebarMenu>
@@ -241,10 +241,10 @@ export function Sidebar() {
         ) : null}
 
         {isAuthor ? (
-          <CollapsibleSection id="author" label="Publisher Studio" open={sections.author} onToggle={() => toggle("author")}>
+          <CollapsibleSection id="author" label={LABEL_PUBLISHER_WORKSPACE} open={sections.author} onToggle={() => toggle("author")}>
             <SidebarMenu>
               {link("/knowledgebases", "knowledgebases", Database, "Desks")}
-              {link("/discussions", "discussions", MessageCircle, "Discussions")}
+              {link("/discussions", "discussions", MessageCircle, "Publisher discussions")}
               {link("/author/stats", "author-stats", BarChart3, "Stats")}
               {link("/trust", "trust", Shield, "Trust and reputation")}
             </SidebarMenu>

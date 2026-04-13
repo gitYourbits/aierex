@@ -86,7 +86,7 @@ export default function SettingsPage() {
       await authService.authorOptIn();
       toast({
         title: "You're an author",
-        description: "Author Studio is now available. This choice is permanent for your account.",
+        description: "Publisher workspace is now available. This choice is permanent for your account.",
       });
     } catch (e) {
       toast({
@@ -185,18 +185,18 @@ export default function SettingsPage() {
                   <Alert className="border-border bg-muted/25">
                     <AlertTitle className="text-foreground font-medium">Team account</AlertTitle>
                     <AlertDescription className="text-muted-foreground">
-                      Administrator accounts can enable Publisher Studio directly without a public application.
+                      Administrator accounts can enable publisher workspace directly without a public application.
                     </AlertDescription>
                   </Alert>
                   <Button type="button" onClick={onAuthorOptIn} disabled={optBusy}>
-                    {optBusy ? "Updating…" : "Enable Publisher Studio"}
+                    {optBusy ? "Updating…" : "Enable publisher workspace"}
                   </Button>
                 </div>
               ) : (
                 <div className="space-y-3">
                   <p className="text-sm text-muted-foreground leading-relaxed">
                     Submit a short qualification questionnaire. Our team reviews every request; once approved, your
-                    account permanently unlocks Publisher Studio and your public publisher profile.
+                    account permanently unlocks publisher workspace and your public publisher profile.
                   </p>
                   <Button type="button" asChild>
                     <Link to="/publisher">

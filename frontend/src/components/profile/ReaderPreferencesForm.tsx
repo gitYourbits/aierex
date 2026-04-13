@@ -91,7 +91,7 @@ export function ReaderPreferencesForm() {
         <h2 className="text-lg font-medium text-foreground">Reader personalization</h2>
         <p className="text-sm text-muted-foreground mt-1">
           Shapes your <span className="text-foreground font-medium">Home feed</span> together with likes and saves.
-          Same preferences apply whether or not you use Publisher Studio — reader flows are shared.
+          Same preferences apply whether or not you use publisher workspace — reader flows are shared.
         </p>
       </div>
 

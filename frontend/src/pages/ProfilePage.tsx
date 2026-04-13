@@ -10,6 +10,7 @@ import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { subscriptionService } from "@/services/subscriptionService";
 import { cn } from "@/lib/utils";
 import { PLATFORM_NAME } from "@/constants/branding";
+import { resolveMediaUrl } from "@/utils/mediaUrl";
 
 function StatCard({
   icon: Icon,
@@ -67,8 +68,12 @@ export default function ProfilePage() {
       <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
         <div className="h-28 bg-muted/80" />
         <div className="px-4 md:px-6 pb-6 -mt-10 flex flex-col sm:flex-row sm:items-end gap-4">
-          <div className="h-24 w-24 rounded-full border-4 border-background bg-primary/15 flex items-center justify-center text-xl font-medium text-foreground shrink-0">
-            {initials}
+          <div className="h-24 w-24 rounded-full border-4 border-background bg-primary/15 flex items-center justify-center text-xl font-medium text-foreground shrink-0 overflow-hidden">
+            {resolveMediaUrl(user.avatar_url) ? (
+              <img src={resolveMediaUrl(user.avatar_url)} alt="" className="h-full w-full object-cover" />
+            ) : (
+              initials
+            )}
           </div>
           <div className="flex-1 min-w-0 pt-2 sm:pb-1">
             <h1 className="text-2xl font-medium text-foreground truncate">{user.name}</h1>

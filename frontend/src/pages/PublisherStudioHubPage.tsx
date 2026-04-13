@@ -102,7 +102,7 @@ export default function PublisherStudioHubPage() {
               <CardTitle className="text-xl">Application approved</CardTitle>
             </div>
             <CardDescription>
-              Your publisher access is ready. Refresh your session if Desks and Publisher Studio don&apos;t appear yet.
+              Your publisher access is ready. Refresh your session if Desks and publisher navigation don&apos;t appear yet.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -124,7 +124,7 @@ export default function PublisherStudioHubPage() {
       <header className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Sparkles className="h-6 w-6 text-primary shrink-0" aria-hidden />
-          <h1 className="text-2xl font-medium tracking-tight text-foreground">Publisher Studio</h1>
+          <h1 className="text-2xl font-medium tracking-tight text-foreground">Publisher workspace</h1>
         </div>
         <p className="text-sm text-muted-foreground leading-relaxed">
           Your application is being handled by our team. When you&apos;re approved, Desks, publisher discussions, and trust

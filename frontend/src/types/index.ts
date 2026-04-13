@@ -43,7 +43,7 @@ export interface AuthUser {
   /** Multi-line profile bio (shown on private profile and public author page when opted in). */
   bio?: string;
   location?: string;
-  /** Permanent opt-in to authorship; unlocks Author Studio and public author profile. */
+  /** Permanent opt-in to authorship; unlocks publisher workspace and public publisher profile. */
   author_opted_in?: boolean;
   author_opted_in_at?: string;
   created_at?: string;
@@ -298,6 +298,10 @@ export interface LinkedAuthor {
   trust_tier: TrustTier;
   doc_count: number;
   last_active: string;
+  avatar_url?: string;
+  bio?: string;
+  desk_count?: number;
+  document_count?: number;
 }
 
 export interface TrustSignal {
@@ -347,6 +351,10 @@ export interface Knowledgebase {
   last_activity: string;
   /** Cover image: https URL or `/api/uploads/kb_thumbnails/...` from author upload. */
   thumbnail_url?: string;
+  /** Publisher profile image from feed/list APIs (same origin as `owner_id`). */
+  owner_avatar_url?: string;
+  /** Short publisher bio snippet when returned by feed APIs. */
+  owner_bio?: string;
 }
 
 // ---- Thread ----
@@ -475,6 +483,14 @@ export interface AuthorTrust {
   trend: number;
   /** Present on discovery author rows (`/trust/authors?discovery=true`). */
   last_active?: string;
+  /** Public desks owned (discovery feed). */
+  desk_count?: number;
+  /** Short bio when returned by discovery APIs. */
+  bio?: string;
+  /** Profile location / region when returned by discovery APIs. */
+  location?: string;
+  /** Account created (discovery rows include this from the user record). */
+  created_at?: string;
 }
 
 export interface AuthorAnalyticsActivityDay {

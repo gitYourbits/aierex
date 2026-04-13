@@ -14,9 +14,10 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Lightbulb, MessageSquare, PenLine } from "lucide-react";
+import { LABEL_EXPERIENCE_DESKS } from "@/constants/branding";
 
 /**
- * Social → Threads: brief standalone posts (idea_post). Not tied to KBs; open as normal discussions.
+ * Social → Experience desks: brief standalone posts (idea_post). Not tied to KBs; open as normal discussions.
  */
 export default function MyThreadsPage() {
   const navigate = useNavigate();
@@ -36,7 +37,7 @@ export default function MyThreadsPage() {
     knowledgebaseService
       .feedThreads({ view: "my_ideas" })
       .then(setThreads)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load thread posts."))
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load experience desk posts."))
       .finally(() => setLoading(false));
   };
 
@@ -75,14 +76,14 @@ export default function MyThreadsPage() {
         atom_ids: [],
         tags: tagSlugs.length ? tagSlugs : ["general"],
       });
-      toast({ title: "Posted", description: "Your thread is live — others can join the discussion." });
+      toast({ title: "Posted", description: "Your post is live — others can join the discussion." });
       setTitle("");
       setContent("");
       setTagSlugs([]);
       setThreads((prev) => [thread, ...prev.filter((x) => x.thread_id !== thread.thread_id)]);
       navigate(`/community/${thread.thread_id}`, { state: { discussionBack: "/threads" } });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not create thread.");
+      setError(e instanceof Error ? e.message : "Could not create post.");
       toast({
         title: "Could not post",
         description: e instanceof Error ? e.message : "Try again.",
@@ -96,12 +97,12 @@ export default function MyThreadsPage() {
   return (
     <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-8">
       <div className="space-y-2">
-        <h1 className="text-2xl font-medium text-foreground tracking-tight">Threads</h1>
+        <h1 className="text-2xl font-medium text-foreground tracking-tight">{LABEL_EXPERIENCE_DESKS}</h1>
         <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
-          Short, standalone posts — experience desks (threads): lighter than knowledge desks and without documents. Share
-          an idea in plain text; the community discusses underneath. These become the same discussions you see elsewhere,
-          but started here as <span className="text-foreground font-medium">thread posts</span>. There is no desk query
-          against thread content (in-discussion assistant comes later).
+          Short, standalone posts — lighter than knowledge desks and without documents. Share an idea in plain text; the
+          community discusses underneath. These become the same discussions you see elsewhere, but started here as{" "}
+          <span className="text-foreground font-medium">posts</span>. Knowledge desks remain the place for document-grounded
+          Q&amp;A.
         </p>
       </div>
 
@@ -113,16 +114,16 @@ export default function MyThreadsPage() {
         >
           <span className="flex items-center gap-2 text-sm font-medium text-foreground">
             <PenLine className="h-4 w-4 text-primary" />
-            New thread post
+            New experience desk post
           </span>
           <span className="text-xs text-muted-foreground">{showComposer ? "Hide" : "Show"}</span>
         </button>
         {showComposer ? (
           <div className="p-4 md:p-5 space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="thread-title">Title</Label>
+              <Label htmlFor="experience-desk-title">Title</Label>
               <Input
-                id="thread-title"
+                id="experience-desk-title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="A clear headline for your idea"
@@ -130,9 +131,9 @@ export default function MyThreadsPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="thread-body">Content</Label>
+              <Label htmlFor="experience-desk-body">Content</Label>
               <Textarea
-                id="thread-body"
+                id="experience-desk-body"
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 placeholder="Your thinking, hypothesis, or note — this opens the discussion."
@@ -166,21 +167,21 @@ export default function MyThreadsPage() {
             </div>
             <Button type="button" onClick={handleCreate} disabled={creating} className="gap-2">
               <Lightbulb className="h-4 w-4" />
-              {creating ? "Posting…" : "Post thread"}
+              {creating ? "Posting…" : "Post to experience desk"}
             </Button>
           </div>
         ) : null}
       </div>
 
       <div className="space-y-3">
-        <h2 className="text-lg font-medium text-foreground">Your thread posts</h2>
+        <h2 className="text-lg font-medium text-foreground">Your experience desk posts</h2>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         {loading ? (
           <SkeletonList count={3} />
         ) : threads.length === 0 ? (
           <EmptyState
             icon={MessageSquare}
-            title="No thread posts yet"
+            title="No experience desk posts yet"
             description="Create a short post above — it will appear here and in discussions you've started."
           />
         ) : (

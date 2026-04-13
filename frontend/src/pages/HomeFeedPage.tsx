@@ -11,16 +11,33 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ThreadStatusPill } from "@/components/shared/ThreadStatusPill";
 import { DiscussionThreadCard } from "@/components/shared/DiscussionThreadCard";
+import { AvatarOrInitial } from "@/components/shared/AvatarOrInitial";
 import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
+import { TrustBadge } from "@/components/shared/TrustBadge";
 import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
-import { ChevronRight, Search, MessageSquare, Bookmark, Users, Zap, CheckCircle, ShieldCheck, Upload, AlertTriangle, Sparkles, Heart, ThumbsUp, ThumbsDown } from "lucide-react";
+import {
+  ChevronRight,
+  Search,
+  MessageSquare,
+  Bookmark,
+  Users,
+  Zap,
+  CheckCircle,
+  ShieldCheck,
+  Upload,
+  AlertTriangle,
+  Sparkles,
+  Heart,
+  ThumbsUp,
+  ThumbsDown,
+  MapPin,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
 import type { CategoryOption } from "@/types";
 import { KbStudioCard } from "@/components/knowledgebase/KbStudioCard";
-import { resolveMediaUrl } from "@/utils/mediaUrl";
 
 const CATEGORY_ALL_LABEL = "All";
 
@@ -56,7 +73,7 @@ function typeLabelForActivity(type: ActivityItem["type"]) {
     case "query":
       return "Query";
     case "thread":
-      return "Thread";
+      return "Experience desk";
     case "validation":
       return "Validation";
     case "upload":
@@ -251,7 +268,7 @@ export default function HomeFeedPage() {
   const filteredAuthors = useMemo(() => {
     const q = search.trim().toLowerCase();
     let list = authors.filter((a) => {
-      const hay = `${a.name ?? ""} ${a.domain ?? ""}`.toLowerCase();
+      const hay = `${a.name ?? ""} ${a.domain ?? ""} ${a.bio ?? ""}`.toLowerCase();
       return q ? hay.includes(q) : true;
     });
     // Important: don't reuse KB-derived `category` chips for authors, since AuthorTrust doesn't expose tags.
@@ -267,7 +284,7 @@ export default function HomeFeedPage() {
           <div>
             <h1 className="text-xl font-medium text-foreground">History</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Unified recent events across desk activity and community threads.
+              Unified recent events across desk activity and community discussions.
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={() => navigate("/home")}>
@@ -521,8 +538,8 @@ export default function HomeFeedPage() {
           <>
             <p className="text-sm text-muted-foreground -mt-1 mb-3 max-w-2xl leading-relaxed">
               Explore platform-wide discussions you haven&apos;t joined yet. After you participate, they appear under{" "}
-              <span className="text-foreground font-medium">Social → Discussions</span>. Short standalone posts start in{" "}
-              <span className="text-foreground font-medium">Social → Threads</span>.
+              <span className="text-foreground font-medium">Social → Community</span>. Short standalone posts start under{" "}
+              <span className="text-foreground font-medium">Social → Experience desks</span>.
             </p>
             {filteredThreads.map((t) => (
               <DiscussionThreadCard
@@ -534,8 +551,8 @@ export default function HomeFeedPage() {
             ))}
             {filteredThreads.length === 0 && (
               <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-                No discussions to explore with the current filters. Try another category or check Social → Discussions for
-                threads you&apos;ve joined.
+                No discussions to explore with the current filters. Try another category or check Social → Community for
+                discussions you&apos;ve joined.
               </div>
             )}
           </>
@@ -548,29 +565,45 @@ export default function HomeFeedPage() {
                 key={a.author_id}
                 type="button"
                 onClick={() => navigate(`/public/authors/${a.author_id}`)}
-                className="w-full rounded-xl border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex gap-4"
+                className="w-full rounded-xl border bg-card p-4 sm:p-5 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex gap-4 items-start"
               >
-                <div className="flex flex-col items-center justify-center w-12 shrink-0 text-muted-foreground">
-                  <div className="w-9 h-9 rounded-full bg-gradient-primary flex items-center justify-center shrink-0 overflow-hidden">
-                    {resolveMediaUrl(a.avatar_url) ? (
-                      <img src={resolveMediaUrl(a.avatar_url)} alt="" className="h-full w-full object-cover" loading="lazy" />
-                    ) : (
-                      <span className="text-xs font-medium text-white">{a.name?.[0] ?? "A"}</span>
-                    )}
+                <div className="h-14 w-14 shrink-0 rounded-full border-2 border-border/70 bg-card ring-2 ring-background shadow-sm">
+                  <AvatarOrInitial imageUrl={a.avatar_url} name={a.name || "Publisher"} className="h-14 w-14" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Publisher site</p>
+                      <p className="font-medium text-foreground text-[15px]">{a.name}</p>
+                    </div>
+                    <TrustBadge tier={a.trust_tier} size="sm" className="shrink-0" />
                   </div>
-                  <span className="text-lg font-medium text-foreground mt-2">{a.doc_count ?? 0}</span>
-                  <span className="text-xs text-muted-foreground mt-0.5">docs</span>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-foreground">{a.name}</p>
-                  <AuthorReputationSubline score={a.trust_score} className="mt-1" />
-                  <p className="text-xs text-muted-foreground mt-2">{a.domain || "General"}</p>
-                  {a.last_active ? (
-                    <p className="text-xs text-muted-foreground mt-1">Active {formatDate(a.last_active)}</p>
+                  <AuthorReputationSubline score={a.trust_score} />
+                  {a.bio ? (
+                    <p className="text-xs text-muted-foreground line-clamp-3 leading-relaxed border-l-2 border-primary/25 pl-2">
+                      {a.bio}
+                    </p>
                   ) : null}
+                  {a.location ? (
+                    <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden />
+                      <span className="line-clamp-1">{a.location}</span>
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                    <span>
+                      {(a.desk_count ?? 0)} public {(a.desk_count ?? 0) === 1 ? "desk" : "desks"}
+                    </span>
+                    <span>
+                      {a.doc_count ?? 0} docs indexed
+                    </span>
+                    <span>Primary focus · {a.domain || "General"}</span>
+                    {a.last_active ? <span>Last desk activity {formatDate(a.last_active)}</span> : null}
+                    {a.created_at ? <span>Member since {formatDate(a.created_at)}</span> : null}
+                  </div>
                 </div>
-                <div className="shrink-0 self-end">
-                  <Users className="h-4 w-4 text-muted-foreground" />
+                <div className="shrink-0 self-center pt-1">
+                  <Users className="h-4 w-4 text-muted-foreground" aria-hidden />
                 </div>
               </button>
             ))}

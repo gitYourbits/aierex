@@ -48,7 +48,7 @@ export const knowledgebaseService = {
     const search = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
     return apiClient.get<Knowledgebase[]>(`/public/knowledgebases${search}`);
   },
-  /** List KBs. For Author Studio pass { scope: "owned" } to get only KBs owned by the current user. */
+  /** List KBs. For publisher workspace pass { scope: "owned" } to get only KBs owned by the current user. */
   list: async (params?: { scope?: "owned" }): Promise<Knowledgebase[]> => {
     ensureBackend();
     const query = params?.scope ? `?scope=${encodeURIComponent(params.scope)}` : "";

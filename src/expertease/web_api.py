@@ -250,6 +250,10 @@ def _trust_discovery_author_rows(runtime: "WebApiState") -> List[Dict[str, Any]]
                 "trust_tier": str(user.get("trust_tier", "provisional")),
                 "domain": str(kb.get("domain", "General")),
                 "doc_count": 0,
+                "desk_count": 0,
+                "avatar_url": str(user.get("avatar_url", "") or ""),
+                "bio": (str(user.get("bio", "") or "").strip())[:280],
+                "location": (str(user.get("location", "") or "").strip())[:200],
                 "validated_claims": 0,
                 "contested_claims": 0,
                 "trend": 0,
@@ -260,6 +264,7 @@ def _trust_discovery_author_rows(runtime: "WebApiState") -> List[Dict[str, Any]]
             }
         ent = by_oid[oid]
         ent["doc_count"] = int(ent["doc_count"]) + int(kb.get("doc_count", 0))
+        ent["desk_count"] = int(ent.get("desk_count", 0)) + 1
         la = str(kb.get("last_activity", now))
         if la > str(ent.get("last_active", "")):
             ent["last_active"] = la
@@ -1463,6 +1468,18 @@ def _annotate_kb_for_reader(
     is_platform_trending: bool = False,
 ) -> Dict[str, Any]:
     row = dict(kb)
+    oid = str(kb.get("owner_id", "") or "").strip()
+    owner_u = runtime.users.get(oid) if oid else None
+    if owner_u:
+        row["owner_avatar_url"] = str(owner_u.get("avatar_url", "") or "")
+        ob = str(owner_u.get("bio", "") or "").strip()
+        row["owner_bio"] = ob[:220] if ob else ""
+        name_from_user = str(owner_u.get("name", "") or "").strip()
+        if name_from_user:
+            row["owner_name"] = name_from_user
+    else:
+        row["owner_avatar_url"] = ""
+        row["owner_bio"] = ""
     if principal and principal.get("user_id"):
         subscribed = str(kb.get("owner_id", "")).strip() in _subscribed_author_ids_set(runtime, principal["user_id"])
         row["is_subscribed"] = subscribed
@@ -4071,21 +4088,82 @@ def create_app() -> FastAPI:
 
     def _get_public_landing_data(runtime: WebApiState) -> Dict[str, Any]:
         public_kbs = [kb for kb in runtime.kb_records.values() if _kb_is_public(kb)]
-        hot_kbs = sorted(public_kbs, key=lambda item: int(item.get("query_count", 0)), reverse=True)[:8]
+        hot_kbs_raw = sorted(public_kbs, key=lambda item: int(item.get("query_count", 0)), reverse=True)[:8]
+        author_stats: Dict[str, Dict[str, int]] = {}
+        for kb in public_kbs:
+            oid = str(kb.get("owner_id", "") or "").strip()
+            if not oid:
+                continue
+            if oid not in author_stats:
+                author_stats[oid] = {"desk_count": 0, "document_count": 0}
+            author_stats[oid]["desk_count"] += 1
+            author_stats[oid]["document_count"] += int(kb.get("doc_count", 0) or 0)
+
+        hot_kbs: List[Dict[str, Any]] = []
+        for kb in hot_kbs_raw:
+            row = dict(kb)
+            oid = str(kb.get("owner_id", "") or "").strip()
+            owner = runtime.users.get(oid, {}) if oid else {}
+            row["owner_avatar_url"] = str(owner.get("avatar_url", "") or "")
+            ob = str(owner.get("bio", "") or "").strip()
+            row["owner_bio"] = ob[:260] if ob else ""
+            owner_name = str(owner.get("name", "") or "").strip()
+            if owner_name:
+                row["owner_name"] = owner_name
+            hot_kbs.append(row)
+
         hot_authors: List[Dict[str, Any]] = []
-        for kb in hot_kbs:
+        for kb in hot_kbs_raw:
             owner = runtime.users.get(str(kb.get("owner_id", "")), {})
             if not owner or not owner.get("author_opted_in"):
                 continue
+            uid = str(owner.get("user_id", "") or "")
+            stats = author_stats.get(uid, {"desk_count": 0, "document_count": 0})
             hot_authors.append(
                 {
-                    "author_id": owner.get("user_id", ""),
+                    "author_id": uid,
                     "name": owner.get("name", "Author"),
                     "trust_score": owner.get("reputation_score", 50),
                     "trust_tier": owner.get("trust_tier", "provisional"),
                     "avatar_url": str(owner.get("avatar_url", "") or ""),
+                    "bio": (str(owner.get("bio", "") or "").strip())[:280],
+                    "location": (str(owner.get("location", "") or "").strip())[:200],
+                    "desk_count": int(stats.get("desk_count", 0)),
+                    "document_count": int(stats.get("document_count", 0)),
                 }
             )
+        seen_author_ids = {str(x["author_id"]) for x in hot_authors}
+        if len(hot_authors) < 8 and author_stats:
+            extras: List[Tuple[int, str, Dict[str, Any]]] = []
+            for uid, stats in author_stats.items():
+                if uid in seen_author_ids:
+                    continue
+                if int(stats.get("desk_count", 0) or 0) < 1:
+                    continue
+                owner = runtime.users.get(uid)
+                if not owner or not bool(owner.get("author_opted_in")):
+                    continue
+                rep = int(owner.get("reputation_score", 50) or 50)
+                extras.append((rep, uid, owner))
+            extras.sort(key=lambda item: item[0], reverse=True)
+            for rep, uid, owner in extras:
+                if len(hot_authors) >= 8:
+                    break
+                st = author_stats.get(uid, {"desk_count": 0, "document_count": 0})
+                hot_authors.append(
+                    {
+                        "author_id": uid,
+                        "name": owner.get("name", "Author"),
+                        "trust_score": owner.get("reputation_score", 50),
+                        "trust_tier": owner.get("trust_tier", "provisional"),
+                        "avatar_url": str(owner.get("avatar_url", "") or ""),
+                        "bio": (str(owner.get("bio", "") or "").strip())[:280],
+                        "location": (str(owner.get("location", "") or "").strip())[:200],
+                        "desk_count": int(st.get("desk_count", 0)),
+                        "document_count": int(st.get("document_count", 0)),
+                    }
+                )
+                seen_author_ids.add(uid)
         topics: Dict[str, int] = {}
         for kb in hot_kbs:
             for token in _tokenize(" ".join([str(kb.get("domain", "")), " ".join(kb.get("tags", []))])):
