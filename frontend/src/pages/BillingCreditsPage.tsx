@@ -1,0 +1,146 @@
+import { useEffect, useMemo, useState } from "react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { SkeletonList } from "@/components/shared/StateComponents";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { billingService } from "@/services/billingService";
+import type { BillingPurchaseLot, BillingQuote, BillingWallet } from "@/types";
+import { Progress } from "@/components/ui/progress";
+import { useToast } from "@/hooks/use-toast";
+
+export default function BillingCreditsPage() {
+  const { toast } = useToast();
+  const [wallet, setWallet] = useState<BillingWallet | null>(null);
+  const [lots, setLots] = useState<BillingPurchaseLot[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [creditsToBuy, setCreditsToBuy] = useState("100");
+  const [regionCode, setRegionCode] = useState("IN");
+  const [quote, setQuote] = useState<BillingQuote | null>(null);
+  const [busyQuote, setBusyQuote] = useState(false);
+  const [busyIntent, setBusyIntent] = useState(false);
+
+  const load = () =>
+    billingService
+      .getCredits()
+      .then((res) => {
+        setWallet(res.wallet);
+        setLots(res.purchase_lots || []);
+      })
+      .finally(() => setLoading(false));
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const purchasedPct = useMemo(() => {
+    if (!wallet) return 0;
+    const denom = Math.max(1, wallet.purchased_total);
+    return Math.min(100, Math.round((wallet.purchased_used / denom) * 100));
+  }, [wallet]);
+
+  const requestQuote = async () => {
+    const n = Math.max(1, Number(creditsToBuy || 0));
+    setBusyQuote(true);
+    try {
+      const q = await billingService.quoteCredits({ credits: n, region_code: regionCode.trim().toUpperCase() || "GLOBAL" });
+      setQuote(q);
+    } finally {
+      setBusyQuote(false);
+    }
+  };
+
+  const createIntent = async () => {
+    const n = Math.max(1, Number(creditsToBuy || 0));
+    setBusyIntent(true);
+    try {
+      const res = await billingService.createPurchaseIntent({ credits: n, region_code: regionCode.trim().toUpperCase() || "GLOBAL" });
+      toast({ title: "Purchase intent created", description: res.message });
+      await load();
+    } catch (e) {
+      toast({ title: "Could not create purchase intent", description: e instanceof Error ? e.message : "Try again.", variant: "destructive" });
+    } finally {
+      setBusyIntent(false);
+    }
+  };
+
+  if (loading) return <div className="p-6 max-w-6xl mx-auto"><SkeletonList count={4} /></div>;
+
+  return (
+    <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6 pb-16">
+      <div>
+        <h1 className="text-2xl md:text-3xl font-medium tracking-tight">Credits</h1>
+        <p className="text-sm text-muted-foreground mt-2">Buy credits, monitor balance, and review credit purchase history.</p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <Card>
+          <CardHeader>
+            <CardDescription>Purchased credits available</CardDescription>
+            <CardTitle className="text-3xl tabular-nums">{wallet?.purchased_available ?? 0}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <Progress value={purchasedPct} />
+            <p className="text-xs text-muted-foreground">{wallet?.purchased_used ?? 0} used of {wallet?.purchased_total ?? 0}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardDescription>Information desks trial</CardDescription>
+            <CardTitle className="text-3xl tabular-nums">{wallet?.trial_available_today ?? 0}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-xs text-muted-foreground">
+              {wallet?.trial_used_today ?? 0} used of {wallet?.trial_daily ?? 0}, resets on {wallet?.trial_reset_date ?? "—"}.
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Buy more credits</CardTitle>
+            <CardDescription>Checkout is placeholder-only until payment provider is connected.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <Input value={creditsToBuy} onChange={(e) => setCreditsToBuy(e.target.value)} placeholder="Credits" />
+              <Input value={regionCode} onChange={(e) => setRegionCode(e.target.value)} placeholder="Region (IN)" />
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={requestQuote} disabled={busyQuote}>{busyQuote ? "Quoting..." : "Get quote"}</Button>
+              <Button onClick={createIntent} disabled={busyIntent}>{busyIntent ? "Creating..." : "Proceed to checkout"}</Button>
+            </div>
+            {quote ? (
+              <div className="rounded-md border bg-muted/20 p-3 text-xs space-y-1">
+                <p>Subtotal: ${quote.subtotal_usd}</p>
+                <p>Tax ({quote.tax_rate_pct}%): ${quote.tax_usd}</p>
+                <p>Gateway fee: ${quote.gateway_fee_usd}</p>
+                <p className="font-medium text-foreground">Total payable: ${quote.total_usd}</p>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Purchase history</CardTitle>
+          <CardDescription>Recorded lots and checkout intent states.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {lots.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No credit purchases yet.</p>
+          ) : (
+            lots.map((lot) => (
+              <div key={lot.lot_id} className="rounded-md border p-3 text-sm flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-medium">{lot.credits_added} credits · ${ (lot.total_cents / 100).toFixed(2) }</p>
+                  <p className="text-xs text-muted-foreground">{lot.region_code} · {lot.currency} · {new Date(lot.created_at).toLocaleString()}</p>
+                </div>
+                <p className="text-xs rounded-full border px-2 py-0.5 uppercase tracking-wide text-muted-foreground">{lot.status}</p>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

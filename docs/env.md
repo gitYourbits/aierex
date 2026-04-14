@@ -70,6 +70,18 @@ Used by `POST /api/public/contact`. When `EXPERTEASE_SMTP_HOST`, `EXPERTEASE_SMT
 
 - `EXPERTEASE_EXPOSE_OPENAPI`: If `true` (default when **unset**), FastAPI serves `/docs`, `/redoc`, and `/openapi.json`. Set to `false` for production and any host reachable from untrusted networks to avoid publishing the full route and schema catalog (reduces reconnaissance aid for authorization probing). Local developers may leave unset or set `true`.
 
+## Billing and earnings
+
+- `EXPERTEASE_BILLING_ENFORCE_CHAT_CREDITS`: Enable credit enforcement on paid chat requests. Default `false` for safe rollout.
+- `EXPERTEASE_BILLING_CREDITS_PER_USD`: Base conversion (default `20` credits per USD).
+- `EXPERTEASE_BILLING_TOKENS_PER_CREDIT`: Token bucket size for 1 credit before ceiling rounding (default `1200`).
+- `EXPERTEASE_BILLING_INFO_TRIAL_DAILY_CREDITS`: Daily trial credits for `information` desks (default `15`).
+- `EXPERTEASE_BILLING_TAX_RATE_MAP`: Region tax map, e.g. `IN:18,GLOBAL:0`.
+- `EXPERTEASE_BILLING_GATEWAY_RATE_PCT`: Percentage fee placeholder for payment processor (default `2.5`).
+- `EXPERTEASE_BILLING_GATEWAY_FIXED_USD`: Fixed fee placeholder in USD (default `0.3`).
+- `EXPERTEASE_BILLING_PUBLISHER_VIEWS_START`: Unique-view threshold where publisher payout rate starts (default `100`).
+- `EXPERTEASE_BILLING_PUBLISHER_VIEWS_STEP`: Additional unique views needed for each +1% payout step (default `100`), capped in code at 30%.
+
 ## Enterprise/API hardening
 
 - `EXPERTEASE_REQUIRE_AUTH`: If `true`, API key auth is required for protected endpoints.

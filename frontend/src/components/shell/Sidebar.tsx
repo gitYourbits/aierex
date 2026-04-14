@@ -17,6 +17,10 @@ import {
   Info,
   FileText,
   PenLine,
+  Wallet,
+  Gauge,
+  Coins,
+  Landmark,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import {
@@ -39,7 +43,7 @@ import { LABEL_PUBLISHER_WORKSPACE, PLATFORM_NAME } from "@/constants/branding";
 import type { CategoryOption } from "@/types";
 import { usePublisherApplicationMine } from "@/hooks/usePublisherApplicationMine";
 
-type SectionKey = "browse" | "social" | "personal" | "author" | "categories" | "publisherApp";
+type SectionKey = "browse" | "social" | "personal" | "billing" | "author" | "categories" | "publisherApp";
 
 const sectionStateKey = "sidebar-sections";
 
@@ -48,12 +52,12 @@ function getStoredSections(): Record<SectionKey, boolean> {
     const raw = localStorage.getItem(sectionStateKey);
     if (raw) {
       const parsed = JSON.parse(raw) as Record<string, boolean>;
-      return { browse: true, social: true, personal: true, author: true, categories: true, publisherApp: true, ...parsed };
+      return { browse: true, social: true, personal: true, billing: true, author: true, categories: true, publisherApp: true, ...parsed };
     }
   } catch {
     /* ignore */
   }
-  return { browse: true, social: true, personal: true, author: true, categories: true, publisherApp: true };
+  return { browse: true, social: true, personal: true, billing: true, author: true, categories: true, publisherApp: true };
 }
 
 function setStoredSections(sections: Record<SectionKey, boolean>) {
@@ -150,8 +154,18 @@ export function Sidebar() {
                   ? "saved"
                   : path.startsWith("/chats")
                 ? "chats"
+                : path === "/billing/plans"
+                  ? "billing:plans"
+                  : path === "/billing/credits"
+                    ? "billing:credits"
+                    : path === "/billing/usage"
+                      ? "billing:usage"
                 : path === "/publisher"
         ? "publisher"
+        : path === "/publisher/earnings"
+          ? "publisher:earnings"
+          : path === "/publisher/bank-account"
+            ? "publisher:bank"
         : path.startsWith("/knowledgebases")
                   ? "knowledgebases"
                   : path === "/trust"
@@ -232,6 +246,14 @@ export function Sidebar() {
           </SidebarMenu>
         </CollapsibleSection>
 
+        <CollapsibleSection id="billing" label="Billing" open={sections.billing} onToggle={() => toggle("billing")}>
+          <SidebarMenu>
+            {link("/billing/plans", "billing:plans", Wallet, "Plans")}
+            {link("/billing/credits", "billing:credits", Coins, "Credits")}
+            {link("/billing/usage", "billing:usage", Gauge, "Usage & monitoring")}
+          </SidebarMenu>
+        </CollapsibleSection>
+
         {!isAuthor && !isAdmin && readerPublisherApp ? (
           <CollapsibleSection id="publisherApp" label={LABEL_PUBLISHER_WORKSPACE} open={sections.publisherApp} onToggle={() => toggle("publisherApp")}>
             <SidebarMenu>
@@ -245,6 +267,8 @@ export function Sidebar() {
             <SidebarMenu>
               {link("/knowledgebases", "knowledgebases", Database, "Desks")}
               {link("/discussions", "discussions", MessageCircle, "Publisher discussions")}
+              {link("/publisher/earnings", "publisher:earnings", BarChart3, "Earnings")}
+              {link("/publisher/bank-account", "publisher:bank", Landmark, "Bank account")}
               {link("/author/stats", "author-stats", BarChart3, "Stats")}
               {link("/trust", "trust", Shield, "Trust and reputation")}
             </SidebarMenu>

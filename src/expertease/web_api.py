@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextvars
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from decimal import Decimal
 import logging
 import json
 import os
@@ -30,6 +31,26 @@ from expertease.publisher_applications_repo import (
     new_application_id as _pubapp_new_id,
     update_review as _pubapp_update_review,
     upsert_application as _pubapp_upsert,
+)
+from expertease.billing_models import (
+    PurchaseLot,
+    UsageDebit,
+    credits_for_tokens,
+    now_iso as _billing_now_iso,
+    settle_consumer_usage_to_publishers,
+)
+from expertease.billing_repo import (
+    add_publisher_earning as _billing_add_publisher_earning,
+    add_usage_debit as _billing_add_usage_debit,
+    create_purchase_lot as _billing_create_purchase_lot,
+    get_payout_profile as _billing_get_payout_profile,
+    get_wallet as _billing_get_wallet,
+    list_publisher_earnings as _billing_list_publisher_earnings,
+    list_purchase_lots as _billing_list_purchase_lots,
+    list_usage_debits as _billing_list_usage_debits,
+    new_id as _billing_new_id,
+    update_wallet_balances as _billing_update_wallet_balances,
+    upsert_payout_profile as _billing_upsert_payout_profile,
 )
 from expertease.adapters.pageindex_adapter import PageIndexAdapter
 from expertease.adapters.postgres_core_store import PostgresCoreStore
@@ -156,6 +177,30 @@ def _memory_agentic_core_enabled() -> bool:
 def _platform_assistant_memory_enabled() -> bool:
     """Persist/load rolling platform-assistant memory in Postgres (separate from KB chat memory)."""
     return _env_true("EXPERTEASE_PLATFORM_ASSISTANT_MEMORY_ENABLED", default=True)
+
+
+def _billing_enforce_chat_credits() -> bool:
+    return _env_true("EXPERTEASE_BILLING_ENFORCE_CHAT_CREDITS", default=False)
+
+
+def _billing_tokens_per_credit() -> int:
+    return max(1000, int(os.getenv("EXPERTEASE_BILLING_TOKENS_PER_CREDIT", "1200") or 1200))
+
+
+def _billing_credits_per_usd() -> int:
+    return max(1, int(os.getenv("EXPERTEASE_BILLING_CREDITS_PER_USD", "20") or 20))
+
+
+def _billing_trial_daily_credits() -> int:
+    return max(0, int(os.getenv("EXPERTEASE_BILLING_INFO_TRIAL_DAILY_CREDITS", "15") or 15))
+
+
+def _billing_view_threshold_start() -> int:
+    return max(1, int(os.getenv("EXPERTEASE_BILLING_PUBLISHER_VIEWS_START", "100") or 100))
+
+
+def _billing_view_threshold_step() -> int:
+    return max(1, int(os.getenv("EXPERTEASE_BILLING_PUBLISHER_VIEWS_STEP", "100") or 100))
 
 
 def _ocr_enabled() -> bool:
@@ -568,6 +613,25 @@ class PublisherApplicationReviewBody(BaseModel):
     remarks: str = Field("", max_length=12000)
 
 
+class BillingQuoteBody(BaseModel):
+    credits: int = Field(..., ge=1, le=500000)
+    region_code: str = Field(default="GLOBAL", min_length=2, max_length=16)
+
+
+class BillingPurchaseIntentBody(BaseModel):
+    credits: int = Field(..., ge=1, le=500000)
+    region_code: str = Field(default="GLOBAL", min_length=2, max_length=16)
+
+
+class BillingPayoutProfileBody(BaseModel):
+    account_holder_name: str = Field(default="", max_length=200)
+    bank_name: str = Field(default="", max_length=200)
+    account_last4: str = Field(default="", max_length=4)
+    ifsc_or_routing_hint: str = Field(default="", max_length=120)
+    country_code: str = Field(default="IN", min_length=2, max_length=8)
+    notes: str = Field(default="", max_length=1000)
+
+
 @dataclass
 class WebApiState:
     service: ExperteaseService
@@ -612,6 +676,12 @@ class WebApiState:
     ingestion_queue: Optional[RedisJobQueue] = None
     # Fallback when Postgres is off: user_id -> application record (same shape as DB rows).
     publisher_applications: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    # Billing fallback maps (used only when Postgres core_store is not configured).
+    billing_wallets: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    billing_purchase_lots: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    billing_usage_debits: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    billing_publisher_earnings: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    billing_payout_profiles: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
 def _sync_categories_state(runtime: WebApiState) -> None:
@@ -946,6 +1016,134 @@ def _emit_usage(
                 tenant_id,
                 actor_id,
             )
+
+
+def _apply_billing_debit_for_query(
+    runtime: "WebApiState",
+    *,
+    principal: Dict[str, str],
+    query_id: str,
+    chat_id: Optional[str],
+    scoped_kbs: List[str],
+    total_tokens: int,
+) -> Optional[Dict[str, Any]]:
+    """
+    Debits credits for paid knowledge-desk assistant usage.
+    Returns ledger row when debit occurred, else None.
+    """
+    if not _billing_enforce_chat_credits():
+        return None
+    # Initial phase monetization: only desk-linked chat requests are billable.
+    if not str(chat_id or "").strip():
+        return None
+    if not scoped_kbs:
+        return None
+    kb_id = str(scoped_kbs[0]).strip()
+    kb = runtime.kb_records.get(kb_id) or {}
+    if not kb_id or not kb:
+        return None
+    info_demo = _kb_is_information_demo(kb)
+    uid = str(principal.get("user_id", "")).strip()
+    if not uid:
+        return None
+    credits_needed = max(1, credits_for_tokens(int(total_tokens), _billing_tokens_per_credit()))
+    wallet = _billing_get_wallet(runtime, uid)
+    source = "purchased"
+    if info_demo:
+        if wallet.trial_credits_available_today < credits_needed:
+            raise HTTPException(
+                status_code=402,
+                detail=(
+                    "Daily trial credits for information desks are exhausted. "
+                    "Please come back tomorrow or use your own publisher subscriptions once billing launches."
+                ),
+            )
+        wallet = _billing_update_wallet_balances(
+            runtime,
+            user_id=uid,
+            trial_used_delta=credits_needed,
+            trial_credits_daily=_billing_trial_daily_credits(),
+        )
+        source = "trial"
+    else:
+        if wallet.purchased_credits_available < credits_needed:
+            raise HTTPException(
+                status_code=402,
+                detail="Insufficient credits for this request. Please add credits from Billing > Credits.",
+            )
+        wallet = _billing_update_wallet_balances(runtime, user_id=uid, purchased_used_delta=credits_needed)
+        source = "purchased"
+    owner_user_id = str(kb.get("owner_id", "")).strip() or None
+    debit_row = _billing_add_usage_debit(
+        runtime,
+        {
+            "debit_id": _billing_new_id("debit"),
+            "user_id": uid,
+            "tenant_id": str(principal.get("tenant_id", "")),
+            "query_id": str(query_id),
+            "chat_id": str(chat_id) if chat_id else None,
+            "kb_id": kb_id,
+            "owner_user_id": owner_user_id,
+            "debit_credits": credits_needed,
+            "debit_source": source,
+            "input_tokens": int(total_tokens // 2),
+            "output_tokens": int(total_tokens - (total_tokens // 2)),
+            "total_tokens": int(total_tokens),
+            "idempotency_key": f"{uid}:{query_id}:{kb_id}",
+            "metadata": {
+                "wallet_purchased_available": wallet.purchased_credits_available,
+                "wallet_trial_available_today": wallet.trial_credits_available_today,
+            },
+        },
+    )
+    if source == "purchased" and owner_user_id and not info_demo:
+        lots = _billing_list_purchase_lots(runtime, uid, limit=1)
+        lot_id = str((lots[0] if lots else {}).get("lot_id") or "lot-unassigned")
+        pseudo_lot = PurchaseLot(
+            lot_id=lot_id,
+            user_id=uid,
+            credits_added=max(1, int((lots[0] if lots else {}).get("credits_added") or _billing_credits_per_usd())),
+            unit_price_cents=int((lots[0] if lots else {}).get("unit_price_cents") or 5),
+            subtotal_cents=int((lots[0] if lots else {}).get("subtotal_cents") or 100),
+            tax_cents=int((lots[0] if lots else {}).get("tax_cents") or 0),
+            gateway_fee_cents=int((lots[0] if lots else {}).get("gateway_fee_cents") or 0),
+            total_cents=int((lots[0] if lots else {}).get("total_cents") or 100),
+            currency=str((lots[0] if lots else {}).get("currency") or "USD"),
+            region_code=str((lots[0] if lots else {}).get("region_code") or "GLOBAL"),
+            status=str((lots[0] if lots else {}).get("status") or "pending"),
+            payment_provider=str((lots[0] if lots else {}).get("payment_provider") or "coming_soon"),
+            created_at=str((lots[0] if lots else {}).get("created_at") or _billing_now_iso()),
+            updated_at=str((lots[0] if lots else {}).get("updated_at") or _billing_now_iso()),
+            metadata=dict((lots[0] if lots else {}).get("metadata") or {}),
+        )
+        settled, _ = settle_consumer_usage_to_publishers(
+            purchase_lot=pseudo_lot,
+            debits=[
+                UsageDebit(
+                    debit_id=str(debit_row.get("debit_id")),
+                    user_id=uid,
+                    tenant_id=str(principal.get("tenant_id", "")),
+                    query_id=str(query_id),
+                    chat_id=chat_id,
+                    kb_id=kb_id,
+                    owner_user_id=owner_user_id,
+                    debit_credits=int(credits_needed),
+                    debit_source=source,
+                    input_tokens=int(total_tokens // 2),
+                    output_tokens=int(total_tokens - (total_tokens // 2)),
+                    total_tokens=int(total_tokens),
+                    idempotency_key=f"{uid}:{query_id}:{kb_id}",
+                    created_at=_billing_now_iso(),
+                    metadata={},
+                )
+            ],
+            views_by_kb={kb_id: int(kb.get("unique_view_count") or 0)},
+            view_threshold_start=_billing_view_threshold_start(),
+            threshold_step=_billing_view_threshold_step(),
+        )
+        for row in settled:
+            _billing_add_publisher_earning(runtime, {"earning_id": _billing_new_id("earn"), **row})
+    return debit_row
 
 
 def _emit_webhook_event(
@@ -1302,6 +1500,50 @@ def _kb_is_public(kb: Dict[str, Any]) -> bool:
         return bool(explicit_flag)
     # Backward-compatible default: only indexed/live KBs are discoverable.
     return str(kb.get("status", "")).lower() in {"active", "indexing"}
+
+
+def _kb_is_information_demo(kb: Dict[str, Any]) -> bool:
+    tags = [str(t).strip().lower() for t in (kb.get("tags") or [])]
+    return "information" in tags
+
+
+def _billing_quote_for_credits(*, credits: int, region_code: str) -> Dict[str, Any]:
+    credits_i = max(1, int(credits))
+    region = str(region_code or "GLOBAL").upper()
+    credits_per_usd = _billing_credits_per_usd()
+    unit_usd = Decimal("1") / Decimal(credits_per_usd)
+    subtotal = unit_usd * Decimal(credits_i)
+    tax_map_raw = os.getenv("EXPERTEASE_BILLING_TAX_RATE_MAP", "IN:18,GLOBAL:0")
+    tax_map: Dict[str, Decimal] = {}
+    for entry in str(tax_map_raw).split(","):
+        if ":" not in entry:
+            continue
+        k, v = entry.split(":", 1)
+        k = k.strip().upper()
+        try:
+            tax_map[k] = Decimal(v.strip())
+        except Exception:
+            continue
+    tax_rate = tax_map.get(region, tax_map.get("GLOBAL", Decimal("0")))
+    gateway_rate = Decimal(str(os.getenv("EXPERTEASE_BILLING_GATEWAY_RATE_PCT", "2.5")))
+    gateway_fixed = Decimal(str(os.getenv("EXPERTEASE_BILLING_GATEWAY_FIXED_USD", "0.3")))
+    tax = subtotal * (tax_rate / Decimal("100"))
+    fee = subtotal * (gateway_rate / Decimal("100")) + gateway_fixed
+    total = subtotal + tax + fee
+    return {
+        "credits": credits_i,
+        "credits_per_usd": credits_per_usd,
+        "unit_price_usd": str(unit_usd.quantize(Decimal("0.0001"))),
+        "subtotal_usd": str(subtotal.quantize(Decimal("0.01"))),
+        "tax_rate_pct": float(tax_rate),
+        "tax_usd": str(tax.quantize(Decimal("0.01"))),
+        "gateway_rate_pct": float(gateway_rate),
+        "gateway_fixed_usd": str(gateway_fixed.quantize(Decimal("0.01"))),
+        "gateway_fee_usd": str(fee.quantize(Decimal("0.01"))),
+        "total_usd": str(total.quantize(Decimal("0.01"))),
+        "region_code": region,
+        "currency": "USD",
+    }
 
 
 def _subscribed_author_ids_set(state: "WebApiState", user_id: str) -> Set[str]:
@@ -2559,6 +2801,11 @@ def _persist_runtime_state(state: WebApiState) -> None:
         "category_registry": state.category_registry,
         "feed_trending_snapshot": state.feed_trending_snapshot,
         "publisher_applications": state.publisher_applications,
+        "billing_wallets": state.billing_wallets,
+        "billing_purchase_lots": state.billing_purchase_lots,
+        "billing_usage_debits": state.billing_usage_debits,
+        "billing_publisher_earnings": state.billing_publisher_earnings,
+        "billing_payout_profiles": state.billing_payout_profiles,
     }
     os.makedirs(os.path.dirname(state.state_file) or ".", exist_ok=True)
     try:
@@ -2611,6 +2858,11 @@ def _load_runtime_state(state: WebApiState) -> bool:
     state.category_registry = dict(payload.get("category_registry", {}))
     state.feed_trending_snapshot = dict(payload.get("feed_trending_snapshot", {}))
     state.publisher_applications = dict(payload.get("publisher_applications", {}))
+    state.billing_wallets = dict(payload.get("billing_wallets", {}))
+    state.billing_purchase_lots = dict(payload.get("billing_purchase_lots", {}))
+    state.billing_usage_debits = dict(payload.get("billing_usage_debits", {}))
+    state.billing_publisher_earnings = dict(payload.get("billing_publisher_earnings", {}))
+    state.billing_payout_profiles = dict(payload.get("billing_payout_profiles", {}))
     for thread in payload.get("threads", []):
         thread_id = str(thread.get("thread_id", "")).strip()
         if not thread_id:
@@ -6067,6 +6319,20 @@ def create_app() -> FastAPI:
         response_payload["metadata"]["llm_context_cross_chat_memory_chars"] = int(
             context_block.get("cross_chat_memory_chars", 0)
         )
+        billed_debit = _apply_billing_debit_for_query(
+            runtime,
+            principal=principal,
+            query_id=query_id,
+            chat_id=(str(chat.get("chat_id")) if chat else None),
+            scoped_kbs=scoped_kbs,
+            total_tokens=int(response_payload.get("metadata", {}).get("tokens_used", 0) or 0),
+        )
+        if billed_debit:
+            response_payload["metadata"]["billing"] = {
+                "debit_credits": int(billed_debit.get("debit_credits") or 0),
+                "debit_source": str(billed_debit.get("debit_source") or ""),
+                "remaining_wallet_snapshot": dict((billed_debit.get("metadata") or {})),
+            }
         if chat:
             messages = runtime.chat_messages.setdefault(chat["chat_id"], [])
             messages.append(
@@ -7199,6 +7465,271 @@ def create_app() -> FastAPI:
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="trust.read")
         return _dashboard_activity_rows(runtime, principal)[:12]
+
+    @app.get("/api/billing/plans")
+    def billing_plans(request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        _ = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="billing.read")
+        return {
+            "plans": [
+                {
+                    "plan_id": "credits-flex",
+                    "name": "AI Credits (Flex)",
+                    "credits_per_usd": _billing_credits_per_usd(),
+                    "description": "Buy credits in any quantity. Credits are spent only on desk-linked assistant chat requests.",
+                    "included_features": [
+                        "Desk-scoped assistant chat",
+                        "Usage and monitoring dashboard",
+                        "Publisher-attributed spend tracking",
+                    ],
+                }
+            ],
+            "spend_rules_public": {
+                "paid_surface": "knowledge_desk_chat_only",
+                "experience_desks_paid": False,
+                "trial_information_desks_daily_credits": _billing_trial_daily_credits(),
+                "tokens_per_credit": _billing_tokens_per_credit(),
+            },
+            "checkout": {"status": "coming_soon", "message": "Payment gateway integration is not connected yet."},
+        }
+
+    @app.get("/api/billing/credits")
+    def billing_credits(request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="billing.read")
+        uid = str(principal.get("user_id", ""))
+        wallet = _billing_get_wallet(runtime, uid)
+        lots = _billing_list_purchase_lots(runtime, uid, limit=120)
+        return {
+            "wallet": {
+                "purchased_total": wallet.purchased_credits,
+                "purchased_used": wallet.purchased_credits_used,
+                "purchased_available": wallet.purchased_credits_available,
+                "trial_daily": wallet.trial_credits_daily,
+                "trial_used_today": wallet.trial_credits_used_today,
+                "trial_available_today": wallet.trial_credits_available_today,
+                "trial_reset_date": wallet.trial_credits_reset_date,
+                "updated_at": wallet.updated_at,
+            },
+            "purchase_lots": lots,
+            "checkout": {"status": "coming_soon"},
+        }
+
+    @app.post("/api/billing/credits/quote")
+    def billing_quote(body: BillingQuoteBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        _ = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="billing.read")
+        return _billing_quote_for_credits(credits=body.credits, region_code=body.region_code)
+
+    @app.post("/api/billing/credits/purchase-intent")
+    def billing_purchase_intent(body: BillingPurchaseIntentBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="billing.write")
+        quote = _billing_quote_for_credits(credits=body.credits, region_code=body.region_code)
+        lot = _billing_create_purchase_lot(
+            runtime,
+            user_id=str(principal.get("user_id", "")),
+            credits_added=int(quote["credits"]),
+            unit_price_usd=Decimal(str(quote["unit_price_usd"])),
+            tax_rate_pct=Decimal(str(quote["tax_rate_pct"])),
+            gateway_fee_rate_pct=Decimal(str(quote["gateway_rate_pct"])),
+            gateway_fee_fixed_usd=Decimal(str(quote["gateway_fixed_usd"])),
+            currency=str(quote["currency"]),
+            region_code=str(quote["region_code"]),
+            status="pending_checkout",
+            payment_provider="coming_soon",
+            metadata={"checkout_status": "placeholder"},
+        )
+        _persist_runtime_state(runtime)
+        return {
+            "lot_id": lot.lot_id,
+            "status": "coming_soon",
+            "message": "Checkout is coming soon. A placeholder purchase intent has been recorded.",
+            "quote": quote,
+        }
+
+    @app.get("/api/billing/usage")
+    def billing_usage(request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="billing.read")
+        uid = str(principal.get("user_id", ""))
+        wallet = _billing_get_wallet(runtime, uid)
+        debits = _billing_list_usage_debits(runtime, user_id=uid, limit=2000)
+        total_spent = sum(int(item.get("debit_credits") or 0) for item in debits)
+        denominator = max(1, int(wallet.purchased_credits or 0))
+        usage_pct = round(min(100.0, (float(wallet.purchased_credits_used) / float(denominator)) * 100.0), 2)
+        by_publisher: Dict[str, Dict[str, Any]] = {}
+        by_kb: Dict[str, Dict[str, Any]] = {}
+        for item in debits:
+            pub_id = str(item.get("owner_user_id") or "unknown")
+            credits = int(item.get("debit_credits") or 0)
+            pub = by_publisher.setdefault(pub_id, {"publisher_user_id": pub_id, "publisher_name": "Publisher", "credits": 0})
+            pub_user = runtime.users.get(pub_id, {})
+            pub["publisher_name"] = str(pub_user.get("name", "Publisher"))
+            pub["credits"] += credits
+            kb_id = str(item.get("kb_id") or "")
+            if kb_id:
+                kb = by_kb.setdefault(kb_id, {"kb_id": kb_id, "kb_name": kb_id, "credits": 0, "publisher_user_id": pub_id})
+                kb_rec = runtime.kb_records.get(kb_id, {})
+                kb["kb_name"] = str(kb_rec.get("name", kb_id))
+                kb["credits"] += credits
+        top_publishers = sorted(by_publisher.values(), key=lambda r: int(r.get("credits", 0)), reverse=True)
+        top_kbs = sorted(by_kb.values(), key=lambda r: int(r.get("credits", 0)), reverse=True)
+        return {
+            "progress": {"usage_percent": usage_pct, "spent_credits": total_spent, "total_purchased_credits": wallet.purchased_credits},
+            "by_publisher": top_publishers[:20],
+            "by_content": top_kbs[:40],
+            "recent_debits": debits[:120],
+        }
+
+    @app.get("/api/publisher/earnings")
+    def publisher_earnings(request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="billing.read")
+        role = _canonical_role(str(principal.get("role", "")))
+        if role not in {"author", "admin"}:
+            raise HTTPException(status_code=403, detail="Publisher earnings are available for approved publishers only.")
+        uid = str(principal.get("user_id", ""))
+        rows = _billing_list_publisher_earnings(runtime, publisher_user_id=uid, limit=5000)
+        total_cents = sum(int(r.get("payout_cents") or 0) for r in rows)
+        gross_cents = sum(int(r.get("gross_cents") or 0) for r in rows)
+        by_consumer: Dict[str, int] = {}
+        for r in rows:
+            cid = str(r.get("consumer_user_id") or "")
+            by_consumer[cid] = by_consumer.get(cid, 0) + int(r.get("payout_cents") or 0)
+        return {
+            "summary": {
+                "dummy_total_usd": round(total_cents / 100.0, 2),
+                "dummy_gross_usd": round(gross_cents / 100.0, 2),
+                "consumer_count": len([k for k in by_consumer.keys() if k]),
+            },
+            "rows": rows[:800],
+            "beta_notice": (
+                "Earnings shown are dummy during beta to showcase the future payout model. "
+                "When the platform launches, you will begin earning in this or a better model, "
+                "and 10-20% of your final beta dummy earnings will be awarded as a launch reward."
+            ),
+        }
+
+    @app.get("/api/publisher/payout-profile")
+    def publisher_payout_profile(request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="billing.read")
+        role = _canonical_role(str(principal.get("role", "")))
+        if role not in {"author", "admin"}:
+            raise HTTPException(status_code=403, detail="Bank account setup is available for approved publishers only.")
+        uid = str(principal.get("user_id", ""))
+        row = _billing_get_payout_profile(runtime, publisher_user_id=uid)
+        return row or {
+            "publisher_user_id": uid,
+            "account_holder_name": "",
+            "bank_name": "",
+            "account_last4": "",
+            "ifsc_or_routing_hint": "",
+            "country_code": "IN",
+            "verification_status": "pending",
+            "notes": "",
+            "updated_at": _now_iso(),
+        }
+
+    @app.patch("/api/publisher/payout-profile")
+    def patch_publisher_payout_profile(body: BillingPayoutProfileBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="billing.write")
+        role = _canonical_role(str(principal.get("role", "")))
+        if role not in {"author", "admin"}:
+            raise HTTPException(status_code=403, detail="Bank account setup is available for approved publishers only.")
+        uid = str(principal.get("user_id", ""))
+        payload = {
+            "account_holder_name": body.account_holder_name.strip(),
+            "bank_name": body.bank_name.strip(),
+            "account_last4": body.account_last4.strip()[-4:],
+            "ifsc_or_routing_hint": body.ifsc_or_routing_hint.strip(),
+            "country_code": body.country_code.strip().upper() or "IN",
+            "verification_status": "pending",
+            "notes": body.notes.strip(),
+        }
+        row = _billing_upsert_payout_profile(runtime, publisher_user_id=uid, payload=payload)
+        _persist_runtime_state(runtime)
+        return row
+
+    @app.get("/api/admin/billing/reconcile/{consumer_user_id}")
+    def admin_reconcile_billing(consumer_user_id: str, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="billing.read")
+        if not _principal_is_admin(principal):
+            raise HTTPException(status_code=403, detail="Admin only")
+        uid = str(consumer_user_id).strip()
+        debits = _billing_list_usage_debits(runtime, user_id=uid, limit=5000)
+        lots = _billing_list_purchase_lots(runtime, uid, limit=1)
+        lot = lots[0] if lots else None
+        if not lot:
+            return {"consumer_user_id": uid, "rows": [], "undistributed_cents": 0, "message": "No purchase lots found"}
+        pseudo_lot = PurchaseLot(
+            lot_id=str(lot.get("lot_id", "")),
+            user_id=uid,
+            credits_added=max(1, int(lot.get("credits_added") or 1)),
+            unit_price_cents=int(lot.get("unit_price_cents") or 0),
+            subtotal_cents=int(lot.get("subtotal_cents") or 0),
+            tax_cents=int(lot.get("tax_cents") or 0),
+            gateway_fee_cents=int(lot.get("gateway_fee_cents") or 0),
+            total_cents=int(lot.get("total_cents") or 0),
+            currency=str(lot.get("currency") or "USD"),
+            region_code=str(lot.get("region_code") or "GLOBAL"),
+            status=str(lot.get("status") or "pending"),
+            payment_provider=str(lot.get("payment_provider") or "coming_soon"),
+            created_at=str(lot.get("created_at") or _billing_now_iso()),
+            updated_at=str(lot.get("updated_at") or _billing_now_iso()),
+            metadata=dict(lot.get("metadata") or {}),
+        )
+        debit_rows: List[UsageDebit] = []
+        for d in debits:
+            debit_rows.append(
+                UsageDebit(
+                    debit_id=str(d.get("debit_id") or ""),
+                    user_id=uid,
+                    tenant_id=str(d.get("tenant_id") or ""),
+                    query_id=str(d.get("query_id") or ""),
+                    chat_id=str(d.get("chat_id") or "") or None,
+                    kb_id=str(d.get("kb_id") or "") or None,
+                    owner_user_id=str(d.get("owner_user_id") or "") or None,
+                    debit_credits=int(d.get("debit_credits") or 0),
+                    debit_source=str(d.get("debit_source") or ""),
+                    input_tokens=int(d.get("input_tokens") or 0),
+                    output_tokens=int(d.get("output_tokens") or 0),
+                    total_tokens=int(d.get("total_tokens") or 0),
+                    idempotency_key=str(d.get("idempotency_key") or ""),
+                    created_at=str(d.get("created_at") or _billing_now_iso()),
+                    metadata=dict(d.get("metadata") or {}),
+                )
+            )
+        rows, undistributed = settle_consumer_usage_to_publishers(
+            purchase_lot=pseudo_lot,
+            debits=debit_rows,
+            views_by_kb={str(k): int((runtime.kb_records.get(str(k), {}) or {}).get("unique_view_count") or 0) for k in runtime.kb_records.keys()},
+            view_threshold_start=_billing_view_threshold_start(),
+            threshold_step=_billing_view_threshold_step(),
+        )
+        total_payout = sum(int(r.get("payout_cents") or 0) for r in rows)
+        if total_payout + int(undistributed) > int(pseudo_lot.subtotal_cents):
+            raise HTTPException(status_code=500, detail="Invariant violation: payout exceeded lot subtotal")
+        return {
+            "consumer_user_id": uid,
+            "lot_id": pseudo_lot.lot_id,
+            "rows": rows,
+            "undistributed_cents": int(undistributed),
+            "subtotal_cents": int(pseudo_lot.subtotal_cents),
+            "total_payout_cents": int(total_payout),
+        }
 
     @app.get("/api/metering/usage")
     def usage_events(request: Request) -> List[Dict[str, Any]]:

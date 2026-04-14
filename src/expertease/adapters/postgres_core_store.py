@@ -239,6 +239,119 @@ class PostgresCoreStore:
                     ON core_publisher_applications (user_id);
                     """
                 )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS core_billing_wallets (
+                        user_id TEXT PRIMARY KEY,
+                        purchased_credits INT NOT NULL DEFAULT 0,
+                        purchased_credits_used INT NOT NULL DEFAULT 0,
+                        trial_credits_daily INT NOT NULL DEFAULT 15,
+                        trial_credits_used_today INT NOT NULL DEFAULT 0,
+                        trial_credits_reset_date DATE NOT NULL DEFAULT CURRENT_DATE,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS core_billing_purchase_lots (
+                        lot_id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL,
+                        credits_added INT NOT NULL,
+                        unit_price_cents INT NOT NULL,
+                        subtotal_cents INT NOT NULL,
+                        tax_cents INT NOT NULL DEFAULT 0,
+                        gateway_fee_cents INT NOT NULL DEFAULT 0,
+                        total_cents INT NOT NULL,
+                        currency TEXT NOT NULL DEFAULT 'USD',
+                        region_code TEXT NOT NULL DEFAULT 'GLOBAL',
+                        status TEXT NOT NULL DEFAULT 'pending',
+                        payment_provider TEXT NOT NULL DEFAULT 'coming_soon',
+                        metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_core_billing_lots_user_created
+                    ON core_billing_purchase_lots (user_id, created_at DESC);
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS core_billing_usage_debits (
+                        debit_id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL,
+                        tenant_id TEXT NOT NULL,
+                        query_id TEXT NOT NULL,
+                        chat_id TEXT,
+                        kb_id TEXT,
+                        owner_user_id TEXT,
+                        debit_credits INT NOT NULL,
+                        debit_source TEXT NOT NULL,
+                        input_tokens INT NOT NULL DEFAULT 0,
+                        output_tokens INT NOT NULL DEFAULT 0,
+                        total_tokens INT NOT NULL DEFAULT 0,
+                        idempotency_key TEXT NOT NULL,
+                        metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        CONSTRAINT core_billing_usage_debits_idempotency_unique UNIQUE (idempotency_key)
+                    );
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_core_billing_debits_user_created
+                    ON core_billing_usage_debits (user_id, created_at DESC);
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_core_billing_debits_owner_created
+                    ON core_billing_usage_debits (owner_user_id, created_at DESC);
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS core_billing_publisher_earnings (
+                        earning_id TEXT PRIMARY KEY,
+                        publisher_user_id TEXT NOT NULL,
+                        consumer_user_id TEXT NOT NULL,
+                        lot_id TEXT NOT NULL,
+                        debit_id TEXT NOT NULL,
+                        usage_share_pct DOUBLE PRECISION NOT NULL,
+                        payout_rate_pct INT NOT NULL,
+                        gross_cents INT NOT NULL,
+                        payout_cents INT NOT NULL,
+                        metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        CONSTRAINT core_billing_publisher_earnings_unique UNIQUE (lot_id, debit_id, publisher_user_id)
+                    );
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_core_billing_earnings_publisher_created
+                    ON core_billing_publisher_earnings (publisher_user_id, created_at DESC);
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS core_billing_payout_profiles (
+                        publisher_user_id TEXT PRIMARY KEY,
+                        account_holder_name TEXT NOT NULL DEFAULT '',
+                        bank_name TEXT NOT NULL DEFAULT '',
+                        account_last4 TEXT NOT NULL DEFAULT '',
+                        ifsc_or_routing_hint TEXT NOT NULL DEFAULT '',
+                        country_code TEXT NOT NULL DEFAULT 'IN',
+                        verification_status TEXT NOT NULL DEFAULT 'pending',
+                        notes TEXT NOT NULL DEFAULT '',
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                    """
+                )
                 conn.commit()
 
     def ping(self) -> bool:
@@ -1035,3 +1148,339 @@ class PostgresCoreStore:
                 updated = cur.rowcount > 0
                 conn.commit()
         return updated
+
+    def get_or_create_billing_wallet(self, *, user_id: str, trial_credits_daily: int = 15) -> Dict[str, Any]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO core_billing_wallets (
+                        user_id, purchased_credits, purchased_credits_used, trial_credits_daily,
+                        trial_credits_used_today, trial_credits_reset_date, updated_at
+                    ) VALUES (%s, 0, 0, %s, 0, CURRENT_DATE, NOW())
+                    ON CONFLICT (user_id) DO NOTHING;
+                    """,
+                    (user_id, max(1, int(trial_credits_daily))),
+                )
+                cur.execute(
+                    """
+                    UPDATE core_billing_wallets
+                    SET trial_credits_used_today = CASE WHEN trial_credits_reset_date <> CURRENT_DATE THEN 0 ELSE trial_credits_used_today END,
+                        trial_credits_reset_date = CASE WHEN trial_credits_reset_date <> CURRENT_DATE THEN CURRENT_DATE ELSE trial_credits_reset_date END,
+                        updated_at = NOW()
+                    WHERE user_id = %s
+                    """,
+                    (user_id,),
+                )
+                cur.execute(
+                    """
+                    SELECT user_id, purchased_credits, purchased_credits_used, trial_credits_daily,
+                           trial_credits_used_today, trial_credits_reset_date::text, updated_at::text
+                    FROM core_billing_wallets
+                    WHERE user_id = %s
+                    LIMIT 1
+                    """,
+                    (user_id,),
+                )
+                row = cur.fetchone() or {}
+            conn.commit()
+        return dict(row)
+
+    def update_billing_wallet_balances(
+        self,
+        *,
+        user_id: str,
+        purchased_delta: int = 0,
+        purchased_used_delta: int = 0,
+        trial_used_delta: int = 0,
+        trial_credits_daily: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        _ = self.get_or_create_billing_wallet(user_id=user_id, trial_credits_daily=trial_credits_daily or 15)
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE core_billing_wallets
+                    SET purchased_credits = GREATEST(0, purchased_credits + %s),
+                        purchased_credits_used = GREATEST(0, purchased_credits_used + %s),
+                        trial_credits_daily = COALESCE(%s, trial_credits_daily),
+                        trial_credits_used_today = GREATEST(0, trial_credits_used_today + %s),
+                        updated_at = NOW()
+                    WHERE user_id = %s
+                    """,
+                    (
+                        int(purchased_delta),
+                        int(purchased_used_delta),
+                        int(trial_credits_daily) if trial_credits_daily is not None else None,
+                        int(trial_used_delta),
+                        user_id,
+                    ),
+                )
+                cur.execute(
+                    """
+                    SELECT user_id, purchased_credits, purchased_credits_used, trial_credits_daily,
+                           trial_credits_used_today, trial_credits_reset_date::text, updated_at::text
+                    FROM core_billing_wallets
+                    WHERE user_id = %s
+                    LIMIT 1
+                    """,
+                    (user_id,),
+                )
+                row = cur.fetchone() or {}
+            conn.commit()
+        return dict(row)
+
+    def insert_billing_purchase_lot(self, **row: Any) -> Dict[str, Any]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO core_billing_purchase_lots (
+                        lot_id, user_id, credits_added, unit_price_cents, subtotal_cents, tax_cents, gateway_fee_cents,
+                        total_cents, currency, region_code, status, payment_provider, metadata_json, created_at, updated_at
+                    ) VALUES (
+                        %(lot_id)s, %(user_id)s, %(credits_added)s, %(unit_price_cents)s, %(subtotal_cents)s, %(tax_cents)s, %(gateway_fee_cents)s,
+                        %(total_cents)s, %(currency)s, %(region_code)s, %(status)s, %(payment_provider)s, %(metadata)s::jsonb, NOW(), NOW()
+                    )
+                    RETURNING lot_id, user_id, credits_added, unit_price_cents, subtotal_cents, tax_cents, gateway_fee_cents,
+                              total_cents, currency, region_code, status, payment_provider, metadata_json,
+                              created_at::text, updated_at::text;
+                    """,
+                    {
+                        "lot_id": row["lot_id"],
+                        "user_id": row["user_id"],
+                        "credits_added": int(row.get("credits_added") or 0),
+                        "unit_price_cents": int(row.get("unit_price_cents") or 0),
+                        "subtotal_cents": int(row.get("subtotal_cents") or 0),
+                        "tax_cents": int(row.get("tax_cents") or 0),
+                        "gateway_fee_cents": int(row.get("gateway_fee_cents") or 0),
+                        "total_cents": int(row.get("total_cents") or 0),
+                        "currency": str(row.get("currency") or "USD"),
+                        "region_code": str(row.get("region_code") or "GLOBAL"),
+                        "status": str(row.get("status") or "pending"),
+                        "payment_provider": str(row.get("payment_provider") or "coming_soon"),
+                        "metadata": json.dumps(row.get("metadata") or {}),
+                    },
+                )
+                out = cur.fetchone() or {}
+            conn.commit()
+        return {
+            "lot_id": str(out.get("lot_id", "")),
+            "user_id": str(out.get("user_id", "")),
+            "credits_added": int(out.get("credits_added") or 0),
+            "unit_price_cents": int(out.get("unit_price_cents") or 0),
+            "subtotal_cents": int(out.get("subtotal_cents") or 0),
+            "tax_cents": int(out.get("tax_cents") or 0),
+            "gateway_fee_cents": int(out.get("gateway_fee_cents") or 0),
+            "total_cents": int(out.get("total_cents") or 0),
+            "currency": str(out.get("currency") or "USD"),
+            "region_code": str(out.get("region_code") or "GLOBAL"),
+            "status": str(out.get("status") or "pending"),
+            "payment_provider": str(out.get("payment_provider") or "coming_soon"),
+            "metadata": dict(out.get("metadata_json") or {}),
+            "created_at": str(out.get("created_at") or ""),
+            "updated_at": str(out.get("updated_at") or ""),
+        }
+
+    def list_billing_purchase_lots(self, *, user_id: str, limit: int = 100) -> List[Dict[str, Any]]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT lot_id, user_id, credits_added, unit_price_cents, subtotal_cents, tax_cents, gateway_fee_cents,
+                           total_cents, currency, region_code, status, payment_provider, metadata_json,
+                           created_at::text, updated_at::text
+                    FROM core_billing_purchase_lots
+                    WHERE user_id = %s
+                    ORDER BY created_at DESC
+                    LIMIT %s
+                    """,
+                    (user_id, max(1, min(limit, 1000))),
+                )
+                rows = cur.fetchall()
+        return [
+            {
+                "lot_id": str(r.get("lot_id", "")),
+                "user_id": str(r.get("user_id", "")),
+                "credits_added": int(r.get("credits_added") or 0),
+                "unit_price_cents": int(r.get("unit_price_cents") or 0),
+                "subtotal_cents": int(r.get("subtotal_cents") or 0),
+                "tax_cents": int(r.get("tax_cents") or 0),
+                "gateway_fee_cents": int(r.get("gateway_fee_cents") or 0),
+                "total_cents": int(r.get("total_cents") or 0),
+                "currency": str(r.get("currency") or "USD"),
+                "region_code": str(r.get("region_code") or "GLOBAL"),
+                "status": str(r.get("status") or "pending"),
+                "payment_provider": str(r.get("payment_provider") or "coming_soon"),
+                "metadata": dict(r.get("metadata_json") or {}),
+                "created_at": str(r.get("created_at") or ""),
+                "updated_at": str(r.get("updated_at") or ""),
+            }
+            for r in rows
+        ]
+
+    def insert_billing_usage_debit(self, **row: Any) -> Dict[str, Any]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO core_billing_usage_debits (
+                        debit_id, user_id, tenant_id, query_id, chat_id, kb_id, owner_user_id, debit_credits,
+                        debit_source, input_tokens, output_tokens, total_tokens, idempotency_key, metadata_json, created_at
+                    ) VALUES (
+                        %(debit_id)s, %(user_id)s, %(tenant_id)s, %(query_id)s, %(chat_id)s, %(kb_id)s, %(owner_user_id)s, %(debit_credits)s,
+                        %(debit_source)s, %(input_tokens)s, %(output_tokens)s, %(total_tokens)s, %(idempotency_key)s, %(metadata)s::jsonb, NOW()
+                    )
+                    ON CONFLICT (idempotency_key) DO UPDATE SET metadata_json = EXCLUDED.metadata_json
+                    RETURNING debit_id, user_id, tenant_id, query_id, chat_id, kb_id, owner_user_id, debit_credits,
+                              debit_source, input_tokens, output_tokens, total_tokens, idempotency_key, metadata_json, created_at::text;
+                    """,
+                    {
+                        "debit_id": str(row["debit_id"]),
+                        "user_id": str(row["user_id"]),
+                        "tenant_id": str(row["tenant_id"]),
+                        "query_id": str(row.get("query_id") or ""),
+                        "chat_id": row.get("chat_id"),
+                        "kb_id": row.get("kb_id"),
+                        "owner_user_id": row.get("owner_user_id"),
+                        "debit_credits": int(row.get("debit_credits") or 0),
+                        "debit_source": str(row.get("debit_source") or "purchased"),
+                        "input_tokens": int(row.get("input_tokens") or 0),
+                        "output_tokens": int(row.get("output_tokens") or 0),
+                        "total_tokens": int(row.get("total_tokens") or 0),
+                        "idempotency_key": str(row.get("idempotency_key") or ""),
+                        "metadata": json.dumps(row.get("metadata") or {}),
+                    },
+                )
+                out = cur.fetchone() or {}
+            conn.commit()
+        out["metadata"] = dict(out.pop("metadata_json", {}) or {})
+        return dict(out)
+
+    def list_billing_usage_debits(self, *, user_id: str, limit: int = 500) -> List[Dict[str, Any]]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT debit_id, user_id, tenant_id, query_id, chat_id, kb_id, owner_user_id, debit_credits,
+                           debit_source, input_tokens, output_tokens, total_tokens, idempotency_key, metadata_json, created_at::text
+                    FROM core_billing_usage_debits
+                    WHERE user_id = %s
+                    ORDER BY created_at DESC
+                    LIMIT %s
+                    """,
+                    (user_id, max(1, min(limit, 5000))),
+                )
+                rows = cur.fetchall()
+        return [{**dict(r), "metadata": dict(r.get("metadata_json") or {})} for r in rows]
+
+    def insert_billing_publisher_earning(self, **row: Any) -> Dict[str, Any]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO core_billing_publisher_earnings (
+                        earning_id, publisher_user_id, consumer_user_id, lot_id, debit_id, usage_share_pct,
+                        payout_rate_pct, gross_cents, payout_cents, metadata_json, created_at
+                    ) VALUES (
+                        %(earning_id)s, %(publisher_user_id)s, %(consumer_user_id)s, %(lot_id)s, %(debit_id)s, %(usage_share_pct)s,
+                        %(payout_rate_pct)s, %(gross_cents)s, %(payout_cents)s, %(metadata)s::jsonb, NOW()
+                    )
+                    ON CONFLICT (lot_id, debit_id, publisher_user_id) DO UPDATE SET
+                        usage_share_pct = EXCLUDED.usage_share_pct,
+                        payout_rate_pct = EXCLUDED.payout_rate_pct,
+                        gross_cents = EXCLUDED.gross_cents,
+                        payout_cents = EXCLUDED.payout_cents,
+                        metadata_json = EXCLUDED.metadata_json
+                    RETURNING earning_id, publisher_user_id, consumer_user_id, lot_id, debit_id, usage_share_pct,
+                              payout_rate_pct, gross_cents, payout_cents, metadata_json, created_at::text;
+                    """,
+                    {
+                        "earning_id": str(row["earning_id"]),
+                        "publisher_user_id": str(row["publisher_user_id"]),
+                        "consumer_user_id": str(row["consumer_user_id"]),
+                        "lot_id": str(row.get("lot_id") or ""),
+                        "debit_id": str(row.get("debit_id") or ""),
+                        "usage_share_pct": float(row.get("usage_share_pct") or 0.0),
+                        "payout_rate_pct": int(row.get("payout_rate_pct") or 0),
+                        "gross_cents": int(row.get("gross_cents") or 0),
+                        "payout_cents": int(row.get("payout_cents") or 0),
+                        "metadata": json.dumps(row.get("metadata") or {}),
+                    },
+                )
+                out = cur.fetchone() or {}
+            conn.commit()
+        out["metadata"] = dict(out.pop("metadata_json", {}) or {})
+        return dict(out)
+
+    def list_billing_publisher_earnings(self, *, publisher_user_id: str, limit: int = 1000) -> List[Dict[str, Any]]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT earning_id, publisher_user_id, consumer_user_id, lot_id, debit_id, usage_share_pct,
+                           payout_rate_pct, gross_cents, payout_cents, metadata_json, created_at::text
+                    FROM core_billing_publisher_earnings
+                    WHERE publisher_user_id = %s
+                    ORDER BY created_at DESC
+                    LIMIT %s
+                    """,
+                    (publisher_user_id, max(1, min(limit, 5000))),
+                )
+                rows = cur.fetchall()
+        return [{**dict(r), "metadata": dict(r.get("metadata_json") or {})} for r in rows]
+
+    def get_billing_payout_profile(self, *, publisher_user_id: str) -> Optional[Dict[str, Any]]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT publisher_user_id, account_holder_name, bank_name, account_last4, ifsc_or_routing_hint,
+                           country_code, verification_status, notes, updated_at::text
+                    FROM core_billing_payout_profiles
+                    WHERE publisher_user_id = %s
+                    LIMIT 1
+                    """,
+                    (publisher_user_id,),
+                )
+                row = cur.fetchone()
+        return dict(row) if row else None
+
+    def upsert_billing_payout_profile(self, *, publisher_user_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO core_billing_payout_profiles (
+                        publisher_user_id, account_holder_name, bank_name, account_last4, ifsc_or_routing_hint,
+                        country_code, verification_status, notes, updated_at
+                    ) VALUES (
+                        %(publisher_user_id)s, %(account_holder_name)s, %(bank_name)s, %(account_last4)s, %(ifsc_or_routing_hint)s,
+                        %(country_code)s, %(verification_status)s, %(notes)s, NOW()
+                    )
+                    ON CONFLICT (publisher_user_id) DO UPDATE SET
+                        account_holder_name = EXCLUDED.account_holder_name,
+                        bank_name = EXCLUDED.bank_name,
+                        account_last4 = EXCLUDED.account_last4,
+                        ifsc_or_routing_hint = EXCLUDED.ifsc_or_routing_hint,
+                        country_code = EXCLUDED.country_code,
+                        verification_status = EXCLUDED.verification_status,
+                        notes = EXCLUDED.notes,
+                        updated_at = NOW()
+                    RETURNING publisher_user_id, account_holder_name, bank_name, account_last4, ifsc_or_routing_hint,
+                              country_code, verification_status, notes, updated_at::text;
+                    """,
+                    {
+                        "publisher_user_id": str(publisher_user_id),
+                        "account_holder_name": str(payload.get("account_holder_name", "") or ""),
+                        "bank_name": str(payload.get("bank_name", "") or ""),
+                        "account_last4": str(payload.get("account_last4", "") or ""),
+                        "ifsc_or_routing_hint": str(payload.get("ifsc_or_routing_hint", "") or ""),
+                        "country_code": str(payload.get("country_code", "IN") or "IN").upper(),
+                        "verification_status": str(payload.get("verification_status", "pending") or "pending"),
+                        "notes": str(payload.get("notes", "") or ""),
+                    },
+                )
+                row = cur.fetchone() or {}
+            conn.commit()
+        return dict(row)

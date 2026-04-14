@@ -617,3 +617,108 @@ export interface AuditLogEntry {
   ip_address: string;
   created_at: string;
 }
+
+export interface BillingPlan {
+  plan_id: string;
+  name: string;
+  credits_per_usd: number;
+  description: string;
+  included_features: string[];
+}
+
+export interface BillingQuote {
+  credits: number;
+  credits_per_usd: number;
+  unit_price_usd: string;
+  subtotal_usd: string;
+  tax_rate_pct: number;
+  tax_usd: string;
+  gateway_rate_pct: number;
+  gateway_fixed_usd: string;
+  gateway_fee_usd: string;
+  total_usd: string;
+  region_code: string;
+  currency: string;
+}
+
+export interface BillingWallet {
+  purchased_total: number;
+  purchased_used: number;
+  purchased_available: number;
+  trial_daily: number;
+  trial_used_today: number;
+  trial_available_today: number;
+  trial_reset_date: string;
+  updated_at: string;
+}
+
+export interface BillingPurchaseLot {
+  lot_id: string;
+  user_id: string;
+  credits_added: number;
+  unit_price_cents: number;
+  subtotal_cents: number;
+  tax_cents: number;
+  gateway_fee_cents: number;
+  total_cents: number;
+  currency: string;
+  region_code: string;
+  status: string;
+  payment_provider: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BillingUsageDebit {
+  debit_id: string;
+  query_id: string;
+  kb_id?: string;
+  owner_user_id?: string;
+  debit_credits: number;
+  debit_source: string;
+  total_tokens: number;
+  created_at: string;
+}
+
+export interface BillingUsageSummary {
+  progress: {
+    usage_percent: number;
+    spent_credits: number;
+    total_purchased_credits: number;
+  };
+  by_publisher: Array<{ publisher_user_id: string; publisher_name: string; credits: number }>;
+  by_content: Array<{ kb_id: string; kb_name: string; credits: number; publisher_user_id: string }>;
+  recent_debits: BillingUsageDebit[];
+}
+
+export interface PublisherEarningsResponse {
+  summary: {
+    dummy_total_usd: number;
+    dummy_gross_usd: number;
+    consumer_count: number;
+  };
+  rows: Array<{
+    earning_id: string;
+    consumer_user_id: string;
+    lot_id: string;
+    debit_id: string;
+    usage_share_pct: number;
+    payout_rate_pct: number;
+    gross_cents: number;
+    payout_cents: number;
+    created_at: string;
+  }>;
+  beta_notice: string;
+}
+
+export interface PayoutProfile {
+  publisher_user_id: string;
+  account_holder_name: string;
+  bank_name: string;
+  account_last4: string;
+  ifsc_or_routing_hint: string;
+  country_code: string;
+  verification_status: string;
+  notes: string;
+  updated_at: string;
+}

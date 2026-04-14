@@ -36,6 +36,11 @@ import PublisherApplicationPage from "./pages/PublisherApplicationPage";
 import PublisherStudioHubPage from "./pages/PublisherStudioHubPage";
 import AdminDashboardPage from "./pages/AdminDashboardPage";
 import NotificationsPage from "./pages/NotificationsPage";
+import BillingPlansPage from "./pages/BillingPlansPage";
+import BillingCreditsPage from "./pages/BillingCreditsPage";
+import BillingUsagePage from "./pages/BillingUsagePage";
+import PublisherEarningsPage from "./pages/PublisherEarningsPage";
+import PublisherBankAccountPage from "./pages/PublisherBankAccountPage";
 import { RequireAuthorStudio } from "./components/auth/RequireAuthorStudio";
 import NotFound from "./pages/NotFound";
 import LoginPage from "./pages/LoginPage";
@@ -86,6 +91,7 @@ const ROUTE_TITLE: Record<string, string> = {
   terms: "Terms & conditions",
   apply: "Apply to publish",
   publisher: "Publisher application",
+  billing: "Billing",
   admin: "Team dashboard",
 };
 
@@ -219,6 +225,25 @@ const App = () => {
                   <Route path="/publisher" element={<PublisherStudioHubPage />} />
                   <Route path="/admin" element={<AdminDashboardPage />} />
                   <Route path="/notifications" element={<NotificationsPage />} />
+                  <Route path="/billing/plans" element={<BillingPlansPage />} />
+                  <Route path="/billing/credits" element={<BillingCreditsPage />} />
+                  <Route path="/billing/usage" element={<BillingUsagePage />} />
+                  <Route
+                    path="/publisher/earnings"
+                    element={
+                      <RequireAuthorStudio>
+                        <PublisherEarningsPage />
+                      </RequireAuthorStudio>
+                    }
+                  />
+                  <Route
+                    path="/publisher/bank-account"
+                    element={
+                      <RequireAuthorStudio>
+                        <PublisherBankAccountPage />
+                      </RequireAuthorStudio>
+                    }
+                  />
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="/explore" element={<AuthorExplorePage />} />
 
