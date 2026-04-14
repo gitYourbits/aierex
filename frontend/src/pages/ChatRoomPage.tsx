@@ -97,7 +97,7 @@ export default function ChatRoomPage() {
   const [sending, setSending] = useState(false);
   const [sendPhase, setSendPhase] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [billingNotice, setBillingNotice] = useState<string | null>(null);
+  const [billingBanner, setBillingBanner] = useState<{ title: string; detail: string } | null>(null);
   const [canSendByCredits, setCanSendByCredits] = useState(true);
   const [readinessLoading, setReadinessLoading] = useState(false);
   const lastTurnRef = useRef<HTMLDivElement>(null);
@@ -133,7 +133,7 @@ export default function ChatRoomPage() {
 
   useEffect(() => {
     if (!chat?.chat_id || !query.trim()) {
-      setBillingNotice(null);
+      setBillingBanner(null);
       setCanSendByCredits(true);
       return;
     }
@@ -144,14 +144,27 @@ export default function ChatRoomPage() {
         .getQueryReadiness({ chat_id: chat.chat_id, query: query.trim() })
         .then((res) => {
           if (cancelled) return;
-          const isPaidChat = res.desk_type === "paid";
           setCanSendByCredits(Boolean(res.can_send));
-          setBillingNotice(!res.can_send && isPaidChat ? (res.message || "Credits are low. Please recharge to continue.") : null);
+          if (!res.can_send) {
+            const dt = res.desk_type;
+            const title =
+              dt === "information"
+                ? "More credits needed for this desk"
+                : "Credits are low for this paid desk";
+            const detail =
+              (res.message && res.message.trim()) ||
+              (dt === "information"
+                ? "Your trial allocation won’t cover this message. Add purchased credits to continue."
+                : "Please recharge to continue.");
+            setBillingBanner({ title, detail });
+          } else {
+            setBillingBanner(null);
+          }
         })
         .catch(() => {
           if (cancelled) return;
           setCanSendByCredits(true);
-          setBillingNotice(null);
+          setBillingBanner(null);
         })
         .finally(() => {
           if (!cancelled) setReadinessLoading(false);
@@ -245,7 +258,7 @@ export default function ChatRoomPage() {
           {error}
         </div>
       )}
-      {billingNotice ? (
+      {billingBanner ? (
         <div className="mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
           <div className="rounded-xl border border-amber-300/40 bg-amber-50/60 px-4 py-3 dark:bg-amber-950/20">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -254,10 +267,10 @@ export default function ChatRoomPage() {
                   <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
                     <Wallet className="h-3.5 w-3.5" />
                   </span>
-                  Credits are low for this paid desk.
+                  {billingBanner.title}
                 </p>
                 <p className="mt-1 text-xs text-amber-800/90 dark:text-amber-200/90">
-                  {billingNotice}
+                  {billingBanner.detail}
                 </p>
               </div>
               <Button size="sm" variant="outline" className="gap-1.5 border-amber-300/60 bg-background/80" onClick={() => navigate("/billing/credits")}>

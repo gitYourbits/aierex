@@ -11,6 +11,15 @@ function dayLabel(s: string) {
   return new Date(s).toLocaleDateString();
 }
 
+/** Daily row from API, or legacy per-usage row shape (defensive for hot reload / cached responses). */
+function rowCalendarDay(row: Record<string, unknown>): string {
+  const d = row.date;
+  if (typeof d === "string" && d.length >= 10) return d.slice(0, 10);
+  const c = row.created_at;
+  if (typeof c === "string" && c.length >= 10) return c.slice(0, 10);
+  return "";
+}
+
 export default function PublisherEarningsPage() {
   const [data, setData] = useState<PublisherEarningsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -26,14 +35,19 @@ export default function PublisherEarningsPage() {
   }, []);
 
   const series = useMemo(() => {
-    const byDay: Record<string, { date: string; payout: number; gross: number }> = {};
-    for (const row of data?.rows ?? []) {
-      const key = String(row.created_at || "").slice(0, 10);
-      if (!byDay[key]) byDay[key] = { date: key, payout: 0, gross: 0 };
-      byDay[key].payout += (row.payout_cents || 0) / 100;
-      byDay[key].gross += (row.gross_cents || 0) / 100;
-    }
-    return Object.values(byDay).sort((a, b) => a.date.localeCompare(b.date));
+    const rows = data?.rows ?? [];
+    return rows
+      .map((row) => {
+        const r = row as Record<string, unknown>;
+        const date = rowCalendarDay(r);
+        return {
+          date,
+          payout: (Number(r.payout_cents) || 0) / 100,
+          gross: (Number(r.gross_cents) || 0) / 100,
+        };
+      })
+      .filter((pt) => pt.date.length >= 10)
+      .sort((a, b) => a.date.localeCompare(b.date));
   }, [data]);
 
   const totalUsd = Number(data?.summary.dummy_total_usd ?? 0);
@@ -97,22 +111,46 @@ export default function PublisherEarningsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Recent earnings rows</CardTitle>
-          <CardDescription>High-level payout rows without exposing internal algorithm details.</CardDescription>
+          <CardTitle className="text-base">Daily breakdown</CardTitle>
+          <CardDescription>
+            Totals per calendar day (UTC), aggregated from desk usage allocations. Newest days first.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
           {(data?.rows ?? []).length === 0 ? (
-            <p className="text-sm text-muted-foreground">No earnings rows yet.</p>
+            <p className="text-sm text-muted-foreground">No earnings activity yet.</p>
           ) : (
-            (data?.rows ?? []).slice(0, 25).map((row) => (
-              <div key={row.earning_id} className="rounded-md border p-3 text-sm flex items-center justify-between gap-2">
-                <div>
-                  <p className="font-medium">${(row.payout_cents / 100).toFixed(2)} payout</p>
-                  <p className="text-xs text-muted-foreground">Consumer {row.consumer_user_id} · rate {row.payout_rate_pct}%</p>
+            (data?.rows ?? [])
+              .map((row) => {
+                const r = row as unknown as Record<string, unknown>;
+                const day = rowCalendarDay(r);
+                const payoutCents = Number(r.payout_cents) || 0;
+                const grossCents = Number(r.gross_cents) || 0;
+                const usageEvents = Number(r.usage_events) || 0;
+                const distinctConsumers = Number(r.distinct_consumers) || 0;
+                const effRate = Number(r.effective_payout_rate_pct);
+                return { day, payoutCents, grossCents, usageEvents, distinctConsumers, effRate };
+              })
+              .filter((x) => x.day.length >= 10)
+              .map((x) => (
+                <div
+                  key={x.day}
+                  className="rounded-md border p-3 text-sm flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2"
+                >
+                  <div>
+                    <p className="font-medium">
+                      {dayLabel(x.day)} · ${(x.payoutCents / 100).toFixed(2)} payout · ${(x.grossCents / 100).toFixed(2)} gross
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {x.usageEvents} allocation{x.usageEvents === 1 ? "" : "s"}
+                      {x.distinctConsumers > 0
+                        ? ` · ${x.distinctConsumers} paying consumer${x.distinctConsumers === 1 ? "" : "s"}`
+                        : ""}{" "}
+                      · effective rate {Number.isFinite(x.effRate) ? x.effRate : 0}%
+                    </p>
+                  </div>
                 </div>
-                <p className="text-xs text-muted-foreground">{new Date(row.created_at).toLocaleString()}</p>
-              </div>
-            ))
+              ))
           )}
         </CardContent>
       </Card>

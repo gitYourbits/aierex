@@ -729,23 +729,23 @@ export interface PublisherWithdrawalsResponse {
   message: string;
 }
 
+/** One calendar day (UTC), aggregated from underlying usage ledger rows. */
+export interface PublisherEarningsDailyRow {
+  date: string;
+  payout_cents: number;
+  gross_cents: number;
+  usage_events: number;
+  distinct_consumers: number;
+  effective_payout_rate_pct: number;
+}
+
 export interface PublisherEarningsResponse {
   summary: {
     dummy_total_usd: number;
     dummy_gross_usd: number;
     consumer_count: number;
   };
-  rows: Array<{
-    earning_id: string;
-    consumer_user_id: string;
-    lot_id: string;
-    debit_id: string;
-    usage_share_pct: number;
-    payout_rate_pct: number;
-    gross_cents: number;
-    payout_cents: number;
-    created_at: string;
-  }>;
+  rows: PublisherEarningsDailyRow[];
   beta_notice: string;
   simulation_mode?: boolean;
 }

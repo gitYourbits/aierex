@@ -1247,6 +1247,50 @@ def _billing_query_readiness(
     }
 
 
+def _aggregate_publisher_earnings_by_calendar_day(
+    rows: List[Dict[str, Any]], *, max_days: int = 120
+) -> List[Dict[str, Any]]:
+    """
+    Roll up raw per-usage ledger rows into one record per UTC calendar day for publisher UI.
+    Underlying rows remain stored; this is read-model aggregation only.
+    """
+    by_day: Dict[str, Dict[str, int]] = {}
+    consumers_by_day: Dict[str, Set[str]] = {}
+    for r in rows:
+        created = str(r.get("created_at") or "").strip()
+        if len(created) < 10:
+            continue
+        day = created[:10]
+        if day not in by_day:
+            by_day[day] = {"payout_cents": 0, "gross_cents": 0, "usage_events": 0}
+            consumers_by_day[day] = set()
+        acc = by_day[day]
+        acc["payout_cents"] += int(r.get("payout_cents") or 0)
+        acc["gross_cents"] += int(r.get("gross_cents") or 0)
+        acc["usage_events"] += 1
+        cid = str(r.get("consumer_user_id") or "").strip()
+        if cid:
+            consumers_by_day[day].add(cid)
+    ordered_days = sorted(by_day.keys(), reverse=True)[: max(1, max_days)]
+    out: List[Dict[str, Any]] = []
+    for day in ordered_days:
+        acc = by_day[day]
+        gc = int(acc["gross_cents"])
+        pc = int(acc["payout_cents"])
+        eff = int(round((pc * 100.0 / gc) if gc > 0 else 0.0))
+        out.append(
+            {
+                "date": day,
+                "payout_cents": pc,
+                "gross_cents": gc,
+                "usage_events": int(acc["usage_events"]),
+                "distinct_consumers": len(consumers_by_day.get(day, set())),
+                "effective_payout_rate_pct": eff,
+            }
+        )
+    return out
+
+
 def _emit_webhook_event(
     state: WebApiState,
     *,
@@ -7793,13 +7837,14 @@ def create_app() -> FastAPI:
         for r in rows:
             cid = str(r.get("consumer_user_id") or "")
             by_consumer[cid] = by_consumer.get(cid, 0) + int(r.get("payout_cents") or 0)
+        daily_rows = _aggregate_publisher_earnings_by_calendar_day(rows, max_days=120)
         return {
             "summary": {
                 "dummy_total_usd": round(total_cents / 100.0, 2),
                 "dummy_gross_usd": round(gross_cents / 100.0, 2),
                 "consumer_count": len([k for k in by_consumer.keys() if k]),
             },
-            "rows": rows[:800],
+            "rows": daily_rows,
             "beta_notice": (
                 "Earnings shown are dummy during beta to showcase the future payout model. "
                 "When the platform launches, you will begin earning in this or a better model, "
