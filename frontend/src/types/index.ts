@@ -685,10 +685,48 @@ export interface BillingUsageSummary {
     usage_percent: number;
     spent_credits: number;
     total_purchased_credits: number;
+    simulation_mode?: boolean;
+    display_total?: string;
   };
   by_publisher: Array<{ publisher_user_id: string; publisher_name: string; credits: number }>;
   by_content: Array<{ kb_id: string; kb_name: string; credits: number; publisher_user_id: string }>;
   recent_debits: BillingUsageDebit[];
+}
+
+export interface BillingQueryReadiness {
+  enforced: boolean;
+  can_send: boolean;
+  simulation_mode?: boolean;
+  desk_type?: "information" | "paid";
+  chat_id?: string;
+  kb_id?: string;
+  estimated_tokens?: number;
+  estimated_credits_needed?: number;
+  trial_credits_available_today?: number;
+  purchased_credits_available?: number;
+  trial_credits_will_use?: number;
+  purchased_credits_will_use?: number;
+  message?: string;
+}
+
+export interface PublisherWithdrawalRow {
+  withdrawal_id: string;
+  amount_cents: number;
+  currency: string;
+  status: "pending" | "processing" | "paid" | "failed";
+  requested_at: string;
+  processed_at?: string;
+  reference?: string;
+}
+
+export interface PublisherWithdrawalsResponse {
+  summary: {
+    total_withdrawn_usd: number;
+    request_count: number;
+  };
+  rows: PublisherWithdrawalRow[];
+  status: string;
+  message: string;
 }
 
 export interface PublisherEarningsResponse {
@@ -709,6 +747,7 @@ export interface PublisherEarningsResponse {
     created_at: string;
   }>;
   beta_notice: string;
+  simulation_mode?: boolean;
 }
 
 export interface PayoutProfile {

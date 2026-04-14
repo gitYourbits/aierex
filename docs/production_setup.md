@@ -9,6 +9,7 @@ This page is intentionally concise and points to the current non-redundant runbo
 - Deployment smoke validation: `docs/core_rag_deployment_smoke_checklist.md`
 - Current core pipeline details: `docs/core_rag_current.md`
 - Environment variable reference: `docs/env.md`
+- Billing deployment mode (live enforcement vs beta simulation) is documented in `docs/vps_production_deployment_guide.md` (`EXPERTEASE_BILLING_ENFORCE_CHAT_CREDITS`).
 
 ## Fast path commands
 

@@ -52,12 +52,27 @@ class PageIndexEngine:
         q = (query_text or "").strip().lower()
         explicit = [str(x).strip() for x in (explicit_doc_ids or []) if str(x).strip()]
         docish = "doc" in q or "document" in q or bool(explicit) or int(catalog_doc_count or 0) == 1
+        # Guardrail: avoid accidental rewrite/summarize routing for broad conversational asks.
+        doc_anchor = any(
+            token in q
+            for token in (
+                "document",
+                "doc",
+                "clause",
+                "agreement",
+                "contract",
+                "nda",
+                "section",
+                "text",
+                "wording",
+            )
+        ) or bool(explicit)
+        rewrite_verb = any(token in q for token in ("rewrite", "rephrase", "redraft", "reword", "word by word"))
+        summarize_verb = any(token in q for token in ("summarize", "summary", "brief", "tl;dr"))
         return PageIndexQueryIntent(
-            list_docs=("list" in q and "doc" in q) or ("all docs" in q),
-            summarize_doc=("summarize" in q or "summary" in q) and docish,
-            rewrite_doc=(
-                ("rewrite" in q or "rephrase" in q or "redraft" in q or "reword" in q or "word by word" in q) and docish
-            ),
+            list_docs=(("list" in q and ("doc" in q or "document" in q)) or ("all docs" in q) or ("all documents" in q)),
+            summarize_doc=summarize_verb and docish and doc_anchor,
+            rewrite_doc=rewrite_verb and docish and doc_anchor,
             compare_docs=("compare" in q and "doc" in q),
         )
 

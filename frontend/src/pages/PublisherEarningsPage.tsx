@@ -15,6 +15,7 @@ export default function PublisherEarningsPage() {
   const [data, setData] = useState<PublisherEarningsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const simulationMode = Boolean(data?.simulation_mode);
 
   useEffect(() => {
     billingService
@@ -35,6 +36,9 @@ export default function PublisherEarningsPage() {
     return Object.values(byDay).sort((a, b) => a.date.localeCompare(b.date));
   }, [data]);
 
+  const totalUsd = Number(data?.summary.dummy_total_usd ?? 0);
+  const grossUsd = Number(data?.summary.dummy_gross_usd ?? 0);
+
   if (loading) return <div className="p-6 max-w-6xl mx-auto"><SkeletonList count={4} /></div>;
 
   return (
@@ -52,10 +56,16 @@ export default function PublisherEarningsPage() {
       ) : null}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card>
-          <CardHeader><CardDescription>Dummy payout total</CardDescription><CardTitle className="text-3xl">${data?.summary.dummy_total_usd ?? 0}</CardTitle></CardHeader>
+          <CardHeader>
+            <CardDescription>{simulationMode ? "Dummy payout total" : "Payout total"}</CardDescription>
+            <CardTitle className="text-3xl">${totalUsd.toFixed(2)}</CardTitle>
+          </CardHeader>
         </Card>
         <Card>
-          <CardHeader><CardDescription>Gross attributed amount</CardDescription><CardTitle className="text-3xl">${data?.summary.dummy_gross_usd ?? 0}</CardTitle></CardHeader>
+          <CardHeader>
+            <CardDescription>{simulationMode ? "Gross attributed amount (dummy)" : "Gross attributed amount"}</CardDescription>
+            <CardTitle className="text-3xl">${grossUsd.toFixed(2)}</CardTitle>
+          </CardHeader>
         </Card>
         <Card>
           <CardHeader><CardDescription>Paying consumers</CardDescription><CardTitle className="text-3xl">{data?.summary.consumer_count ?? 0}</CardTitle></CardHeader>
@@ -65,7 +75,11 @@ export default function PublisherEarningsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Earnings over time</CardTitle>
-          <CardDescription>Daily aggregated dummy payout and gross attributed amount.</CardDescription>
+          <CardDescription>
+            {simulationMode
+              ? "Daily aggregated dummy payout and gross attributed amount."
+              : "Daily aggregated payout and gross attributed amount."}
+          </CardDescription>
         </CardHeader>
         <CardContent className="h-80">
           <ResponsiveContainer width="100%" height="100%">

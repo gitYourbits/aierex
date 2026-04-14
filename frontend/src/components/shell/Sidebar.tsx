@@ -13,7 +13,6 @@ import {
   Shield,
   ChevronDown,
   ChevronRight,
-  BookOpen,
   Info,
   FileText,
   PenLine,
@@ -211,12 +210,22 @@ export function Sidebar() {
             to="/home"
             onClick={closeMobileNav}
             className={cn(
-              "flex items-center gap-2 font-medium text-sidebar-foreground hover:text-sidebar-foreground/90 transition-colors",
+              "flex items-center gap-2.5 font-medium text-sidebar-foreground hover:text-sidebar-foreground/90 transition-colors",
               collapsed ? "p-2" : "min-w-0"
             )}
             aria-label={`${PLATFORM_NAME} home`}
           >
-            <BookOpen className="h-5 w-5 shrink-0 text-primary" />
+            <img
+              src="/aierex_icon.png"
+              alt=""
+              aria-hidden
+              className={cn(
+                "shrink-0 object-contain dark:invert dark:brightness-110",
+                collapsed
+                  ? "h-10 w-10"
+                  : "h-12 w-12 sm:h-[3.25rem] sm:w-[3.25rem]",
+              )}
+            />
             {!collapsed && <span className="truncate text-base">{PLATFORM_NAME}</span>}
           </Link>
         </div>

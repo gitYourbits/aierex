@@ -100,7 +100,7 @@ function DocumentTitle() {
   useEffect(() => {
     const first = pathname.split("/").filter(Boolean)[0] ?? "";
     const sub = ROUTE_TITLE[first];
-    document.title = sub ? `${sub} · aierex` : "aierex";
+    document.title = sub ? `${sub} · Aierex` : "Aierex";
   }, [pathname]);
   return null;
 }

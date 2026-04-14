@@ -128,7 +128,7 @@ export default function LandingPage() {
       setContactMessage({
         type: "error",
         text:
-          "Sorry, the mail message couldn't be sent right now, please email us on hello@xpertt.in instead, that always works",
+          "Sorry, the mail message couldn't be sent right now, please email us on hello@aierex.com instead, that always works",
       });
     }
     setContactLoading(false);
@@ -422,7 +422,7 @@ export default function LandingPage() {
               What is {PLATFORM_NAME}?
             </summary>
             <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
-              {PLATFORM_NAME} is an AI information browser: publishers share desks (knowledge, experience, and curated
+              {PLATFORM_NAME} is an AI expertise browser: publishers share desks (knowledge, experience, and curated
               information), subscribers explore with grounded AI, and community discussions add transparency—unlike a
               generic web browser or a single-purpose chatbot.
             </p>
@@ -447,7 +447,7 @@ export default function LandingPage() {
           <a href="/#contact" className="tb-inline-link text-muted-foreground underline underline-offset-2">
             Contact us
           </a>
-          {" "}or email hello@xpertt.in.
+          {" "}or email hello@aierex.com.
         </p>
       </section>
 

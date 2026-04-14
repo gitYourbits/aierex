@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS core_billing_wallets (
     purchased_credits_used INT NOT NULL DEFAULT 0,
     trial_credits_daily INT NOT NULL DEFAULT 15,
     trial_credits_used_today INT NOT NULL DEFAULT 0,
-    trial_credits_reset_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    trial_credits_reset_date DATE NOT NULL DEFAULT ((NOW() AT TIME ZONE 'UTC')::date),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

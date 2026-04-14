@@ -24,14 +24,14 @@ This project uses environment variables to configure adapters and embeddings.
 
 ## Landing contact form (SMTP)
 
-Used by `POST /api/public/contact`. When `EXPERTEASE_SMTP_HOST`, `EXPERTEASE_SMTP_USER`, and `EXPERTEASE_SMTP_PASSWORD` are set (and `EXPERTEASE_SMTP_FROM` is set or defaults to the SMTP user), submissions are sent as email to `EXPERTEASE_CONTACT_TO` (default `hello@xpertt.in`). If SMTP is not configured or sending fails, the API still returns HTTP 200 with `{"ok": false, "message": "..."}` so the client can show a fallback.
+Used by `POST /api/public/contact`. When `EXPERTEASE_SMTP_HOST`, `EXPERTEASE_SMTP_USER`, and `EXPERTEASE_SMTP_PASSWORD` are set (and `EXPERTEASE_SMTP_FROM` is set or defaults to the SMTP user), submissions are sent as email to `EXPERTEASE_CONTACT_TO` (default `hello@aierex.com`). If SMTP is not configured or sending fails, the API still returns HTTP 200 with `{"ok": false, "message": "..."}` so the client can show a fallback.
 
 - `EXPERTEASE_SMTP_HOST`: SMTP server hostname.
 - `EXPERTEASE_SMTP_PORT`: Port (default `587`; use `465` with `EXPERTEASE_SMTP_USE_SSL=true` if your provider requires implicit TLS).
 - `EXPERTEASE_SMTP_USER`: SMTP auth username (often the full mailbox address).
 - `EXPERTEASE_SMTP_PASSWORD`: SMTP password or app password.
 - `EXPERTEASE_SMTP_FROM`: Envelope/from address (defaults to `EXPERTEASE_SMTP_USER` when empty).
-- `EXPERTEASE_CONTACT_TO`: Inbox that receives contact form messages (default `hello@xpertt.in`).
+- `EXPERTEASE_CONTACT_TO`: Inbox that receives contact form messages (default `hello@aierex.com`).
 - `EXPERTEASE_SMTP_USE_TLS`: Use STARTTLS after connect (default `true`).
 - `EXPERTEASE_SMTP_USE_SSL`: Use SMTP_SSL instead of plain SMTP (default `false`).
 

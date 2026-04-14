@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { Knowledgebase } from "@/types";
 import { TrustBadge } from "@/components/shared/TrustBadge";
 import { ConfidenceMeter } from "@/components/shared/ConfidenceMeter";
-import { FileText, Zap, Clock, Eye } from "lucide-react";
+import { FileText, Clock, Eye } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
 import { AvatarOrInitial } from "@/components/shared/AvatarOrInitial";
@@ -117,10 +117,6 @@ export function KbStudioCard({
           {kb.doc_count} docs
         </span>
         <span className="flex items-center gap-1.5">
-          <Zap className="h-3.5 w-3.5 shrink-0" />
-          {kb.query_count.toLocaleString()} queries
-        </span>
-        <span className="flex items-center gap-1.5">
           <Eye className="h-3.5 w-3.5 shrink-0" />
           {(kb.unique_view_count ?? 0).toLocaleString()} views
         </span>
@@ -176,17 +172,17 @@ export function KbStudioCard({
       )}
     >
       {isHorizontal ? (
-        <div className="flex min-h-0 min-w-0 flex-row items-center gap-3 sm:gap-5">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 sm:gap-2.5">{bodyBlock}</div>
-          <div className="relative aspect-video w-[9.5rem] shrink-0 overflow-hidden rounded-xl bg-muted/35 sm:w-[11rem] md:w-[12rem]">
+        <div className="flex min-h-0 min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
+          <div className="relative order-first aspect-[16/9] w-full shrink-0 overflow-hidden rounded-xl bg-muted/35 sm:order-last sm:w-[11.5rem] sm:aspect-[4/3] md:w-[13rem] lg:w-[14rem]">
             {thumb ? (
-              <img src={thumb} alt="" className="h-full w-full object-cover" loading="lazy" />
+              <img src={thumb} alt="" className="h-full w-full object-cover object-center" loading="lazy" />
             ) : (
-              <div className="flex h-full min-h-[5.25rem] w-full items-center justify-center text-muted-foreground/35">
+              <div className="flex h-full min-h-[6.25rem] w-full items-center justify-center text-muted-foreground/35 sm:min-h-[7rem]">
                 <FileText className="h-8 w-8 sm:h-9 sm:w-9" aria-hidden />
               </div>
             )}
           </div>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 sm:gap-2.5">{bodyBlock}</div>
         </div>
       ) : (
         <>

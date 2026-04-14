@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { BookOpen, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/lib/theme";
 import { useAuth } from "@/hooks/useAuth";
@@ -26,11 +26,22 @@ export function PublicSiteHeader({ variant = "solid" }: { variant?: HeaderVarian
         <Link
           to="/"
           className={cn(
-            "inline-flex shrink-0 items-center gap-2 font-medium tracking-[-0.02em] text-foreground",
+            "inline-flex shrink-0 items-center gap-2.5 font-medium tracking-[-0.02em] text-foreground",
             variant === "blend" ? "text-[15px]" : "text-[13px]",
           )}
         >
-          <BookOpen className={cn("opacity-90", variant === "blend" ? "h-[18px] w-[18px]" : "h-[17px] w-[17px]")} aria-hidden />
+          <img
+            src="/aierex_icon.png"
+            alt=""
+            aria-hidden
+            className={cn(
+              "shrink-0 object-contain opacity-95",
+              isDark ? "invert brightness-110" : "",
+              variant === "blend"
+                ? "h-12 w-12 sm:h-[3.25rem] sm:w-[3.25rem]"
+                : "h-11 w-11 sm:h-12 sm:w-12",
+            )}
+          />
           {PLATFORM_NAME}
         </Link>
         <nav className="hidden min-w-0 items-center gap-1 sm:flex sm:gap-2" aria-label="Site">

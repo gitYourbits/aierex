@@ -5,12 +5,14 @@ import { Badge } from "@/components/ui/badge";
 import { billingService } from "@/services/billingService";
 import type { BillingPlan } from "@/types";
 import { Coins, CreditCard, Sparkles } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 export default function BillingPlansPage() {
   const [plans, setPlans] = useState<BillingPlan[]>([]);
   const [rules, setRules] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [simulationMode, setSimulationMode] = useState(false);
 
   useEffect(() => {
     billingService
@@ -18,6 +20,7 @@ export default function BillingPlansPage() {
       .then((res) => {
         setPlans(res.plans || []);
         setRules(res.spend_rules_public || {});
+        setSimulationMode(Boolean(res.billing_mode?.simulation_mode));
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load billing plans."))
       .finally(() => setLoading(false));
@@ -33,6 +36,12 @@ export default function BillingPlansPage() {
           Reader billing is credit-based. Credits are consumed on desk-linked assistant chat requests in the current phase.
         </p>
       </div>
+      {simulationMode ? (
+        <Alert>
+          <AlertTitle>Beta simulation mode</AlertTitle>
+          <AlertDescription>Monetization logic is running in simulation while credits are shown as unlimited so all users can experience the full platform.</AlertDescription>
+        </Alert>
+      ) : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

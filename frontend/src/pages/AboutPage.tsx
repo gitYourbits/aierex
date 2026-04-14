@@ -25,7 +25,7 @@ export default function AboutPage() {
         <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:scroll-mt-24 prose-headings:font-medium prose-headings:tracking-tight prose-p:text-muted-foreground prose-p:leading-relaxed prose-li:text-muted-foreground prose-strong:text-foreground">
           <h2 id="what">What {PLATFORM_NAME} is</h2>
           <p>
-            {PLATFORM_NAME} is an <strong>AI information browser</strong>: a place to discover publisher-maintained{' '}
+            {PLATFORM_NAME} is an <strong>AI expertise browser</strong>: a place to discover publisher-maintained{' '}
             <strong>desks</strong> (collections of material you can open and query), follow publishers you trust, and take
             part in open conversations. Answers are meant to cite sources and reflect publisher reputation—not to invent
             facts from the open web.
@@ -166,8 +166,8 @@ export default function AboutPage() {
           <h2 id="contact">Contact</h2>
           <p>
             Email{" "}
-            <a href="mailto:hello@xpertt.in" className="text-foreground underline-offset-4 hover:underline">
-              hello@xpertt.in
+            <a href="mailto:hello@aierex.com" className="text-foreground underline-offset-4 hover:underline">
+              hello@aierex.com
             </a>
             , or use the contact section on the{" "}
             <Link to="/" className="text-foreground underline-offset-4 hover:underline">

@@ -7,6 +7,7 @@ import { billingService } from "@/services/billingService";
 import type { BillingPurchaseLot, BillingQuote, BillingWallet } from "@/types";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 export default function BillingCreditsPage() {
   const { toast } = useToast();
@@ -18,6 +19,8 @@ export default function BillingCreditsPage() {
   const [quote, setQuote] = useState<BillingQuote | null>(null);
   const [busyQuote, setBusyQuote] = useState(false);
   const [busyIntent, setBusyIntent] = useState(false);
+  const [showInfinite, setShowInfinite] = useState(false);
+  const [betaMessage, setBetaMessage] = useState<string>("");
 
   const load = () =>
     billingService
@@ -25,6 +28,8 @@ export default function BillingCreditsPage() {
       .then((res) => {
         setWallet(res.wallet);
         setLots(res.purchase_lots || []);
+        setShowInfinite(Boolean(res.display?.show_infinite_credits));
+        setBetaMessage(String(res.display?.beta_message || ""));
       })
       .finally(() => setLoading(false));
 
@@ -33,10 +38,10 @@ export default function BillingCreditsPage() {
   }, []);
 
   const purchasedPct = useMemo(() => {
-    if (!wallet) return 0;
+    if (!wallet || showInfinite) return 0;
     const denom = Math.max(1, wallet.purchased_total);
     return Math.min(100, Math.round((wallet.purchased_used / denom) * 100));
-  }, [wallet]);
+  }, [wallet, showInfinite]);
 
   const requestQuote = async () => {
     const n = Math.max(1, Number(creditsToBuy || 0));
@@ -71,26 +76,36 @@ export default function BillingCreditsPage() {
         <h1 className="text-2xl md:text-3xl font-medium tracking-tight">Credits</h1>
         <p className="text-sm text-muted-foreground mt-2">Buy credits, monitor balance, and review credit purchase history.</p>
       </div>
+      {showInfinite ? (
+        <Alert>
+          <AlertTitle>Beta simulation mode</AlertTitle>
+          <AlertDescription>{betaMessage || "Credits are displayed as unlimited during beta while spend and earnings analytics continue in simulation mode."}</AlertDescription>
+        </Alert>
+      ) : null}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card>
           <CardHeader>
             <CardDescription>Purchased credits available</CardDescription>
-            <CardTitle className="text-3xl tabular-nums">{wallet?.purchased_available ?? 0}</CardTitle>
+            <CardTitle className="text-3xl tabular-nums">{showInfinite ? "∞" : (wallet?.purchased_available ?? 0)}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             <Progress value={purchasedPct} />
-            <p className="text-xs text-muted-foreground">{wallet?.purchased_used ?? 0} used of {wallet?.purchased_total ?? 0}</p>
+            <p className="text-xs text-muted-foreground">
+              {showInfinite ? `${wallet?.purchased_used ?? 0} simulated spend · unlimited credits in beta` : `${wallet?.purchased_used ?? 0} used of ${wallet?.purchased_total ?? 0}`}
+            </p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader>
             <CardDescription>Information desks trial</CardDescription>
-            <CardTitle className="text-3xl tabular-nums">{wallet?.trial_available_today ?? 0}</CardTitle>
+            <CardTitle className="text-3xl tabular-nums">{showInfinite ? "∞" : (wallet?.trial_available_today ?? 0)}</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-xs text-muted-foreground">
-              {wallet?.trial_used_today ?? 0} used of {wallet?.trial_daily ?? 0}, resets on {wallet?.trial_reset_date ?? "—"}.
+              {showInfinite
+                ? "Unlimited in beta simulation mode."
+                : `${wallet?.trial_used_today ?? 0} used of ${wallet?.trial_daily ?? 0}, resets on ${wallet?.trial_reset_date ?? "—"}.`}
             </p>
           </CardContent>
         </Card>

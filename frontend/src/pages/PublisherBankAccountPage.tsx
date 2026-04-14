@@ -5,7 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { billingService } from "@/services/billingService";
-import type { PayoutProfile } from "@/types";
+import type { PayoutProfile, PublisherWithdrawalRow } from "@/types";
 import { useToast } from "@/hooks/use-toast";
 
 export default function PublisherBankAccountPage() {
@@ -13,12 +13,21 @@ export default function PublisherBankAccountPage() {
   const [profile, setProfile] = useState<PayoutProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [withdrawals, setWithdrawals] = useState<PublisherWithdrawalRow[]>([]);
+  const [withdrawalsMessage, setWithdrawalsMessage] = useState("Loading withdrawal history...");
 
   useEffect(() => {
     billingService
       .getPayoutProfile()
       .then(setProfile)
       .finally(() => setLoading(false));
+    billingService
+      .getPublisherWithdrawals()
+      .then((res) => {
+        setWithdrawals(res.rows || []);
+        setWithdrawalsMessage(res.message || "Withdrawals history integration is in progress.");
+      })
+      .catch(() => setWithdrawalsMessage("Withdrawals history will appear here once payout rails are connected."));
   }, []);
 
   const onSave = async () => {
@@ -87,6 +96,33 @@ export default function PublisherBankAccountPage() {
             <Textarea rows={4} value={profile.notes} onChange={(e) => setProfile({ ...profile, notes: e.target.value })} />
           </div>
           <Button onClick={onSave} disabled={saving}>{saving ? "Saving..." : "Save bank details"}</Button>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Withdrawal history</CardTitle>
+          <CardDescription>
+            Integrable placeholder for payout rails and transfer events. This section is production-ready for live data binding later.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {withdrawals.length === 0 ? (
+            <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+              {withdrawalsMessage}
+            </div>
+          ) : (
+            withdrawals.map((row) => (
+              <div key={row.withdrawal_id} className="rounded-md border p-3 text-sm flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-medium">${(row.amount_cents / 100).toFixed(2)} · {row.currency}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Requested {new Date(row.requested_at).toLocaleString()} {row.reference ? `· Ref ${row.reference}` : ""}
+                  </p>
+                </div>
+                <p className="text-xs rounded-full border px-2 py-0.5 uppercase tracking-wide text-muted-foreground">{row.status}</p>
+              </div>
+            ))
+          )}
         </CardContent>
       </Card>
     </div>

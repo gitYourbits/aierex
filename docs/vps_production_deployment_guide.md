@@ -112,6 +112,9 @@ Edit `.env.production.backend` for production values:
 - Set real `OPENAI_API_KEY` only if LLM paths are desired
 - Set state file path to persistent location, e.g. `/app/.runtime/expertease_state.json`
 - Set trust sqlite path similarly, e.g. `/app/.runtime/expertease_trust.db`
+- Billing mode toggle:
+  - `EXPERTEASE_BILLING_ENFORCE_CHAT_CREDITS=true` -> **live enforcement mode** (insufficient credits can block billable chat requests).
+  - `EXPERTEASE_BILLING_ENFORCE_CHAT_CREDITS=false` -> **beta simulation mode** (chat is not blocked for insufficiency; monetization ledgers and dashboards still compute simulated spend/earnings; credits are displayed as unlimited in UI).
 
 Create runtime directory:
 
@@ -497,6 +500,12 @@ Frontend checks:
 - Login/signup flows
 - Create KB, upload doc, query, thread, trust pages
 
+Billing checks:
+- Open Billing -> Plans/Credits/Usage and confirm expected mode banner:
+  - Enforcement `true`: normal finite balances and enforcement behavior.
+  - Enforcement `false`: simulation banner + unlimited credit display (`∞`) while usage rows still accumulate.
+- If testing publisher flows, open Publisher -> Earnings and confirm beta dummy notice appears.
+
 ---
 
 ## 10) Redeploy / update procedure
@@ -587,6 +596,10 @@ Keep retention policy (e.g. 7 daily, 4 weekly, 3 monthly) and test restore at le
 
 - Security posture, authz, uploads, LLM risks, and OpenAPI exposure: **`docs/security_reference.md`**.
 - `SKIP` in migrations is normal after first apply (tracked in `schema_migrations`).
+- Billing foundation migrations currently include:
+  - `0007_billing_and_earnings.sql` (billing/earnings tables and baseline).
+  - `0008_billing_wallet_utc_reset.sql` (normalizes wallet trial reset behavior to UTC day boundaries for existing environments).
+- Keep `python scripts/run_migrations.py` in every deploy so new schema changes (including billing) are applied safely in order.
 - To fully reset DB data (not schema history), use `scripts/sql/reset_postgres_app_data.sql`.
 - To truly re-run migrations from scratch, use a new empty DB (or wipe Postgres volume) then run migrations.
 - **Option A** requires the Compose profile **`bundled-postgres`** (§4 / §8). **Option B** must **not** use that profile or the `postgres` service — one placement only.

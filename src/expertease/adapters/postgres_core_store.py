@@ -247,7 +247,7 @@ class PostgresCoreStore:
                         purchased_credits_used INT NOT NULL DEFAULT 0,
                         trial_credits_daily INT NOT NULL DEFAULT 15,
                         trial_credits_used_today INT NOT NULL DEFAULT 0,
-                        trial_credits_reset_date DATE NOT NULL DEFAULT CURRENT_DATE,
+                        trial_credits_reset_date DATE NOT NULL DEFAULT ((NOW() AT TIME ZONE 'UTC')::date),
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     );
                     """
@@ -1157,7 +1157,7 @@ class PostgresCoreStore:
                     INSERT INTO core_billing_wallets (
                         user_id, purchased_credits, purchased_credits_used, trial_credits_daily,
                         trial_credits_used_today, trial_credits_reset_date, updated_at
-                    ) VALUES (%s, 0, 0, %s, 0, CURRENT_DATE, NOW())
+                    ) VALUES (%s, 0, 0, %s, 0, ((NOW() AT TIME ZONE 'UTC')::date), NOW())
                     ON CONFLICT (user_id) DO NOTHING;
                     """,
                     (user_id, max(1, int(trial_credits_daily))),
@@ -1165,8 +1165,8 @@ class PostgresCoreStore:
                 cur.execute(
                     """
                     UPDATE core_billing_wallets
-                    SET trial_credits_used_today = CASE WHEN trial_credits_reset_date <> CURRENT_DATE THEN 0 ELSE trial_credits_used_today END,
-                        trial_credits_reset_date = CASE WHEN trial_credits_reset_date <> CURRENT_DATE THEN CURRENT_DATE ELSE trial_credits_reset_date END,
+                    SET trial_credits_used_today = CASE WHEN trial_credits_reset_date <> ((NOW() AT TIME ZONE 'UTC')::date) THEN 0 ELSE trial_credits_used_today END,
+                        trial_credits_reset_date = CASE WHEN trial_credits_reset_date <> ((NOW() AT TIME ZONE 'UTC')::date) THEN ((NOW() AT TIME ZONE 'UTC')::date) ELSE trial_credits_reset_date END,
                         updated_at = NOW()
                     WHERE user_id = %s
                     """,

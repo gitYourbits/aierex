@@ -11,10 +11,10 @@ from typing import NamedTuple
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_CONTACT_TO = "hello@xpertt.in"
+DEFAULT_CONTACT_TO = "hello@aierex.com"
 
 CONTACT_MAIL_FAILURE_MESSAGE = (
-    "Sorry, the mail message couldn't be sent right now, please email us on hello@xpertt.in instead, that always works"
+    "Sorry, the mail message couldn't be sent right now, please email us on hello@aierex.com instead, that always works"
 )
 
 CONTACT_MAIL_SUCCESS_MESSAGE = "Thanks! We'll get back to you soon."

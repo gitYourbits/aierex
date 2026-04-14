@@ -63,4 +63,4 @@ The platform’s APIs may support **enterprise integrations** later via a planne
 
 ## Support
 
-Contact: hello@xpertt.in — see public site footer for current links.
+Contact: hello@aierex.com — see public site footer for current links.

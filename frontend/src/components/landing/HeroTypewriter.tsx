@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 /** Rotating hero lines; last word gets accent (deep green in light, deep blue in dark). */
 const PHRASES = [
-  "World's First AI Information Browser!",
+  "World's First AI Expertise Browser!",
   "Browse knowledge, experience, and insight—not generic noise!",
   "Publishers share desks; seekers subscribe and learn!",
   "New AI-era browsing for what actually matters!",

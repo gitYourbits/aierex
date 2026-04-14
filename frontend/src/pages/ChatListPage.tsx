@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { chatService } from "@/services/chatService";
 import { useInvalidateChatsList } from "@/hooks/queries/chats";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
+import { authService } from "@/services/authService";
 import type { Knowledgebase, KBDocument } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +21,10 @@ export default function ChatListPage() {
   const [docScope, setDocScope] = useState<"all" | "specific">("all");
   const [selectedDocId, setSelectedDocId] = useState<string>("");
   const [title, setTitle] = useState("");
+  const [deskSearch, setDeskSearch] = useState("");
   const kbFromQuery = searchParams.get("kb") ?? "";
+  const user = authService.getCurrentUser();
+  const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
 
   useEffect(() => {
     setSelectedKb(kbFromQuery);
@@ -45,8 +49,21 @@ export default function ChatListPage() {
       setLoading(true);
       setError(null);
       try {
-        const kbList = await knowledgebaseService.list();
-        if (!cancelled) setKbs(kbList);
+        const [tenantKbs, feedKbs] = await Promise.all([
+          knowledgebaseService.list().catch(() => [] as Knowledgebase[]),
+          knowledgebaseService.feed().catch(() => [] as Knowledgebase[]),
+        ]);
+        if (!cancelled) {
+          // For authors/admins, list() can be tenant-scoped; merge with discovery feed to allow cross-platform linking.
+          const merged = new Map<string, Knowledgebase>();
+          for (const kb of [...tenantKbs, ...feedKbs]) {
+            const id = String(kb.kb_id || "").trim();
+            if (!id) continue;
+            merged.set(id, kb);
+          }
+          const rows = [...merged.values()].sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+          setKbs(rows);
+        }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load desks.");
       } finally {
@@ -58,6 +75,16 @@ export default function ChatListPage() {
       cancelled = true;
     };
   }, []);
+
+  const filteredKbs = useMemo(() => {
+    const q = deskSearch.trim().toLowerCase();
+    if (!q) return kbs;
+    return kbs.filter((kb) =>
+      `${kb.name || ""} ${kb.owner_name || ""} ${kb.domain || ""} ${(kb.tags || []).join(" ")}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [kbs, deskSearch]);
 
   const createChat = async () => {
     try {
@@ -109,18 +136,29 @@ export default function ChatListPage() {
                 {kbs.find((kb) => kb.kb_id === selectedKb)?.name ?? selectedKb}
               </div>
             ) : (
-              <select
-                className="w-full h-9 rounded-md border bg-background px-3 py-2 text-sm"
-                value={selectedKb}
-                onChange={(e) => setSelectedKb(e.target.value)}
-              >
-                <option value="">Choose desk</option>
-                {kbs.map((kb) => (
-                  <option key={kb.kb_id} value={kb.kb_id}>
-                    {kb.name}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-2">
+                <Input
+                  value={deskSearch}
+                  onChange={(e) => setDeskSearch(e.target.value)}
+                  placeholder="Search desks by name, publisher, or domain..."
+                  className="h-9"
+                />
+                <select
+                  className="w-full h-9 rounded-md border bg-background px-3 py-2 text-sm"
+                  value={selectedKb}
+                  onChange={(e) => setSelectedKb(e.target.value)}
+                >
+                  <option value="">Choose desk</option>
+                  {filteredKbs.map((kb) => (
+                    <option key={kb.kb_id} value={kb.kb_id}>
+                      {kb.name}{normalizedRole === "author" || normalizedRole === "admin" ? ` · ${kb.owner_name || "Publisher"}` : ""}
+                    </option>
+                  ))}
+                </select>
+                {!loading && filteredKbs.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No desks match your search.</p>
+                ) : null}
+              </div>
             )}
           </div>
         </div>

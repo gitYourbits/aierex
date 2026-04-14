@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavigateFunction, useNavigate, useParams } from "react-router-dom";
 import { chatService } from "@/services/chatService";
+import { billingService } from "@/services/billingService";
 import type { ChatMessage, ChatRoom, CitationRetrievalDetail } from "@/types";
 import { threadService } from "@/services/threadService";
 import { Button } from "@/components/ui/button";
-import { Send, MessageSquare, FileSearch } from "lucide-react";
+import { Send, MessageSquare, FileSearch, Wallet } from "lucide-react";
 import { CitationRetrievalDialog } from "@/components/shared/CitationRetrievalDialog";
 import { cn } from "@/lib/utils";
 import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
@@ -40,7 +41,7 @@ function ChatAssistantTurn({
     <>
       <AssistantMarkdown
         content={message.content}
-        className="text-sm"
+        className="text-[13px] leading-[1.65] [&_p]:my-2 [&_ul]:my-2 [&_ol]:my-2 [&_li]:my-1.5 [&_blockquote]:my-2"
         enableCitationAnchors={hasAnchors}
         onCitationAnchorClick={hasAnchors ? openCitation : undefined}
       />
@@ -96,6 +97,9 @@ export default function ChatRoomPage() {
   const [sending, setSending] = useState(false);
   const [sendPhase, setSendPhase] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [billingNotice, setBillingNotice] = useState<string | null>(null);
+  const [canSendByCredits, setCanSendByCredits] = useState(true);
+  const [readinessLoading, setReadinessLoading] = useState(false);
   const lastTurnRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useScrollbarReveal<HTMLDivElement>();
 
@@ -127,8 +131,41 @@ export default function ChatRoomPage() {
     lastTurnRef.current?.scrollIntoView({ block: "end", behavior: "auto" });
   }, [messages]);
 
+  useEffect(() => {
+    if (!chat?.chat_id || !query.trim()) {
+      setBillingNotice(null);
+      setCanSendByCredits(true);
+      return;
+    }
+    let cancelled = false;
+    setReadinessLoading(true);
+    const handle = window.setTimeout(() => {
+      void billingService
+        .getQueryReadiness({ chat_id: chat.chat_id, query: query.trim() })
+        .then((res) => {
+          if (cancelled) return;
+          const isPaidChat = res.desk_type === "paid";
+          setCanSendByCredits(Boolean(res.can_send));
+          setBillingNotice(!res.can_send && isPaidChat ? (res.message || "Credits are low. Please recharge to continue.") : null);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setCanSendByCredits(true);
+          setBillingNotice(null);
+        })
+        .finally(() => {
+          if (!cancelled) setReadinessLoading(false);
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(handle);
+    };
+  }, [chat?.chat_id, query]);
+
   const sendQuery = async () => {
     if (!chat || !query.trim() || sending) return;
+    if (!canSendByCredits) return;
     setSending(true);
     setSendPhase(null);
     setError(null);
@@ -208,6 +245,29 @@ export default function ChatRoomPage() {
           {error}
         </div>
       )}
+      {billingNotice ? (
+        <div className="mx-auto mt-3 w-full max-w-5xl px-4 sm:px-6">
+          <div className="rounded-xl border border-amber-300/40 bg-amber-50/60 px-4 py-3 dark:bg-amber-950/20">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-amber-900 dark:text-amber-200 flex items-center gap-2">
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
+                    <Wallet className="h-3.5 w-3.5" />
+                  </span>
+                  Credits are low for this paid desk.
+                </p>
+                <p className="mt-1 text-xs text-amber-800/90 dark:text-amber-200/90">
+                  {billingNotice}
+                </p>
+              </div>
+              <Button size="sm" variant="outline" className="gap-1.5 border-amber-300/60 bg-background/80" onClick={() => navigate("/billing/credits")}>
+                <Wallet className="h-4 w-4" />
+                Recharge
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <div
         ref={messagesContainerRef}
@@ -232,10 +292,10 @@ export default function ChatRoomPage() {
               >
                 <div
                   className={cn(
-                    "rounded-2xl px-4 py-3 max-w-[85%] shadow-sm",
+                    "rounded-2xl px-4 py-3 max-w-[92%] shadow-sm",
                     message.role === "user"
                       ? "bg-primary text-primary-foreground rounded-br-md"
-                      : "bg-card border rounded-bl-md",
+                      : "bg-transparent border-0 shadow-none rounded-none px-0 py-0",
                   )}
                 >
                   <p className="text-xs font-medium opacity-80 mb-0.5">
@@ -288,7 +348,7 @@ export default function ChatRoomPage() {
           />
           <Button
             onClick={sendQuery}
-            disabled={!query.trim() || sending}
+            disabled={!query.trim() || sending || readinessLoading || !canSendByCredits}
             className="shrink-0 gap-1.5 self-end"
           >
             <Send className="h-4 w-4" />

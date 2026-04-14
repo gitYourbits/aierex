@@ -2,10 +2,12 @@ import { apiClient } from "./apiClient";
 import type {
   BillingPlan,
   BillingPurchaseLot,
+  BillingQueryReadiness,
   BillingQuote,
   BillingUsageSummary,
   BillingWallet,
   PayoutProfile,
+  PublisherWithdrawalsResponse,
   PublisherEarningsResponse,
 } from "@/types";
 
@@ -18,6 +20,7 @@ export const billingService = {
     plans: BillingPlan[];
     spend_rules_public: Record<string, unknown>;
     checkout: { status: string; message?: string };
+    billing_mode?: { enforcement_enabled: boolean; simulation_mode: boolean };
   }> => {
     ensureBackend();
     return apiClient.get("/billing/plans");
@@ -26,6 +29,7 @@ export const billingService = {
     wallet: BillingWallet;
     purchase_lots: BillingPurchaseLot[];
     checkout: { status: string };
+    display?: { show_infinite_credits: boolean; beta_message?: string };
   }> => {
     ensureBackend();
     return apiClient.get("/billing/credits");
@@ -41,6 +45,10 @@ export const billingService = {
   getUsage: async (): Promise<BillingUsageSummary> => {
     ensureBackend();
     return apiClient.get("/billing/usage");
+  },
+  getQueryReadiness: async (body: { chat_id: string; query: string }): Promise<BillingQueryReadiness> => {
+    ensureBackend();
+    return apiClient.post("/billing/query-readiness", body);
   },
   getPublisherEarnings: async (): Promise<PublisherEarningsResponse> => {
     ensureBackend();
@@ -60,5 +68,9 @@ export const billingService = {
   }): Promise<PayoutProfile> => {
     ensureBackend();
     return apiClient.patch("/publisher/payout-profile", body);
+  },
+  getPublisherWithdrawals: async (): Promise<PublisherWithdrawalsResponse> => {
+    ensureBackend();
+    return apiClient.get("/publisher/withdrawals");
   },
 };

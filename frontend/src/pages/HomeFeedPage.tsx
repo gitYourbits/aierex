@@ -345,7 +345,7 @@ export default function HomeFeedPage() {
   }
 
   return (
-    <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-4">
+    <div className="px-5 py-4 md:px-9 md:py-6 lg:px-12 max-w-5xl xl:max-w-6xl mx-auto space-y-4">
       <h1 className="text-xl font-medium">Home Feed</h1>
 
       <div
@@ -457,7 +457,7 @@ export default function HomeFeedPage() {
                       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <p className="text-[11px] text-muted-foreground order-last sm:order-none">
                           {kb.domain || "General"} · {kb.owner_name || "Publisher"} · {formatDate(kb.updated_at)}
-                          {typeof kb.query_count === "number" ? ` · ${kb.query_count.toLocaleString()} queries` : null} · Trust{" "}
+                          {" "}· Trust{" "}
                           {(trustNorm * 100).toFixed(0)}
                         </p>
                         <div className="flex flex-wrap items-center gap-3">

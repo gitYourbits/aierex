@@ -25,23 +25,25 @@ class DeterministicQueryRouter:
         self,
         *,
         query_text: str,
+        intent_query_text: Optional[str] = None,
         docs: List[Dict[str, Any]],
         explicit_doc_ids: Optional[List[str]] = None,
         recent_messages: Optional[List[Dict[str, Any]]] = None,
     ) -> RoutedQuery:
         q_norm = (query_text or "").strip().lower()
+        intent_text = (intent_query_text or query_text or "").strip()
         recent_user_msgs = [m for m in (recent_messages or []) if str(m.get("role", "")) == "user"]
         rethink_streak = False
         if len(recent_user_msgs) >= 2:
             rethink_streak = all(detect_rethink_signal(str(x.get("content", ""))) for x in recent_user_msgs[-2:])
-        if detect_rethink_signal(query_text) or rethink_streak:
+        if detect_rethink_signal(intent_text) or rethink_streak:
             # Memory-first path, retriever optional depending on explicit ask.
             if any(tok in q_norm for tok in ("new evidence", "from docs", "search docs", "retrieve")):
                 return RoutedQuery(route="memory_plus_retrieve", payload={"reason": "rethink_with_retrieval_hint"})
             return RoutedQuery(route="memory_only_rethink", payload={"reason": "rethink_signal"})
 
         intent = self._pageindex.detect_intent(
-            query_text,
+            intent_text,
             explicit_doc_ids=explicit_doc_ids,
             catalog_doc_count=len(docs),
         )

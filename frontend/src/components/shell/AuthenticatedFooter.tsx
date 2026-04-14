@@ -30,7 +30,7 @@ export function AuthenticatedFooter() {
         <div className="space-y-2">
           <p className="text-xs font-medium text-foreground">Account</p>
           <Link to="/settings" className="block text-muted-foreground hover:text-foreground transition-colors">Settings</Link>
-          <a href="mailto:hello@xpertt.in" className="block text-muted-foreground hover:text-foreground transition-colors">Contact</a>
+          <a href="mailto:hello@aierex.com" className="block text-muted-foreground hover:text-foreground transition-colors">Contact</a>
         </div>
       </div>
     </footer>

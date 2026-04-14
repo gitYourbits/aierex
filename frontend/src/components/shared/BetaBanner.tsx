@@ -9,7 +9,7 @@ type BetaBannerProps = {
 };
 
 const BETA_COPY =
-  "Beta. Some UI areas are placeholders or simplified, but core journeys and logical flows run against the live backend end-to-end.";
+  "The platform is in Beta phase. If you find Aierex valuable, please support us so we can launch as soon as possible.";
 
 /**
  * Beta line — warning-colored text only; optional larger type on marketing pages.

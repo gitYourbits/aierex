@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, BookOpen, Database, FileText, Zap, Users, Shield } from "lucide-react";
+import { ArrowLeft, Database, FileText, Zap, Users, Shield, MessageCircleMore, CheckCircle2 } from "lucide-react";
 import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSubline";
 import type { Knowledgebase } from "@/types";
 import { SkeletonList } from "@/components/shared/StateComponents";
@@ -8,6 +8,7 @@ import { publicAuthorService, type PublicAuthorProfile } from "@/services/public
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { PLATFORM_NAME } from "@/constants/branding";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
+import { Button } from "@/components/ui/button";
 
 export default function PublicAuthorPage() {
   const { author_id } = useParams<{ author_id: string }>();
@@ -106,6 +107,12 @@ export default function PublicAuthorPage() {
     .slice(0, 2)
     .toUpperCase();
 
+  const openConsultPrompt = () => {
+    window.alert(
+      "You can consult the publishers in-person if their work available on the platform isn't enough to get your answers. The feature is coming soon...",
+    );
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b border-border">
@@ -144,6 +151,18 @@ export default function PublicAuthorPage() {
                 <p className="text-xs text-muted-foreground mt-2">{profile.location}</p>
               ) : null}
               <p className="text-xs text-muted-foreground mt-2">Public publisher profile</p>
+              <div className="mt-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-2 border-blue-400/45 bg-blue-500/10 text-blue-700 hover:bg-blue-500/15 hover:text-blue-800 dark:border-emerald-400/45 dark:bg-emerald-500/12 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200"
+                  onClick={openConsultPrompt}
+                >
+                  <MessageCircleMore className="h-4 w-4" />
+                  Consult
+                </Button>
+              </div>
             </div>
           </div>
         </div>
@@ -204,26 +223,61 @@ export default function PublicAuthorPage() {
             <p className="text-sm text-muted-foreground">No public desks listed yet.</p>
           ) : (
             <div className="space-y-3">
-              {kbs.map((kb) => (
+              {kbs.map((kb) => {
+                const docs = Number(kb.doc_count ?? 0);
+                const trust = Number(kb.trust_score ?? 0);
+                const coverUrl = resolveMediaUrl(kb.thumbnail_url);
+                const ownerAvatar = resolveMediaUrl(kb.owner_avatar_url);
+                return (
                 <button
                   key={kb.kb_id}
                   type="button"
                   onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)}
-                  className="w-full rounded-xl border border-border bg-card p-4 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex items-center gap-3"
+                  className="w-full rounded-xl border border-border bg-card p-4 sm:p-5 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors"
                 >
-                  <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                    <BookOpen className="h-5 w-5 text-primary" />
+                  <div className="flex gap-4 items-start">
+                    <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-lg border border-border bg-muted/30 overflow-hidden shadow-sm shrink-0">
+                      {coverUrl ? (
+                        <img src={coverUrl} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="h-full w-full flex items-center justify-center text-muted-foreground text-xs font-medium">
+                          Desk
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Knowledge desk</p>
+                          <p className="font-medium text-foreground text-[15px]">{kb.name}</p>
+                        </div>
+                        <span className="text-xs rounded-full border px-2 py-0.5 text-muted-foreground">{kb.domain || "General"}</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed border-l-2 border-primary/25 pl-2">
+                        {kb.description || "No description provided yet."}
+                      </p>
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <div className="h-6 w-6 rounded-full border border-border/70 bg-card ring-1 ring-background overflow-hidden">
+                          {ownerAvatar ? (
+                            <img src={ownerAvatar} alt="" className="h-full w-full object-cover" />
+                          ) : (
+                            <div className="h-full w-full flex items-center justify-center text-[10px] font-medium">
+                              {initials.slice(0, 1)}
+                            </div>
+                          )}
+                        </div>
+                        <span className="line-clamp-1">{kb.owner_name || profile.name}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <span className="inline-flex items-center gap-1"><FileText className="h-3.5 w-3.5" /> {docs} docs</span>
+                        <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5" /> Trust {trust}/100</span>
+                      </div>
+                    </div>
+                    <span className="text-xs font-medium text-primary shrink-0 self-center">View</span>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium truncate text-foreground">{kb.name}</p>
-                    <p className="text-sm text-muted-foreground line-clamp-1">{kb.description || kb.domain}</p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {kb.doc_count ?? 0} docs · {kb.query_count ?? 0} queries
-                    </p>
-                  </div>
-                  <span className="text-xs font-medium text-primary shrink-0">View</span>
                 </button>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

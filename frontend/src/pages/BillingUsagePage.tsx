@@ -5,6 +5,7 @@ import { SkeletonList } from "@/components/shared/StateComponents";
 import { billingService } from "@/services/billingService";
 import type { BillingUsageSummary } from "@/types";
 import { ResponsiveContainer, Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 export default function BillingUsagePage() {
   const [data, setData] = useState<BillingUsageSummary | null>(null);
@@ -38,6 +39,12 @@ export default function BillingUsagePage() {
           Usage progress is shown as percentage to make credit tracking easier.
         </p>
       </div>
+      {data?.progress.simulation_mode ? (
+        <Alert>
+          <AlertTitle>Beta simulation mode</AlertTitle>
+          <AlertDescription>Credit limits are unlimited during beta, and this page continues to track simulated spend and allocation behavior.</AlertDescription>
+        </Alert>
+      ) : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <Card>
         <CardHeader>
@@ -47,7 +54,7 @@ export default function BillingUsagePage() {
         <CardContent className="space-y-2">
           <Progress value={data?.progress.usage_percent ?? 0} />
           <p className="text-xs text-muted-foreground">
-            {data?.progress.spent_credits ?? 0} credits spent of {data?.progress.total_purchased_credits ?? 0} purchased.
+            {data?.progress.spent_credits ?? 0} credits spent of {data?.progress.display_total ?? (data?.progress.total_purchased_credits ?? 0)} purchased.
           </p>
         </CardContent>
       </Card>

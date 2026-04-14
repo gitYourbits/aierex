@@ -69,6 +69,7 @@ export default function KBDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadQueueCount, setUploadQueueCount] = useState(0);
   const [subscribed, setSubscribed] = useState(false);
   const [subscriptionBusy, setSubscriptionBusy] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
@@ -79,6 +80,7 @@ export default function KBDetailPage() {
   const [voteBusy, setVoteBusy] = useState(false);
   const indexPollStallWarnedRef = useRef(false);
   const thumbFileRef = useRef<HTMLInputElement>(null);
+  const docFileRef = useRef<HTMLInputElement>(null);
   const [thumbBusy, setThumbBusy] = useState(false);
 
   const normalizedRoleForPoll = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
@@ -188,7 +190,8 @@ export default function KBDetailPage() {
 
   useEffect(() => {
     const normalizedRole = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
-    if (normalizedRole !== "reader" || !kb) {
+    const canSubscribe = normalizedRole === "reader" || normalizedRole === "author" || normalizedRole === "admin";
+    if (!canSubscribe || !kb || String(kb.owner_id ?? "") === String(user.user_id ?? "")) {
       setSubscribed(false);
       return;
     }
@@ -238,22 +241,44 @@ export default function KBDetailPage() {
     }
   };
 
-  const handleDrop = async (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (!file || !kb_id) return;
+  const uploadDocumentFiles = async (files: File[]) => {
+    if (!kb_id || files.length === 0) return;
     setUploading(true);
+    setUploadQueueCount(files.length);
+    const uploaded: KBDocument[] = [];
+    const failures: string[] = [];
     try {
-      const doc = await knowledgebaseService.uploadDocument(kb_id, file);
-      setDocs((prev) => [doc, ...prev]);
-      if (doc.status === "queued" || doc.ingestion_mode === "async") {
+      for (const file of files) {
+        try {
+          const doc = await knowledgebaseService.uploadDocument(kb_id, file);
+          uploaded.push(doc);
+        } catch (err) {
+          failures.push(err instanceof Error ? `${file.name}: ${err.message}` : `${file.name}: upload failed`);
+        } finally {
+          setUploadQueueCount((prev) => Math.max(0, prev - 1));
+        }
+      }
+      if (uploaded.length > 0) {
+        setDocs((prev) => [...uploaded, ...prev]);
+      }
+      if (uploaded.some((doc) => doc.status === "queued" || doc.ingestion_mode === "async")) {
         toast({
-          title: "Upload received",
+          title: uploaded.length > 1 ? "Uploads received" : "Upload received",
           description: "Queued for background indexing. Status updates automatically when the worker finishes.",
         });
-      } else {
-        toast({ title: "Upload complete", description: `${doc.title} is indexed and ready.` });
+      }
+      if (uploaded.length === 1 && uploaded[0] && uploaded[0].status === "indexed") {
+        toast({ title: "Upload complete", description: `${uploaded[0].title} is indexed and ready.` });
+      }
+      if (uploaded.length > 1 && failures.length === 0) {
+        toast({ title: "Batch upload complete", description: `${uploaded.length} documents uploaded successfully.` });
+      }
+      if (failures.length > 0) {
+        toast({
+          title: uploaded.length > 0 ? "Some files could not be uploaded" : "Upload failed",
+          description: failures[0],
+          variant: "destructive",
+        });
       }
     } catch (err) {
       toast({
@@ -263,7 +288,20 @@ export default function KBDetailPage() {
       });
     } finally {
       setUploading(false);
+      setUploadQueueCount(0);
     }
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    await uploadDocumentFiles(Array.from(e.dataTransfer.files || []));
+  };
+
+  const onDocFilesSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    await uploadDocumentFiles(files);
   };
 
   const castVote = async (value: "up" | "down" | "neutral") => {
@@ -309,7 +347,8 @@ export default function KBDetailPage() {
     return null;
   }
   const toggleSubscription = async () => {
-    if (normalizedRole !== "reader" || subscriptionBusy) {
+    const canSubscribe = normalizedRole === "reader" || normalizedRole === "author" || normalizedRole === "admin";
+    if (!canSubscribe || subscriptionBusy || userId === ownerId) {
       return;
     }
     setSubscriptionBusy(true);
@@ -401,15 +440,15 @@ export default function KBDetailPage() {
         </button>
         <div className="flex items-start justify-between flex-wrap gap-4">
           <div className="flex items-start gap-4 min-w-0">
-            {authorView && (
-              <div className="flex flex-col items-center gap-2 shrink-0">
-                <div className="h-16 w-16 rounded-lg border border-border bg-muted/30 overflow-hidden shadow-inner flex items-center justify-center text-muted-foreground/40">
-                  {resolveMediaUrl(kb.thumbnail_url) ? (
-                    <img src={resolveMediaUrl(kb.thumbnail_url)} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <FileText className="h-7 w-7" aria-hidden />
-                  )}
-                </div>
+            <div className="flex flex-col items-center gap-2 shrink-0">
+              <div className="h-16 w-16 rounded-lg border border-border bg-muted/30 overflow-hidden shadow-inner flex items-center justify-center text-muted-foreground/40">
+                {resolveMediaUrl(kb.thumbnail_url) ? (
+                  <img src={resolveMediaUrl(kb.thumbnail_url)} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <FileText className="h-7 w-7" aria-hidden />
+                )}
+              </div>
+              {authorView && (
                 <input
                   ref={thumbFileRef}
                   type="file"
@@ -417,6 +456,8 @@ export default function KBDetailPage() {
                   className="hidden"
                   onChange={onKbThumbnailSelected}
                 />
+              )}
+              {authorView && (
                 <div className="flex flex-col gap-1 w-full min-w-[7.5rem]">
                   <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" disabled={thumbBusy} onClick={() => thumbFileRef.current?.click()}>
                     {thumbBusy ? "…" : "Cover image"}
@@ -427,8 +468,8 @@ export default function KBDetailPage() {
                     </Button>
                   )}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
             <div className="min-w-0">
             <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-2xl font-medium text-foreground">{kb.name}</h1>
@@ -443,7 +484,7 @@ export default function KBDetailPage() {
             </div>
           </div>
           <div className="flex gap-2 flex-wrap">
-            {normalizedRole === "reader" && (
+            {(normalizedRole === "reader" || normalizedRole === "author" || normalizedRole === "admin") && userId !== ownerId && (
               <Button variant={subscribed ? "outline" : "secondary"} onClick={toggleSubscription} disabled={subscriptionBusy}>
                 {subscribed ? "Subscribed" : "Subscribe"}
               </Button>
@@ -603,22 +644,33 @@ export default function KBDetailPage() {
               onDrop={handleDrop}
               onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
               onDragLeave={() => setDragOver(false)}
+              onClick={() => !uploading && docFileRef.current?.click()}
               className={cn(
-                "border-2 border-dashed rounded-xl p-8 text-center transition-colors",
+                "border-2 border-dashed rounded-xl p-8 text-center transition-colors cursor-pointer",
                 dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/40"
               )}
             >
+              <input
+                ref={docFileRef}
+                type="file"
+                multiple
+                accept=".pdf,.doc,.docx,.txt,.csv,.md"
+                className="hidden"
+                onChange={onDocFilesSelected}
+              />
               {uploading ? (
                 <div className="flex flex-col items-center gap-2">
                   <Loader2 className="h-8 w-8 text-primary animate-spin" />
                   <p className="text-sm font-medium">Uploading…</p>
-                  <p className="text-xs text-muted-foreground">Indexing may continue in the background.</p>
+                  <p className="text-xs text-muted-foreground">
+                    {uploadQueueCount > 0 ? `${uploadQueueCount} file(s) remaining in queue.` : "Indexing may continue in the background."}
+                  </p>
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-2">
                   <Upload className="h-8 w-8 text-muted-foreground" />
-                  <p className="text-sm font-medium">Drag & drop files here</p>
-                  <p className="text-xs text-muted-foreground">Supports PDF, DOCX, TXT, CSV</p>
+                  <p className="text-sm font-medium">Drag & drop files here or click to pick from device</p>
+                  <p className="text-xs text-muted-foreground">Supports multiple files (PDF, DOCX, TXT, CSV, MD). Uploaded sequentially.</p>
                 </div>
               )}
             </div>

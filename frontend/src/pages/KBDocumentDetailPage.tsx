@@ -8,6 +8,34 @@ import { SkeletonList } from "@/components/shared/StateComponents";
 import { ArrowLeft, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+function prettifyExtractedText(raw: string): string[] {
+  const src = String(raw || "").replace(/\r\n/g, "\n").trim();
+  if (!src) return [];
+  const lines = src.split("\n").map((line) => line.trim()).filter(Boolean);
+  const out: string[] = [];
+  let buf: string[] = [];
+  const flush = () => {
+    if (!buf.length) return;
+    out.push(buf.join(" ").replace(/\s{2,}/g, " ").trim());
+    buf = [];
+  };
+  for (const line of lines) {
+    const looksHeading = /^[A-Z0-9\s\-()'".,:/&]{4,}$/.test(line) && line.length <= 120;
+    const looksSectionStart = /^(section|article|clause|whereas|recitals?)\b/i.test(line);
+    if (looksHeading || looksSectionStart) {
+      flush();
+      out.push(line);
+      continue;
+    }
+    buf.push(line.replace(/^[\-*]\s+/, ""));
+    const endsSentence = /[.!?;:"]$/.test(line);
+    const longEnough = buf.join(" ").length >= 180;
+    if (endsSentence || longEnough) flush();
+  }
+  flush();
+  return out.filter(Boolean);
+}
+
 export default function KBDocumentDetailPage() {
   const { kb_id, doc_id } = useParams<{ kb_id: string; doc_id: string }>();
   const navigate = useNavigate();
@@ -56,6 +84,9 @@ export default function KBDocumentDetailPage() {
     };
   }, [kb_id, doc_id]);
 
+  const body = (detail?.extracted_text || "").trim();
+  const prettyParagraphs = useMemo(() => prettifyExtractedText(body), [body]);
+
   if (!kb_id || !doc_id) {
     return (
       <div className="p-6 max-w-3xl mx-auto">
@@ -90,7 +121,6 @@ export default function KBDocumentDetailPage() {
 
   const kb = detail.kb;
   const snippet = (detail.summary || detail.description || "").trim();
-  const body = (detail.extracted_text || "").trim();
   const metaParts = [
     (detail.file_type ?? "file").toUpperCase(),
     `${Math.max(1, detail.file_size_kb)} KB`,
@@ -99,7 +129,7 @@ export default function KBDocumentDetailPage() {
   ].filter(Boolean);
 
   return (
-    <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-6 pb-12">
+    <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6 pb-12">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" size="sm" className="gap-1.5 -ml-2" asChild>
           <Link to={backHref}>
@@ -151,12 +181,20 @@ export default function KBDocumentDetailPage() {
         </div>
         <div
           className={cn(
-            "px-4 py-4 md:px-6 md:py-5 text-sm text-foreground leading-relaxed max-h-[min(70vh,48rem)] overflow-y-auto",
-            "whitespace-pre-wrap break-words font-mono",
+            "px-5 py-5 md:px-7 md:py-6 text-[13px] text-foreground leading-[1.6] max-h-[min(74vh,56rem)] overflow-y-auto",
+            "break-words",
           )}
         >
-          {body || (
-            <p className="text-muted-foreground font-sans">
+          {prettyParagraphs.length > 0 ? (
+            <div className="space-y-3">
+              {prettyParagraphs.map((paragraph, idx) => (
+                <p key={`${idx}-${paragraph.slice(0, 24)}`} className="text-foreground/95 indent-4">
+                  {paragraph}
+                </p>
+              ))}
+            </div>
+          ) : (
+            <p className="text-muted-foreground">
               No extractable text is available for this file yet. If indexing is still running, try again shortly.
             </p>
           )}

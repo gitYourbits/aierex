@@ -183,6 +183,11 @@ def _billing_enforce_chat_credits() -> bool:
     return _env_true("EXPERTEASE_BILLING_ENFORCE_CHAT_CREDITS", default=False)
 
 
+def _billing_simulation_mode() -> bool:
+    # Beta simulation mode: debit/earnings ledgers continue, but credit insufficiency is not enforced.
+    return not _billing_enforce_chat_credits()
+
+
 def _billing_tokens_per_credit() -> int:
     return max(1000, int(os.getenv("EXPERTEASE_BILLING_TOKENS_PER_CREDIT", "1200") or 1200))
 
@@ -308,7 +313,9 @@ def _trust_discovery_author_rows(runtime: "WebApiState") -> List[Dict[str, Any]]
                 "last_active": str(kb.get("last_activity", now)),
             }
         ent = by_oid[oid]
-        ent["doc_count"] = int(ent["doc_count"]) + int(kb.get("doc_count", 0))
+        kid = str(kb.get("kb_id", "") or "").strip()
+        doc_n = len(runtime.documents.get(kid, [])) if kid else 0
+        ent["doc_count"] = int(ent["doc_count"]) + int(doc_n)
         ent["desk_count"] = int(ent.get("desk_count", 0)) + 1
         la = str(kb.get("last_activity", now))
         if la > str(ent.get("last_active", "")):
@@ -632,6 +639,11 @@ class BillingPayoutProfileBody(BaseModel):
     notes: str = Field(default="", max_length=1000)
 
 
+class BillingQueryReadinessBody(BaseModel):
+    chat_id: str = Field(..., min_length=1, max_length=120)
+    query: str = Field(..., min_length=1, max_length=20000)
+
+
 @dataclass
 class WebApiState:
     service: ExperteaseService
@@ -682,6 +694,7 @@ class WebApiState:
     billing_usage_debits: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     billing_publisher_earnings: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     billing_payout_profiles: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    billing_publisher_withdrawals: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
 
 
 def _sync_categories_state(runtime: WebApiState) -> None:
@@ -1031,8 +1044,7 @@ def _apply_billing_debit_for_query(
     Debits credits for paid knowledge-desk assistant usage.
     Returns ledger row when debit occurred, else None.
     """
-    if not _billing_enforce_chat_credits():
-        return None
+    simulation_mode = _billing_simulation_mode()
     # Initial phase monetization: only desk-linked chat requests are billable.
     if not str(chat_id or "").strip():
         return None
@@ -1049,29 +1061,36 @@ def _apply_billing_debit_for_query(
     credits_needed = max(1, credits_for_tokens(int(total_tokens), _billing_tokens_per_credit()))
     wallet = _billing_get_wallet(runtime, uid)
     source = "purchased"
+    trial_to_use = 0
+    purchased_to_use = 0
     if info_demo:
-        if wallet.trial_credits_available_today < credits_needed:
+        trial_to_use = min(int(wallet.trial_credits_available_today), int(credits_needed))
+        purchased_to_use = max(0, int(credits_needed) - int(trial_to_use))
+        if (not simulation_mode) and purchased_to_use > 0 and wallet.purchased_credits_available < purchased_to_use:
             raise HTTPException(
                 status_code=402,
                 detail=(
-                    "Daily trial credits for information desks are exhausted. "
-                    "Please come back tomorrow or use your own publisher subscriptions once billing launches."
+                    "Your daily trial credits are low and purchased credits are also insufficient. "
+                    "Please recharge from Billing > Credits to continue."
                 ),
             )
-        wallet = _billing_update_wallet_balances(
-            runtime,
-            user_id=uid,
-            trial_used_delta=credits_needed,
-            trial_credits_daily=_billing_trial_daily_credits(),
-        )
-        source = "trial"
+        if not simulation_mode:
+            wallet = _billing_update_wallet_balances(
+                runtime,
+                user_id=uid,
+                trial_used_delta=int(trial_to_use),
+                purchased_used_delta=int(purchased_to_use),
+                trial_credits_daily=_billing_trial_daily_credits(),
+            )
+        source = "mixed" if trial_to_use > 0 and purchased_to_use > 0 else ("trial" if trial_to_use > 0 else "purchased")
     else:
-        if wallet.purchased_credits_available < credits_needed:
+        if (not simulation_mode) and wallet.purchased_credits_available < credits_needed:
             raise HTTPException(
                 status_code=402,
                 detail="Insufficient credits for this request. Please add credits from Billing > Credits.",
             )
-        wallet = _billing_update_wallet_balances(runtime, user_id=uid, purchased_used_delta=credits_needed)
+        if not simulation_mode:
+            wallet = _billing_update_wallet_balances(runtime, user_id=uid, purchased_used_delta=credits_needed)
         source = "purchased"
     owner_user_id = str(kb.get("owner_id", "")).strip() or None
     debit_row = _billing_add_usage_debit(
@@ -1091,8 +1110,11 @@ def _apply_billing_debit_for_query(
             "total_tokens": int(total_tokens),
             "idempotency_key": f"{uid}:{query_id}:{kb_id}",
             "metadata": {
-                "wallet_purchased_available": wallet.purchased_credits_available,
+                "wallet_purchased_available": ("infinite" if simulation_mode else wallet.purchased_credits_available),
                 "wallet_trial_available_today": wallet.trial_credits_available_today,
+                "trial_credits_debited": int(trial_to_use),
+                "purchased_credits_debited": int(credits_needed if not info_demo else purchased_to_use),
+                "billing_mode": ("beta_simulation" if simulation_mode else "live"),
             },
         },
     )
@@ -1144,6 +1166,85 @@ def _apply_billing_debit_for_query(
         for row in settled:
             _billing_add_publisher_earning(runtime, {"earning_id": _billing_new_id("earn"), **row})
     return debit_row
+
+
+def _estimate_query_tokens_for_billing(text: str) -> int:
+    return max(120, len(str(text or "").split()) * 4)
+
+
+def _billing_query_readiness(
+    runtime: "WebApiState",
+    *,
+    principal: Dict[str, str],
+    chat_id: Optional[str],
+    scoped_kbs: List[str],
+    query_text: str,
+) -> Dict[str, Any]:
+    simulation_mode = _billing_simulation_mode()
+    if simulation_mode:
+        return {
+            "enforced": False,
+            "can_send": True,
+            "simulation_mode": True,
+            "message": "Beta simulation mode is active. Credits are shown as unlimited while spend and earnings analytics continue.",
+        }
+    uid = str(principal.get("user_id", "")).strip()
+    if not uid:
+        return {"enforced": True, "can_send": True}
+    if not str(chat_id or "").strip():
+        return {"enforced": True, "can_send": True}
+    if not scoped_kbs:
+        return {"enforced": True, "can_send": True}
+    kb_id = str((scoped_kbs or [""])[0]).strip()
+    kb = runtime.kb_records.get(kb_id) or {}
+    if not kb_id or not kb:
+        return {"enforced": True, "can_send": True}
+    tokens_est = _estimate_query_tokens_for_billing(query_text)
+    credits_needed = max(1, credits_for_tokens(int(tokens_est), _billing_tokens_per_credit()))
+    wallet = _billing_get_wallet(runtime, uid)
+    info_demo = _kb_is_information_demo(kb)
+    if info_demo:
+        trial_cover = min(int(wallet.trial_credits_available_today), int(credits_needed))
+        purchase_needed = max(0, int(credits_needed) - int(trial_cover))
+        can_send = purchase_needed <= int(wallet.purchased_credits_available)
+        message = (
+            "Trial credits are running low for this information desk. Please recharge to continue."
+            if not can_send
+            else "This information desk will use trial credits first and purchased credits if needed."
+        )
+        return {
+            "enforced": True,
+            "can_send": bool(can_send),
+            "simulation_mode": False,
+            "desk_type": "information",
+            "kb_id": kb_id,
+            "estimated_tokens": int(tokens_est),
+            "estimated_credits_needed": int(credits_needed),
+            "trial_credits_available_today": int(wallet.trial_credits_available_today),
+            "purchased_credits_available": int(wallet.purchased_credits_available),
+            "trial_credits_will_use": int(trial_cover),
+            "purchased_credits_will_use": int(purchase_needed),
+            "message": message,
+        }
+    can_send = int(wallet.purchased_credits_available) >= int(credits_needed)
+    return {
+        "enforced": True,
+        "can_send": bool(can_send),
+        "simulation_mode": False,
+        "desk_type": "paid",
+        "kb_id": kb_id,
+        "estimated_tokens": int(tokens_est),
+        "estimated_credits_needed": int(credits_needed),
+        "trial_credits_available_today": int(wallet.trial_credits_available_today),
+        "purchased_credits_available": int(wallet.purchased_credits_available),
+        "trial_credits_will_use": 0,
+        "purchased_credits_will_use": int(credits_needed),
+        "message": (
+            "Your credits are low for this paid desk. Please recharge to avail the service."
+            if not can_send
+            else "You have enough credits for this request."
+        ),
+    }
 
 
 def _emit_webhook_event(
@@ -1710,6 +1811,10 @@ def _annotate_kb_for_reader(
     is_platform_trending: bool = False,
 ) -> Dict[str, Any]:
     row = dict(kb)
+    kb_id = str(kb.get("kb_id", "") or "").strip()
+    # Keep public/feed card doc counts consistent with the current document store.
+    if kb_id:
+        row["doc_count"] = int(len(runtime.documents.get(kb_id, [])))
     oid = str(kb.get("owner_id", "") or "").strip()
     owner_u = runtime.users.get(oid) if oid else None
     if owner_u:
@@ -2406,6 +2511,33 @@ def _build_chat_context_block(
         f"session.last_query={_truncate_text(str(memory['session'].get('last_query', '')), max_chars=120)}",
         f"kb.recent_queries={len(memory['kb'].get('recent_queries', []))}",
     ]
+    desk_context_lines: List[str] = []
+    if chat:
+        kb_id = str(chat.get("kb_id", "")).strip()
+        kb = state.kb_records.get(kb_id, {}) if kb_id else {}
+        owner_id = str(kb.get("owner_id", "")).strip() if kb else ""
+        owner = state.users.get(owner_id, {}) if owner_id else {}
+        desk_context_lines = [
+            f"desk.kb_id={kb_id or 'none'}",
+            f"desk.name={_truncate_text(str(kb.get('name', '') or ''), max_chars=160) if kb else '(unknown)'}",
+            f"desk.domain={_truncate_text(str(kb.get('domain', '') or ''), max_chars=80) if kb else '(unknown)'}",
+            f"desk.tags={','.join([str(t) for t in (kb.get('tags') or [])][:8]) if kb else ''}",
+            f"desk.owner_name={_truncate_text(str(owner.get('name', '') or ''), max_chars=120) if owner else '(unknown)'}",
+            f"desk.owner_role={str(owner.get('role', '') or '').strip() or '(unknown)'}",
+        ]
+    current_uid = str(principal.get("user_id", "")).strip()
+    current_user = state.users.get(current_uid, {}) if current_uid else {}
+    user_context_lines = [
+        f"user.user_id={current_uid or 'none'}",
+        f"user.name={_truncate_text(str(current_user.get('name', '') or ''), max_chars=120) if current_user else '(unknown)'}",
+        f"user.role={str(principal.get('role', '') or '').strip() or '(unknown)'}",
+        f"user.tenant_id={str(principal.get('tenant_id', '') or '').strip() or '(unknown)'}",
+    ]
+    platform_context_lines = [
+        "platform.name=aierex",
+        "platform.scope=desk-linked grounded assistant for uploaded organizational knowledge",
+        "platform.behavior=prioritize desk context and cited document-grounded answers over generic responses",
+    ]
     policy_lines = [
         f"assistant_mode={policy_hints.get('assistant_mode', 'core-rag')}",
         f"tone={policy_hints.get('tone', 'default')}",
@@ -2434,6 +2566,12 @@ def _build_chat_context_block(
         + ("\n".join(f"- {item}" for item in cross_lines) if cross_lines else "- none")
         + "\nSession / KB memory snapshot:\n"
         + "\n".join(f"- {item}" for item in memory_lines)
+        + "\nDesk context:\n"
+        + ("\n".join(f"- {item}" for item in desk_context_lines) if desk_context_lines else "- none")
+        + "\nCurrent user context:\n"
+        + "\n".join(f"- {item}" for item in user_context_lines)
+        + "\nPlatform context:\n"
+        + "\n".join(f"- {item}" for item in platform_context_lines)
     )
     context_text = _truncate_text(assembled, max_chars=budget_chars)
     return {
@@ -2696,6 +2834,8 @@ def _synthesize_with_openai(
 ) -> Dict[str, Any]:
     api_key = (os.getenv("OPENAI_API_KEY") or os.getenv("EXPERTEASE_OPENAI_API_KEY") or "").strip()
     enabled = _env_true("EXPERTEASE_ENABLE_LLM_SYNTHESIS", default=False)
+    if router_route in {"full_doc_summarize", "full_doc_rewrite", "doc_compare"} and api_key:
+        enabled = True
     if not enabled or not api_key:
         return {"answer": fallback_answer, "used": False, "model": "xpert-core"}
     model = os.getenv("EXPERTEASE_OPENAI_MODEL", "gpt-4.1-mini").strip() or "gpt-4.1-mini"
@@ -2806,6 +2946,7 @@ def _persist_runtime_state(state: WebApiState) -> None:
         "billing_usage_debits": state.billing_usage_debits,
         "billing_publisher_earnings": state.billing_publisher_earnings,
         "billing_payout_profiles": state.billing_payout_profiles,
+        "billing_publisher_withdrawals": state.billing_publisher_withdrawals,
     }
     os.makedirs(os.path.dirname(state.state_file) or ".", exist_ok=True)
     try:
@@ -2863,6 +3004,7 @@ def _load_runtime_state(state: WebApiState) -> bool:
     state.billing_usage_debits = dict(payload.get("billing_usage_debits", {}))
     state.billing_publisher_earnings = dict(payload.get("billing_publisher_earnings", {}))
     state.billing_payout_profiles = dict(payload.get("billing_payout_profiles", {}))
+    state.billing_publisher_withdrawals = dict(payload.get("billing_publisher_withdrawals", {}))
     for thread in payload.get("threads", []):
         thread_id = str(thread.get("thread_id", "")).strip()
         if not thread_id:
@@ -4442,7 +4584,7 @@ def create_app() -> FastAPI:
         if not user or not user.get("author_opted_in"):
             raise HTTPException(status_code=404, detail="Author profile not found")
         kbs = [kb for kb in runtime.kb_records.values() if str(kb.get("owner_id", "")) == user_id]
-        total_docs = sum(int(kb.get("doc_count", 0) or 0) for kb in kbs)
+        total_docs = sum(len(runtime.documents.get(str(kb.get("kb_id", "")), [])) for kb in kbs)
         total_queries = sum(int(kb.get("query_count", 0) or 0) for kb in kbs)
         subscribers = _subscriber_count_for_author(runtime, user_id)
         return {
@@ -5830,6 +5972,7 @@ def create_app() -> FastAPI:
             # Use refined retrieval surface (same as PageIndex/vector) so intents align with expanded follow-ups.
             routed_query = _QUERY_ROUTER.route(
                 query_text=text,
+                intent_query_text=body.query or text,
                 docs=candidate_docs,
                 explicit_doc_ids=scoped_docs,
                 recent_messages=runtime.chat_messages.get(str(chat.get("chat_id", "")), []) if chat else None,
@@ -6030,6 +6173,16 @@ def create_app() -> FastAPI:
             },
         )
         query_id = f"q-{uuid4().hex[:10]}"
+        estimated_tokens_for_billing = _estimate_query_tokens_for_billing(text)
+        readiness = _billing_query_readiness(
+            runtime,
+            principal=principal,
+            chat_id=(str(chat.get("chat_id")) if chat else None),
+            scoped_kbs=scoped_kbs,
+            query_text=text,
+        )
+        if readiness.get("enforced") and not readiness.get("can_send", True):
+            raise HTTPException(status_code=402, detail=str(readiness.get("message") or "Insufficient credits for this request."))
         _emit_core_query_progress(
             assistant_mode=assistant_mode,
             stage="planning",
@@ -6236,7 +6389,7 @@ def create_app() -> FastAPI:
                 "query_time_ms": 120,
                 "generated_at": _now_iso(),
                 "tone": tone or "default",
-                "tokens_used": max(120, len(text.split()) * 4),
+                "tokens_used": int(estimated_tokens_for_billing),
                 "assistant_mode": assistant_mode,
                 "memory_route": (
                     str(routed_query.route)
@@ -7492,6 +7645,10 @@ def create_app() -> FastAPI:
                 "tokens_per_credit": _billing_tokens_per_credit(),
             },
             "checkout": {"status": "coming_soon", "message": "Payment gateway integration is not connected yet."},
+            "billing_mode": {
+                "enforcement_enabled": _billing_enforce_chat_credits(),
+                "simulation_mode": _billing_simulation_mode(),
+            },
         }
 
     @app.get("/api/billing/credits")
@@ -7515,7 +7672,33 @@ def create_app() -> FastAPI:
             },
             "purchase_lots": lots,
             "checkout": {"status": "coming_soon"},
+            "display": {
+                "show_infinite_credits": _billing_simulation_mode(),
+                "beta_message": (
+                    "Beta simulation mode: credits are shown as unlimited so everyone can explore the platform. "
+                    "Usage and publisher earnings dashboards are still calculated from real simulated spend."
+                ),
+            },
         }
+
+    @app.post("/api/billing/query-readiness")
+    def billing_query_readiness(body: BillingQueryReadinessBody, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="billing.read")
+        chat = runtime.chat_rooms.get(body.chat_id)
+        if not chat or not _chat_visible_to(principal, chat):
+            raise HTTPException(status_code=404, detail="Chat not found")
+        scoped_kbs = [str(chat.get("kb_id", "")).strip()] if str(chat.get("kb_id", "")).strip() else []
+        out = _billing_query_readiness(
+            runtime,
+            principal=principal,
+            chat_id=str(chat.get("chat_id", "")),
+            scoped_kbs=scoped_kbs,
+            query_text=body.query,
+        )
+        out["chat_id"] = str(chat.get("chat_id", ""))
+        return out
 
     @app.post("/api/billing/credits/quote")
     def billing_quote(body: BillingQuoteBody, request: Request) -> Dict[str, Any]:
@@ -7561,6 +7744,7 @@ def create_app() -> FastAPI:
         wallet = _billing_get_wallet(runtime, uid)
         debits = _billing_list_usage_debits(runtime, user_id=uid, limit=2000)
         total_spent = sum(int(item.get("debit_credits") or 0) for item in debits)
+        simulation_mode = _billing_simulation_mode()
         denominator = max(1, int(wallet.purchased_credits or 0))
         usage_pct = round(min(100.0, (float(wallet.purchased_credits_used) / float(denominator)) * 100.0), 2)
         by_publisher: Dict[str, Dict[str, Any]] = {}
@@ -7581,7 +7765,13 @@ def create_app() -> FastAPI:
         top_publishers = sorted(by_publisher.values(), key=lambda r: int(r.get("credits", 0)), reverse=True)
         top_kbs = sorted(by_kb.values(), key=lambda r: int(r.get("credits", 0)), reverse=True)
         return {
-            "progress": {"usage_percent": usage_pct, "spent_credits": total_spent, "total_purchased_credits": wallet.purchased_credits},
+            "progress": {
+                "usage_percent": usage_pct,
+                "spent_credits": total_spent,
+                "total_purchased_credits": wallet.purchased_credits,
+                "simulation_mode": simulation_mode,
+                "display_total": ("∞" if simulation_mode else str(int(wallet.purchased_credits or 0))),
+            },
             "by_publisher": top_publishers[:20],
             "by_content": top_kbs[:40],
             "recent_debits": debits[:120],
@@ -7615,6 +7805,7 @@ def create_app() -> FastAPI:
                 "When the platform launches, you will begin earning in this or a better model, "
                 "and 10-20% of your final beta dummy earnings will be awarded as a launch reward."
             ),
+            "simulation_mode": _billing_simulation_mode(),
         }
 
     @app.get("/api/publisher/payout-profile")
@@ -7660,6 +7851,28 @@ def create_app() -> FastAPI:
         row = _billing_upsert_payout_profile(runtime, publisher_user_id=uid, payload=payload)
         _persist_runtime_state(runtime)
         return row
+
+    @app.get("/api/publisher/withdrawals")
+    def publisher_withdrawals(request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="billing.read")
+        role = _canonical_role(str(principal.get("role", "")))
+        if role not in {"author", "admin"}:
+            raise HTTPException(status_code=403, detail="Withdrawal history is available for approved publishers only.")
+        uid = str(principal.get("user_id", ""))
+        rows = list(runtime.billing_publisher_withdrawals.get(uid, []))
+        rows.sort(key=lambda r: str(r.get("requested_at", "")), reverse=True)
+        total_cents = sum(int(r.get("amount_cents") or 0) for r in rows if str(r.get("status", "")).lower() in {"processing", "paid"})
+        return {
+            "summary": {
+                "total_withdrawn_usd": round(total_cents / 100.0, 2),
+                "request_count": len(rows),
+            },
+            "rows": rows[:200],
+            "status": "coming_soon",
+            "message": "Withdrawals history integration is in progress. Live rail settlement will appear here.",
+        }
 
     @app.get("/api/admin/billing/reconcile/{consumer_user_id}")
     def admin_reconcile_billing(consumer_user_id: str, request: Request) -> Dict[str, Any]:
