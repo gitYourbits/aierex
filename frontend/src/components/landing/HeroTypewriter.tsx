@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 
 /** Rotating hero lines; last word gets accent (deep green in light, deep blue in dark). */
 const PHRASES = [
-  "World's First AI Expertise Browser!",
-  "Browse knowledge, experience, and insight—not generic noise!",
-  "Publishers share desks; seekers subscribe and learn!",
+  "GPT is powerful, but ChatGPT is now old-fashioned!",
+  "Meet Aierex, the world's first AI Knowledge browser!",
+  "Browse knowledge, experience, and insight, not generic noise!",
+  "Experts and professionals share desks; seekers subscribe and learn!",
   "New AI-era browsing for what actually matters!",
-  "Your time saved—experts and learners both!",
+  "Your time saved for experts and learners alike!",
   "Community, trust, and grounded AI in one ecosystem!",
 ];
 

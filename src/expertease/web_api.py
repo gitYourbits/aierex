@@ -55,7 +55,7 @@ from expertease.billing_repo import (
 from expertease.adapters.pageindex_adapter import PageIndexAdapter
 from expertease.adapters.postgres_core_store import PostgresCoreStore
 from expertease.adapters.redis_queue import RedisJobQueue
-from expertease.adapters.ocr import HttpOcrProvider, LocalPaddleOcrProvider, LocalTesseractOcrProvider, OcrProvider
+from expertease.ocr_provider import build_ocr_provider
 
 from expertease.api import (
     ExperteaseService,
@@ -66,7 +66,7 @@ from expertease.api import (
     ThreadResolveRequest,
 )
 from expertease.core_rag_stack import create_indexed_core_rag_stack
-from expertease.impl import InMemoryLayeredMemoryStore
+from expertease.impl import InMemoryLayeredMemoryStore, IndexedKnowledgeBase
 from expertease.document_extract import extract_upload_text
 from expertease.core.query_router import DeterministicQueryRouter
 from expertease.core.prompt_contracts import (
@@ -206,26 +206,6 @@ def _billing_view_threshold_start() -> int:
 
 def _billing_view_threshold_step() -> int:
     return max(1, int(os.getenv("EXPERTEASE_BILLING_PUBLISHER_VIEWS_STEP", "100") or 100))
-
-
-def _ocr_enabled() -> bool:
-    return _env_true("EXPERTEASE_OCR_ENABLED", default=True)
-
-
-def _build_ocr_provider() -> Optional[OcrProvider]:
-    if not _ocr_enabled():
-        return None
-    provider = os.getenv("EXPERTEASE_OCR_PROVIDER", "local_ocr").strip().lower()
-    if provider == "none":
-        return None
-    if provider in {"http", "api"}:
-        endpoint = os.getenv("EXPERTEASE_OCR_ENDPOINT", "").strip()
-        if not endpoint:
-            return None
-        return HttpOcrProvider(endpoint=endpoint, api_key=os.getenv("EXPERTEASE_OCR_API_KEY"))
-    if provider == "paddle":
-        return LocalPaddleOcrProvider(language=os.getenv("EXPERTEASE_OCR_LANG", "en"))
-    return LocalTesseractOcrProvider(language=os.getenv("EXPERTEASE_OCR_LANG", "eng"))
 
 
 def _canonical_role(role: str) -> str:
@@ -540,6 +520,7 @@ class UpdateKbPatchBody(BaseModel):
     """Partial KB update (author-owned); vetted image URLs or cleared uploads."""
 
     thumbnail_url: Optional[str] = None
+    platform_unlisted: Optional[bool] = None
 
 
 class CreateThreadBody(BaseModel):
@@ -1640,6 +1621,8 @@ def _extract_interests_from_usage(usage_events: List[Dict[str, Any]], *, user_id
 
 
 def _kb_is_public(kb: Dict[str, Any]) -> bool:
+    if bool(kb.get("platform_unlisted")):
+        return False
     explicit_flag = kb.get("is_public")
     if explicit_flag is not None:
         return bool(explicit_flag)
@@ -1710,6 +1693,8 @@ def _kb_visible_to(state: "WebApiState", principal: Dict[str, str], kb: Dict[str
     owner = str(kb.get("owner_id", "")).strip()
     if uid and owner and uid == owner:
         return True
+    if bool(kb.get("platform_unlisted")):
+        return str(principal.get("role", "")) == "admin"
     if str(kb.get("tenant_id", "")) == str(principal.get("tenant_id", "")):
         return True
     if _kb_is_public(kb):
@@ -1729,7 +1714,15 @@ def _kb_manageable_by(principal: Dict[str, str], kb: Dict[str, Any]) -> bool:
     principal_user_id = str(principal.get("user_id", "")).strip()
     if principal_user_id and str(kb.get("owner_id", "")) == principal_user_id:
         return True
+    if bool(kb.get("platform_unlisted")):
+        return False
     return not principal_user_id and str(kb.get("tenant_id", "")) == str(principal.get("tenant_id", "")) and _role_can_write(principal["role"])
+
+
+def _purge_kb_document_from_index(runtime: "WebApiState", kb_id: str, doc_id: str) -> None:
+    kb = getattr(runtime.service, "kb", None)
+    if isinstance(kb, IndexedKnowledgeBase):
+        kb.purge_document_for_kb_doc(kb_id=str(kb_id).strip(), doc_id=str(doc_id).strip())
 
 
 def _get_visible_kb(runtime: "WebApiState", principal: Dict[str, str], kb_id: str) -> Dict[str, Any]:
@@ -4627,8 +4620,12 @@ def create_app() -> FastAPI:
         user = runtime.users.get(user_id)
         if not user or not user.get("author_opted_in"):
             raise HTTPException(status_code=404, detail="Author profile not found")
-        kbs = [kb for kb in runtime.kb_records.values() if str(kb.get("owner_id", "")) == user_id]
-        total_docs = sum(len(runtime.documents.get(str(kb.get("kb_id", "")), [])) for kb in kbs)
+        kbs = [
+            kb
+            for kb in runtime.kb_records.values()
+            if str(kb.get("owner_id", "")) == user_id and not bool(kb.get("platform_unlisted"))
+        ]
+        total_docs = sum(int(kb.get("doc_count", 0) or 0) for kb in kbs)
         total_queries = sum(int(kb.get("query_count", 0) or 0) for kb in kbs)
         subscribers = _subscriber_count_for_author(runtime, user_id)
         return {
@@ -4968,6 +4965,7 @@ def create_app() -> FastAPI:
             "updated_at": _now_iso(),
             "last_activity": _now_iso(),
             "thumbnail_url": "",
+            "platform_unlisted": False,
         }
         runtime.kb_records[kb_id] = payload
         runtime.documents[kb_id] = []
@@ -5015,6 +5013,8 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=403, detail="You cannot edit this knowledgebase")
         if body.thumbnail_url is not None:
             kb["thumbnail_url"] = _validate_public_image_url(body.thumbnail_url)
+        if body.platform_unlisted is not None:
+            kb["platform_unlisted"] = bool(body.platform_unlisted)
         kb["updated_at"] = _now_iso()
         _persist_runtime_state(runtime)
         return _annotate_kb_for_reader(runtime, principal, kb)
@@ -5121,6 +5121,45 @@ def create_app() -> FastAPI:
             except Exception:
                 logger.exception("Failed to read document row for detail kb_id=%s doc_id=%s", kb_id, doc_id)
         return _kb_document_detail_payload(doc, kb, content_type=row_ct, created_at=row_ca, updated_at=row_ua)
+
+    @app.delete("/api/knowledgebases/{kb_id}/documents/{doc_id}")
+    def delete_kb_document(kb_id: str, doc_id: str, request: Request) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=True)
+        _apply_rate_limit(runtime, request, bucket="kb.write")
+        kb = runtime.kb_records.get(kb_id)
+        if not kb:
+            raise HTTPException(status_code=404, detail="Knowledgebase not found")
+        if not _kb_manageable_by(principal, kb):
+            raise HTTPException(status_code=403, detail="You cannot delete documents from this knowledgebase")
+        wanted = str(doc_id).strip()
+        if runtime.core_store:
+            _merge_postgres_documents_into_runtime(runtime, [kb_id])
+        docs_list = list(runtime.documents.get(kb_id, []))
+        if not any(str(x.get("doc_id")) == wanted for x in docs_list):
+            raise HTTPException(status_code=404, detail="Document not found")
+        if runtime.core_store:
+            try:
+                runtime.core_store.delete_kb_document_cascade(kb_id=kb_id, doc_id=wanted)
+            except Exception:
+                logger.exception("delete_kb_document: postgres cascade failed kb_id=%s doc_id=%s", kb_id, wanted)
+                raise HTTPException(status_code=500, detail="Could not delete document from storage")
+        runtime.documents[kb_id] = [x for x in docs_list if str(x.get("doc_id")) != wanted]
+        kb["doc_count"] = len(runtime.documents[kb_id])
+        kb["updated_at"] = _now_iso()
+        kb["last_activity"] = _now_iso()
+        evs = runtime.ingestion_events.get(kb_id, [])
+        runtime.ingestion_events[kb_id] = [e for e in evs if str(e.get("doc_id", "")).strip() != wanted]
+        _purge_kb_document_from_index(runtime, kb_id, wanted)
+        _emit_usage(
+            runtime,
+            event_type="kb.document.deleted",
+            tenant_id=principal["tenant_id"],
+            actor_id=str(principal.get("user_id", "") or "api-user"),
+            metadata={"kb_id": kb_id, "doc_id": wanted},
+        )
+        _persist_runtime_state(runtime)
+        return {"ok": True, "doc_id": wanted, "kb_id": kb_id}
 
     @app.get("/api/knowledgebases/{kb_id}/documents/{doc_id}/diagnostics")
     def get_kb_doc_diagnostics(kb_id: str, doc_id: str, request: Request) -> Dict[str, Any]:
@@ -5266,14 +5305,6 @@ def create_app() -> FastAPI:
         )
         _apply_rate_limit(runtime, request, bucket="kb.write")
         raw = await file.read()
-        ocr_provider = _build_ocr_provider()
-        text = extract_upload_text(file.filename, raw, content_type=file.content_type, ocr_provider=ocr_provider)
-        extraction_status = "ok"
-        extracted_char_count = len(text or "")
-        if not text.strip():
-            text = f"Uploaded file {file.filename} (text extraction unavailable)."
-            extraction_status = "fallback_no_text"
-            extracted_char_count = 0
         doc_id = f"d-{uuid4().hex[:8]}"
         tenant_id = runtime.kb_records[kb_id]["tenant_id"]
         idempotency_key = (
@@ -5294,6 +5325,113 @@ def create_app() -> FastAPI:
                     "job_id": existing.job_id,
                     "message": "Duplicate upload request accepted; returning existing ingestion job.",
                 }
+
+        use_deferred_worker_pipeline = bool(
+            runtime.core_store and _async_ingestion_enabled() and runtime.ingestion_queue
+        )
+        if use_deferred_worker_pipeline:
+            ingested_at = _now_iso()
+            title = (file.filename or "uploaded").rsplit(".", 1)[0]
+            file_type = (file.filename or "txt").split(".")[-1]
+            file_size_kb = max(1, len(raw) // 1024)
+            bg_notice = "Extraction and indexing are running in the background."
+            job_id = f"job-{uuid4().hex[:12]}"
+            job_payload: Dict[str, Any] = {
+                "deferred_extraction": True,
+                "doc_id": doc_id,
+                "kb_id": kb_id,
+                "tenant_id": tenant_id,
+                "filename": str(file.filename or "uploaded"),
+                "content_type": file.content_type,
+                "source": f"kb:{kb_id};doc:{doc_id}",
+                "title": title,
+                "file_type": file_type,
+                "file_size_kb": file_size_kb,
+                "uploaded_at": ingested_at,
+            }
+            runtime.ingestion_events[kb_id].append(
+                {
+                    "event_id": f"e-{uuid4().hex[:8]}",
+                    "kb_id": kb_id,
+                    "doc_id": doc_id,
+                    "event_type": "queued",
+                    "message": f"Queued {file.filename} (deferred extraction; awaiting worker)",
+                    "created_at": _now_iso(),
+                }
+            )
+            runtime.core_store.upsert_document(
+                doc_id=doc_id,
+                kb_id=kb_id,
+                tenant_id=tenant_id,
+                filename=str(file.filename or "uploaded"),
+                content_type=file.content_type,
+                status="queued",
+                metadata={
+                    "title": title,
+                    "description": "",
+                    "summary": "",
+                    "file_type": file_type,
+                    "file_size_kb": file_size_kb,
+                    "uploaded_at": ingested_at,
+                },
+                extraction={
+                    "status": "pending",
+                    "char_count": 0,
+                    "warning": bg_notice,
+                    "extracted_text": "",
+                },
+                pageindex={},
+            )
+            runtime.core_store.set_document_pending_raw(doc_id=doc_id, raw=raw)
+            runtime.core_store.insert_ingestion_job(
+                job_id=job_id,
+                kb_id=kb_id,
+                tenant_id=tenant_id,
+                payload=job_payload,
+                status="queued",
+                idempotency_key=idempotency_key,
+            )
+            runtime.ingestion_queue.enqueue(
+                Job(
+                    job_id=job_id,
+                    payload=job_payload,
+                    idempotency_key=idempotency_key,
+                )
+            )
+            payload_out: Dict[str, Any] = {
+                "doc_id": doc_id,
+                "kb_id": kb_id,
+                "title": title,
+                "file_type": file_type,
+                "file_size_kb": file_size_kb,
+                "status": "queued",
+                "tags": [],
+                "ingested_at": ingested_at,
+                "extracted_text": "",
+                "extraction_status": "pending",
+                "extracted_char_count": 0,
+                "index_warning": bg_notice,
+                "pageindex": {},
+            }
+            runtime.documents[kb_id].append({**payload_out, "status": "queued", "job_id": job_id})
+            _emit_usage(
+                runtime,
+                event_type="ingest.document",
+                tenant_id=principal["tenant_id"],
+                actor_id="api-user",
+                metadata={"kb_id": kb_id, "doc_id": doc_id, "deferred_extraction": True},
+            )
+            _persist_runtime_state(runtime)
+            return {**payload_out, "job_id": job_id, "ingestion_mode": "async", "extraction_deferred": True}
+
+        ocr_provider = build_ocr_provider()
+        text = extract_upload_text(file.filename, raw, content_type=file.content_type, ocr_provider=ocr_provider)
+        extraction_status = "ok"
+        extracted_char_count = len(text or "")
+        if not text.strip():
+            text = f"Uploaded file {file.filename} (text extraction unavailable)."
+            extraction_status = "fallback_no_text"
+            extracted_char_count = 0
         runtime.ingestion_events[kb_id].append(
             {
                 "event_id": f"e-{uuid4().hex[:8]}",

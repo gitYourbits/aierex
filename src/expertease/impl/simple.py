@@ -725,6 +725,70 @@ class IndexedKnowledgeBase(KnowledgeBase):
             self.plan_invalidator.invalidate_for_kb_update()
 
     @staticmethod
+    def _source_head_for_match(source: Optional[str]) -> str:
+        if not source:
+            return ""
+        return str(source).split("|", 1)[0].strip()
+
+    def purge_document_for_kb_doc(self, *, kb_id: str, doc_id: str) -> int:
+        """Remove all indexed atoms (and side indexes) for ``kb:{kb_id};doc:{doc_id}`` sources."""
+        kid = str(kb_id or "").strip()
+        did = str(doc_id or "").strip()
+        if not kid or not did:
+            return 0
+        needle = f"kb:{kid};doc:{did}"
+        atom_store = self.atom_store
+        if not isinstance(atom_store, InMemoryAtomStore):
+            return 0
+        to_remove: List[str] = []
+        for aid in atom_store.list_ids():
+            atom = atom_store.get(aid)
+            if not atom:
+                continue
+            if self._source_head_for_match(atom.source) == needle:
+                to_remove.append(aid)
+        if not to_remove:
+            if self.metadata_store and isinstance(self.metadata_store, InMemoryMetadataStore):
+                self.metadata_store._documents.pop(did, None)
+            if self.plan_invalidator:
+                self.plan_invalidator.invalidate_for_kb_update()
+            return 0
+        removed = set(to_remove)
+        for aid in to_remove:
+            atom_store._atoms.pop(aid, None)
+        if isinstance(self.vector_index, InMemoryVectorIndex):
+            self.vector_index._atoms = [a for a in self.vector_index._atoms if a.atom_id not in removed]
+        if isinstance(self.category_index, InMemoryCategoryIndex):
+            for cat, ids in list(self.category_index._categories.items()):
+                kept = [i for i in ids if i not in removed]
+                if kept:
+                    self.category_index._categories[cat] = kept
+                else:
+                    self.category_index._categories.pop(cat, None)
+        if isinstance(self.temporal_index, InMemoryTemporalIndex):
+            for aid in removed:
+                self.temporal_index._timestamps.pop(aid, None)
+        if isinstance(self.graph_index, InMemoryGraphIndex):
+            for src, edges in list(self.graph_index._edges.items()):
+                if src in removed:
+                    self.graph_index._edges.pop(src, None)
+                    continue
+                filt = [e for e in edges if e.target_id not in removed]
+                if filt:
+                    self.graph_index._edges[src] = filt
+                else:
+                    self.graph_index._edges.pop(src, None)
+        for aid in removed:
+            self.trust_scores.pop(aid, None)
+        if self.metadata_store and isinstance(self.metadata_store, InMemoryMetadataStore):
+            self.metadata_store._documents.pop(did, None)
+            for aid in removed:
+                self.metadata_store._atoms.pop(aid, None)
+        if self.plan_invalidator:
+            self.plan_invalidator.invalidate_for_kb_update()
+        return len(removed)
+
+    @staticmethod
     def _tenant_from_source(source: Optional[str]) -> Optional[str]:
         if not source:
             return None

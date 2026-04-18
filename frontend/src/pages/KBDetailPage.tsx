@@ -13,9 +13,21 @@ import { AuthorReputationSubline } from "@/components/shared/AuthorReputationSub
 import { ConfidenceMeter } from "@/components/shared/ConfidenceMeter";
 import { SkeletonList } from "@/components/shared/StateComponents";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare, Heart, Bookmark, ThumbsUp, ThumbsDown, ChevronRight } from "lucide-react";
+import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare, Heart, Bookmark, ThumbsUp, ThumbsDown, ChevronRight, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
 
@@ -79,9 +91,15 @@ export default function KBDetailPage() {
   const [creatingChat, setCreatingChat] = useState(false);
   const [voteBusy, setVoteBusy] = useState(false);
   const indexPollStallWarnedRef = useRef(false);
+  /** Shown after a delay while `uploading` so long server-side OCR does not feel like a frozen UI. */
+  const uploadSlowHintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [uploadSlowHint, setUploadSlowHint] = useState(false);
   const thumbFileRef = useRef<HTMLInputElement>(null);
   const docFileRef = useRef<HTMLInputElement>(null);
   const [thumbBusy, setThumbBusy] = useState(false);
+  const [unlistBusy, setUnlistBusy] = useState(false);
+  const [docPendingDelete, setDocPendingDelete] = useState<KBDocument | null>(null);
+  const [deleteDocBusy, setDeleteDocBusy] = useState(false);
 
   const normalizedRoleForPoll = user.role === "expert" ? "author" : user.role === "member" ? "reader" : user.role;
   const isOwnerForPoll =
@@ -99,6 +117,29 @@ export default function KBDetailPage() {
     viewRecordedRef.current = false;
     indexPollStallWarnedRef.current = false;
   }, [kb_id]);
+
+  useEffect(() => {
+    const clearTimer = () => {
+      if (uploadSlowHintTimerRef.current !== null) {
+        clearTimeout(uploadSlowHintTimerRef.current);
+        uploadSlowHintTimerRef.current = null;
+      }
+    };
+    if (!uploading) {
+      clearTimer();
+      setUploadSlowHint(false);
+      return;
+    }
+    setUploadSlowHint(false);
+    clearTimer();
+    uploadSlowHintTimerRef.current = setTimeout(() => {
+      setUploadSlowHint(true);
+      uploadSlowHintTimerRef.current = null;
+    }, 12000);
+    return () => {
+      clearTimer();
+    };
+  }, [uploading]);
 
   useEffect(() => {
     if (!needsDocIndexPoll || !kb_id) return;
@@ -261,7 +302,14 @@ export default function KBDetailPage() {
       if (uploaded.length > 0) {
         setDocs((prev) => [...uploaded, ...prev]);
       }
-      if (uploaded.some((doc) => doc.status === "queued" || doc.ingestion_mode === "async")) {
+      const anyDeferred = uploaded.some((doc) => doc.extraction_deferred === true);
+      if (anyDeferred) {
+        toast({
+          title: uploaded.length > 1 ? "Uploads received" : "Upload received",
+          description:
+            "Your files are saved on the server. Text extraction and indexing run in the background; this list updates automatically.",
+        });
+      } else if (uploaded.some((doc) => doc.status === "queued" || doc.ingestion_mode === "async")) {
         toast({
           title: uploaded.length > 1 ? "Uploads received" : "Upload received",
           description: "Queued for background indexing. Status updates automatically when the worker finishes.",
@@ -270,7 +318,7 @@ export default function KBDetailPage() {
       if (uploaded.length === 1 && uploaded[0] && uploaded[0].status === "indexed") {
         toast({ title: "Upload complete", description: `${uploaded[0].title} is indexed and ready.` });
       }
-      if (uploaded.length > 1 && failures.length === 0) {
+      if (uploaded.length > 1 && failures.length === 0 && !anyDeferred) {
         toast({ title: "Batch upload complete", description: `${uploaded.length} documents uploaded successfully.` });
       }
       if (failures.length > 0) {
@@ -390,6 +438,31 @@ export default function KBDetailPage() {
       });
     } finally {
       setThumbBusy(false);
+    }
+  };
+
+  const confirmDeleteDocument = async () => {
+    if (!kb_id || !docPendingDelete) return;
+    setDeleteDocBusy(true);
+    try {
+      await knowledgebaseService.deleteDocument(kb_id, docPendingDelete.doc_id);
+      setDocs((prev) => prev.filter((d) => d.doc_id !== docPendingDelete.doc_id));
+      setKb((prev) =>
+        prev ? { ...prev, doc_count: Math.max(0, (prev.doc_count ?? 0) - 1) } : null,
+      );
+      toast({
+        title: "Document deleted",
+        description: "The file and its index data were removed permanently.",
+      });
+      setDocPendingDelete(null);
+    } catch (err) {
+      toast({
+        title: "Could not delete document",
+        description: err instanceof Error ? err.message : "Try again later.",
+        variant: "destructive",
+      });
+    } finally {
+      setDeleteDocBusy(false);
     }
   };
 
@@ -574,6 +647,47 @@ export default function KBDetailPage() {
         ))}
       </div>
 
+      {authorManageView ? (
+        <div className="rounded-xl border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6">
+          <div className="flex items-center gap-3">
+            <Switch
+              id="desk-platform-unlisted"
+              checked={Boolean(kb.platform_unlisted)}
+              disabled={unlistBusy}
+              onCheckedChange={async (checked) => {
+                if (!kb_id) return;
+                setUnlistBusy(true);
+                try {
+                  const updated = await knowledgebaseService.patch(kb_id, { platform_unlisted: checked });
+                  setKb(updated);
+                  toast({
+                    title: checked ? "Desk unlisted" : "Desk listed again",
+                    description: checked
+                      ? "This desk is hidden from feeds and public discovery. It appears under Unlisted on your Desks page."
+                      : "Readers can discover this desk again on public surfaces (subject to your other visibility settings).",
+                  });
+                } catch (err) {
+                  toast({
+                    title: "Could not update visibility",
+                    description: err instanceof Error ? err.message : "Try again later.",
+                    variant: "destructive",
+                  });
+                } finally {
+                  setUnlistBusy(false);
+                }
+              }}
+            />
+            <Label htmlFor="desk-platform-unlisted" className="text-sm font-medium cursor-pointer leading-snug">
+              Unlisted from platform
+            </Label>
+          </div>
+          <p className="text-sm text-muted-foreground sm:flex-1 sm:min-w-0">
+            Unlisted desks stay fully editable for you but are not shown to other readers platform-wide. Desk deletion is not
+            available yet.
+          </p>
+        </div>
+      ) : null}
+
       <Tabs defaultValue="overview">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -663,8 +777,16 @@ export default function KBDetailPage() {
                   <Loader2 className="h-8 w-8 text-primary animate-spin" />
                   <p className="text-sm font-medium">Uploading…</p>
                   <p className="text-xs text-muted-foreground">
-                    {uploadQueueCount > 0 ? `${uploadQueueCount} file(s) remaining in queue.` : "Indexing may continue in the background."}
+                    {uploadQueueCount > 0 ? `${uploadQueueCount} file(s) remaining in queue.` : "Sending the current file…"}
                   </p>
+                  <p className="text-xs text-muted-foreground/90 max-w-md leading-relaxed">
+                    Extraction and indexing run in the background after upload; you can leave this page.
+                  </p>
+                  {uploadSlowHint ? (
+                    <p className="text-xs text-muted-foreground max-w-md leading-relaxed mt-1">
+                      Still uploading — large files or a slow connection can take a while before the server responds.
+                    </p>
+                  ) : null}
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-2">
@@ -694,36 +816,54 @@ export default function KBDetailPage() {
               const sizeKb = typeof doc.file_size_kb === "number" && doc.file_size_kb > 0 ? doc.file_size_kb : 1;
               const snippet = documentListSnippet(doc);
               return (
-                <Link
+                <div
                   key={doc.doc_id}
-                  to={`/knowledgebases/${kb_id}/documents/${encodeURIComponent(doc.doc_id)}`}
-                  className="flex items-start gap-4 rounded-lg border bg-card p-4 text-left transition-colors hover:border-primary/40 hover:bg-primary/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex items-stretch gap-1 rounded-lg border bg-card transition-colors hover:border-primary/40 hover:bg-primary/[0.03]"
                 >
-                  <FileText className="h-5 w-5 text-muted-foreground shrink-0 mt-0.5" aria-hidden />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-foreground">{doc.title}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      {ft} · {sizeKb}KB{doc.page_count ? ` · ${doc.page_count} pages` : ""}
-                    </p>
-                    {snippet ? (
-                      <p className="text-xs text-muted-foreground mt-2 line-clamp-3 leading-relaxed">{snippet}</p>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-col items-end gap-2 shrink-0">
-                    <div className="hidden sm:flex flex-wrap justify-end gap-1 max-w-[10rem]">
-                      {tags.map((t) => (
-                        <span key={t} className="text-[10px] bg-muted px-2 py-0.5 rounded-full text-muted-foreground">
-                          {t}
-                        </span>
-                      ))}
+                  <Link
+                    to={`/knowledgebases/${kb_id}/documents/${encodeURIComponent(doc.doc_id)}`}
+                    className="flex flex-1 items-start gap-4 p-4 text-left min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                  >
+                    <FileText className="h-5 w-5 text-muted-foreground shrink-0 mt-0.5" aria-hidden />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-foreground">{doc.title}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {ft} · {sizeKb}KB{doc.page_count ? ` · ${doc.page_count} pages` : ""}
+                      </p>
+                      {snippet ? (
+                        <p className="text-xs text-muted-foreground mt-2 line-clamp-3 leading-relaxed">{snippet}</p>
+                      ) : null}
                     </div>
-                    <div className={cn("flex items-center gap-1.5 text-xs font-medium", st.color)}>
-                      <StatusIcon className={cn("h-4 w-4", spin && "animate-spin")} />
-                      {st.label}
+                    <div className="flex flex-col items-end gap-2 shrink-0">
+                      <div className="hidden sm:flex flex-wrap justify-end gap-1 max-w-[10rem]">
+                        {tags.map((t) => (
+                          <span key={t} className="text-[10px] bg-muted px-2 py-0.5 rounded-full text-muted-foreground">
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                      <div className={cn("flex items-center gap-1.5 text-xs font-medium", st.color)}>
+                        <StatusIcon className={cn("h-4 w-4", spin && "animate-spin")} />
+                        {st.label}
+                      </div>
+                      <ChevronRight className="h-4 w-4 text-muted-foreground hidden sm:block" aria-hidden />
                     </div>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground hidden sm:block" aria-hidden />
-                  </div>
-                </Link>
+                  </Link>
+                  {authorManageView ? (
+                    <div className="flex items-center pr-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="shrink-0 text-muted-foreground hover:text-destructive"
+                        title="Delete document"
+                        onClick={() => setDocPendingDelete(doc)}
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden />
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
               );
             })}
           </div>
@@ -787,6 +927,36 @@ export default function KBDetailPage() {
           </div>
         </TabsContent>
       </Tabs>
+
+      <AlertDialog open={docPendingDelete !== null} onOpenChange={(open) => !open && !deleteDocBusy && setDocPendingDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this document permanently?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-sm text-muted-foreground">
+                <p>
+                  This removes <span className="font-medium text-foreground">{docPendingDelete?.title ?? "this file"}</span>{" "}
+                  from your desk, the database, and the search index. Readers will no longer see it or get answers from it.
+                </p>
+                <p className="text-destructive/90">This action cannot be undone.</p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteDocBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleteDocBusy}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-destructive"
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmDeleteDocument();
+              }}
+            >
+              {deleteDocBusy ? "Deleting…" : "Delete permanently"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -52,6 +52,22 @@ CONTACT_HINT = (
     "and suggest they use the Contact section on this page so the team can help them directly."
 )
 
+# --- Public /about page (marketing narrative; keep guide answers aligned) ---
+ABOUT_PAGE_GUIDE = (
+    "Public About page (aierex.com/about) summary: Aierex is positioned as an expertise browser, not another endless chat "
+    "box. The core pain point is everyday answer-hunting and the wish for credible, streamlined expert help across study, "
+    "work, and life without a maze of tabs. The pitch: browse desks maintained by real experts; ask Xpert, the advanced "
+    "in-platform AI assistant, questions grounded in what experts uploaded; join community when conversation beats a solo "
+    "prompt; favor answers that point to sources. Terminology on that page: 'Publisher' is the product term for experts and "
+    "professionals who run a channel (create desks, upload materials, optional discovery); elsewhere the page says experts "
+    "or professionals. Reader flows: Home tabs Desks, Discussions, Sites; subscribe, save, desk-scoped Q&A with traceability, "
+    "community discussions, experience desks for lighter posts. Expert flows: apply in Settings, maintain desks on a site, "
+    "optional public expert pages. Knowledge desks are document-backed collections; experience desks are thread-style posts "
+    "with context at your own pace (contrasted with generic chat, not 'async' jargon). Roadmap themes: consult-style bridges "
+    "when desk messaging alone is not enough, stronger revenue tools for experts, richer personal workflows; product is beta. "
+    "Contact: hello@aierex.com and the Contact section on the home page."
+)
+
 
 def _trending_summary_from_landing(landing_data: Dict[str, Any]) -> str:
     """Build a short, high-level summary of what's trending from landing API shape."""
@@ -87,6 +103,8 @@ def get_public_guide_context(landing_data: Dict[str, Any]) -> str:
     return (
         "--- Platform info (about, vision, what/why) ---\n"
         f"{PLATFORM_ABOUT}\n\n{PLATFORM_VISION}\n\n{PLATFORM_WHAT_WHY}\n\n"
+        "--- Public About page narrative (marketing; align explanations) ---\n"
+        f"{ABOUT_PAGE_GUIDE}\n\n"
         "--- What's trending now (high-level summary) ---\n"
         f"{trending}\n\n"
         "--- How to use the platform ---\n"

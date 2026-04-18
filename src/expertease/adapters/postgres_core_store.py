@@ -113,6 +113,11 @@ class PostgresCoreStore:
                 )
                 cur.execute(
                     """
+                    ALTER TABLE core_documents ADD COLUMN IF NOT EXISTS ingestion_raw_pending BYTEA;
+                    """
+                )
+                cur.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS core_ingestion_jobs (
                         job_id TEXT PRIMARY KEY,
                         kb_id TEXT NOT NULL,
@@ -434,6 +439,28 @@ class PostgresCoreStore:
                 )
                 return list(cur.fetchall())
 
+    def delete_kb_document_cascade(self, *, kb_id: str, doc_id: str) -> None:
+        """Remove core row, pending bytes, and ingestion jobs targeting this document."""
+        kid = str(kb_id or "").strip()
+        did = str(doc_id or "").strip()
+        if not kid or not did:
+            return
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    DELETE FROM core_ingestion_jobs
+                    WHERE kb_id = %s
+                      AND COALESCE(payload_json->>'doc_id', '') = %s
+                    """,
+                    (kid, did),
+                )
+                cur.execute(
+                    "DELETE FROM core_documents WHERE kb_id = %s AND doc_id = %s",
+                    (kid, did),
+                )
+            conn.commit()
+
     def update_document_status(self, *, doc_id: str, status: str) -> None:
         """Update indexing lifecycle status on core_documents (e.g. queued → indexed / failed)."""
         did = str(doc_id or "").strip()
@@ -449,6 +476,62 @@ class PostgresCoreStore:
                     WHERE doc_id = %s
                     """,
                     (st, did),
+                )
+            conn.commit()
+
+    def set_document_pending_raw(self, *, doc_id: str, raw: bytes) -> None:
+        """Store uploaded file bytes until the ingestion worker finishes OCR/extraction."""
+        did = str(doc_id or "").strip()
+        if not did:
+            return
+        data = raw if raw else b""
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE core_documents
+                    SET ingestion_raw_pending = %s, updated_at = NOW()
+                    WHERE doc_id = %s
+                    """,
+                    (data, did),
+                )
+            conn.commit()
+
+    def get_document_pending_raw(self, *, doc_id: str) -> Optional[bytes]:
+        """Read pending bytes without clearing (worker retries must be idempotent until success)."""
+        did = str(doc_id or "").strip()
+        if not did:
+            return None
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT ingestion_raw_pending FROM core_documents WHERE doc_id = %s LIMIT 1",
+                    (did,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                val = row.get("ingestion_raw_pending")
+                if val is None:
+                    return None
+                if isinstance(val, memoryview):
+                    return val.tobytes()
+                return bytes(val)
+
+    def clear_document_pending_raw(self, *, doc_id: str) -> None:
+        """Clear stored bytes after successful extraction and indexing."""
+        did = str(doc_id or "").strip()
+        if not did:
+            return
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE core_documents
+                    SET ingestion_raw_pending = NULL, updated_at = NOW()
+                    WHERE doc_id = %s
+                    """,
+                    (did,),
                 )
             conn.commit()
 

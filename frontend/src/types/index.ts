@@ -258,6 +258,9 @@ export interface KBDocument {
   /** Set when upload uses async Redis ingestion; poll document list or job API for completion. */
   job_id?: string;
   ingestion_mode?: "async";
+  /** True when the API stored the file and deferred OCR/indexing to the ingestion worker (fast HTTP response). */
+  extraction_deferred?: boolean;
+  extraction_status?: string;
 }
 
 /** KB context returned with `GET /knowledgebases/:kb_id/documents/:doc_id`. */
@@ -333,6 +336,8 @@ export interface Knowledgebase {
   query_count: number;
   tags: string[];
   is_public?: boolean;
+  /** When true, desk is hidden from public discovery and feeds; only the owner (and admins) sees it. */
+  platform_unlisted?: boolean;
   is_subscribed?: boolean;
   is_liked?: boolean;
   is_saved?: boolean;

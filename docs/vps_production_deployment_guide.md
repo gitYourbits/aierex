@@ -241,7 +241,7 @@ Redis, uploaded document processing, OCR, and API state files still use the VPS 
 
 ## 4) Compose file for production networking
 
-Use `docker-compose.production.yml` as base, and add an override so API is not publicly exposed.
+Use `docker-compose.production.yml` as base, and add an override so API is not publicly exposed (define ports only in one of them and not for internal docker services)
 
 Create `docker-compose.prod.override.yml`:
 

@@ -4,6 +4,10 @@ const USE_BACKEND =
   import.meta.env.MODE !== "test" && import.meta.env.VITE_USE_BACKEND !== "false";
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
 
+/** Matches typical reverse-proxy upload cap; shown when the server returns 413 Payload Too Large. */
+const MAX_UPLOAD_MIB = 100;
+const PAYLOAD_TOO_LARGE_MESSAGE = `The file is too large. The maximum supported upload size is ${MAX_UPLOAD_MIB} MiB. For larger material, shorten the content or split it into smaller files and upload in chunks.`;
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = localStorage.getItem(AUTH_TOKEN_KEY);
   const tenantId = localStorage.getItem(TENANT_KEY);
@@ -17,6 +21,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   if (!res.ok) {
+    if (res.status === 413) {
+      throw new Error(PAYLOAD_TOO_LARGE_MESSAGE);
+    }
     let message = `API ${res.status}: ${res.statusText}`;
     try {
       const payload = (await res.json()) as { detail?: string };
@@ -60,6 +67,9 @@ export const apiClient = {
       body: form,
     });
     if (!res.ok) {
+      if (res.status === 413) {
+        throw new Error(PAYLOAD_TOO_LARGE_MESSAGE);
+      }
       let message = `API ${res.status}: ${res.statusText}`;
       try {
         const payload = (await res.json()) as { detail?: string };

@@ -58,7 +58,10 @@ export const knowledgebaseService = {
     ensureBackend();
     return apiClient.get<Knowledgebase>(`/knowledgebases/${kb_id}`);
   },
-  patch: async (kb_id: string, body: { thumbnail_url?: string }): Promise<Knowledgebase> => {
+  patch: async (
+    kb_id: string,
+    body: { thumbnail_url?: string; platform_unlisted?: boolean },
+  ): Promise<Knowledgebase> => {
     ensureBackend();
     return apiClient.patch<Knowledgebase>(`/knowledgebases/${kb_id}`, body);
   },
@@ -102,6 +105,10 @@ export const knowledgebaseService = {
   getDocuments: async (kb_id: string): Promise<KBDocument[]> => {
     ensureBackend();
     return apiClient.get<KBDocument[]>(`/knowledgebases/${kb_id}/documents`);
+  },
+  deleteDocument: async (kb_id: string, doc_id: string): Promise<{ ok: boolean; doc_id: string; kb_id: string }> => {
+    ensureBackend();
+    return apiClient.delete(`/knowledgebases/${encodeURIComponent(kb_id)}/documents/${encodeURIComponent(doc_id)}`);
   },
   /** Full extracted text + KB metadata; same visibility rules as the document list. */
   getDocument: async (kb_id: string, doc_id: string): Promise<KBDocumentDetail> => {

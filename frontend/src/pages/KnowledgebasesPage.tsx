@@ -77,6 +77,8 @@ export default function KnowledgebasesPage() {
     const matchesStatus = statusFilter === "all" || kb.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
+  const listedDesks = canCreate ? filtered.filter((kb) => !kb.platform_unlisted) : filtered;
+  const unlistedDesks = canCreate ? filtered.filter((kb) => Boolean(kb.platform_unlisted)) : [];
   const threadMatches = canCreate && search.trim()
     ? threads.filter((thread) => {
         const needle = search.toLowerCase();
@@ -148,18 +150,66 @@ export default function KnowledgebasesPage() {
           action={canCreate ? { label: "Create desk", onClick: () => navigate("/knowledgebases/new") } : undefined}
         />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filtered.map((kb) => (
-            <KbStudioCard
-              key={kb.kb_id}
-              kb={kb}
-              showPublisherAvatar={!canCreate}
-              onClick={() =>
-                navigate(canCreate ? `/knowledgebases/${kb.kb_id}/manage` : `/knowledgebases/${kb.kb_id}`)
-              }
-            />
-          ))}
-        </div>
+        !canCreate ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {listedDesks.map((kb) => (
+              <KbStudioCard
+                key={kb.kb_id}
+                kb={kb}
+                showPublisherAvatar
+                onClick={() => navigate(`/knowledgebases/${kb.kb_id}`)}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-10">
+            {unlistedDesks.length > 0 ? (
+              <section className="space-y-3">
+                <div>
+                  <h2 className="text-lg font-medium text-foreground">Unlisted</h2>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Only you can see these desks. They stay out of feeds and public discovery until you list them again.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {unlistedDesks.map((kb) => (
+                    <KbStudioCard
+                      key={kb.kb_id}
+                      kb={kb}
+                      showPublisherAvatar={false}
+                      onClick={() => navigate(`/knowledgebases/${kb.kb_id}/manage`)}
+                    />
+                  ))}
+                </div>
+              </section>
+            ) : null}
+            {listedDesks.length > 0 ? (
+              <section className="space-y-3">
+                <div>
+                  <h2 className="text-lg font-medium text-foreground">
+                    {unlistedDesks.length > 0 ? "Listed on platform" : "Your desks"}
+                  </h2>
+                  {unlistedDesks.length > 0 ? (
+                    <p className="text-sm text-muted-foreground mt-1">
+                      Visible to readers according to your desk visibility settings.
+                    </p>
+                  ) : null}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {listedDesks.map((kb) => (
+                    <KbStudioCard
+                      key={kb.kb_id}
+                      kb={kb}
+                      showPublisherAvatar={false}
+                      onClick={() => navigate(`/knowledgebases/${kb.kb_id}/manage`)}
+                    />
+                  ))}
+                </div>
+              </section>
+            ) : null}
+          </div>
+        )
+        )
       )}
       {canCreate && search.trim() && (
         <div className="rounded-xl border bg-card p-5 space-y-3">
