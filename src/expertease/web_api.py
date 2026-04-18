@@ -2899,7 +2899,10 @@ def _synthesize_with_openai(
         "\"I don't see that spelled out in what we have loaded—here's what I can still offer…\" "
         "then give a careful general answer or ask one sharp clarifying question.\n"
         "- Use the continuity block for pronouns, follow-ups, and tone; use the excerpt list as your factual "
-        "anchor for this KB. If excerpts conflict, acknowledge it briefly and help the user decide.\n\n"
+        "anchor for this KB. If excerpts conflict, acknowledge it briefly and help the user decide.\n"
+        "- **Reason briefly, then answer:** infer what this turn needs (depth, examples, definitions) using "
+        "continuity and the user message together, then respond in one coherent voice—see the policy block "
+        "below for memory-aware teaching and for blending general knowledge when desk text is silent.\n\n"
         + (router_block or "")
         + citation_marker_block
         + build_core_kb_chat_synthesis_policy_block()
