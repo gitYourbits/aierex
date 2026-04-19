@@ -4,7 +4,7 @@ import { SkeletonList } from "@/components/shared/StateComponents";
 import { Badge } from "@/components/ui/badge";
 import { billingService } from "@/services/billingService";
 import type { BillingPlan } from "@/types";
-import { Coins, CreditCard, Sparkles } from "lucide-react";
+import { Coins, CreditCard, Info, Sparkles } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 export default function BillingPlansPage() {
@@ -36,6 +36,16 @@ export default function BillingPlansPage() {
           You buy credits in flexible bundles. They are used when you chat on paid knowledge desks; plans below show how many credits you get per dollar so you can compare before you purchase.
         </p>
       </div>
+      <Alert className="border-border/80 bg-muted/25">
+        <Info className="h-4 w-4" aria-hidden />
+        <AlertTitle className="text-sm">Information desks &amp; daily trial</AlertTitle>
+        <AlertDescription className="text-sm text-muted-foreground leading-relaxed">
+          <strong className="text-foreground/90 font-medium">Information desks</strong> include a daily trial allowance before{" "}
+          <strong className="text-foreground/90 font-medium">paid knowledge-desk</strong> chat uses credits you buy. Balances and reset timing are on{" "}
+          <strong className="text-foreground/90 font-medium">Credits</strong>.{" "}
+          <strong className="text-foreground/90 font-medium">Experience desks</strong> do not use purchased credits in the current phase.
+        </AlertDescription>
+      </Alert>
       {simulationMode ? (
         <Alert>
           <AlertTitle>Beta simulation mode</AlertTitle>

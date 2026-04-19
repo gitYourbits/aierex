@@ -21,9 +21,18 @@ export const threadService = {
     return apiClient.get<ThreadMessage[]>(`/threads/${thread_id}/messages`);
   },
   createThread: async (
-    data: Partial<Thread> & { discussion_source?: "community" | "idea_post"; content?: string },
+    data: Partial<Thread> & {
+      discussion_source?: "community" | "idea_post";
+      content?: string;
+      /** Stored as thread metadata reference for full desk-chat context on the thread page. */
+      assistant_context?: string;
+    },
   ): Promise<Thread> => {
     ensureBackend();
+    const ac =
+      (data.assistant_context ?? "").trim() ||
+      (data.metadata?.references?.assistant_context ?? "").trim() ||
+      undefined;
     return apiClient.post<Thread>("/threads", {
       title: data.title ?? "New Thread",
       kb_ids: data.kb_ids ?? [],
@@ -36,6 +45,7 @@ export const threadService = {
       chat_message_id: data.metadata?.references?.chat_message_id,
       referenced_doc_ids: data.metadata?.references?.referenced_doc_ids ?? [],
       reference_note: data.metadata?.references?.reference_note,
+      assistant_context: ac,
     });
   },
   resolveThread: async (thread_id: string, note: string): Promise<Thread> => {

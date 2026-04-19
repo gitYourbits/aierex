@@ -157,9 +157,19 @@ export default function LandingPage() {
           <div className="relative z-10 mb-5 flex justify-center">
             <HeroTypewriter />
           </div>
-          <p className="relative z-10 text-[14px] leading-[1.55] tracking-[-0.011em] text-muted-foreground mb-10 max-w-xl mx-auto">
+          <p className="relative z-10 text-[14px] leading-[1.55] tracking-[-0.011em] text-muted-foreground mb-4 max-w-xl mx-auto">
             {PLATFORM_NAME} is a new AI-era browser for knowledge, experience, and information—publishers share desks,
             subscribers learn with grounded AI, and community keeps it honest.
+          </p>
+          <p className="relative z-10 text-[13px] leading-[1.6] text-muted-foreground/90 mb-10 max-w-xl mx-auto">
+            Want to try before you buy credits? After you sign in, <strong className="text-foreground/90 font-medium">information desks</strong> include a{" "}
+            <strong className="text-foreground/90 font-medium">daily trial allowance</strong> for assistant use; paid{" "}
+            <strong className="text-foreground/90 font-medium">knowledge-desk</strong> chat then uses credits you purchase.{" "}
+            <strong className="text-foreground/90 font-medium">Experience desks</strong> (short posts and discussions) do not use those credits in the current phase.{" "}
+            <Link to="/about#desks" className="text-foreground underline-offset-4 hover:underline font-medium">
+              How desks and trials work
+            </Link>
+            .
           </p>
           <div className="relative z-10 flex gap-3 justify-center flex-wrap">
             <Link to="/signup"><Button size="lg" className="h-10 px-5 text-[13px] font-medium">Get Started <ArrowRight className="ml-2 h-4 w-4" /></Button></Link>

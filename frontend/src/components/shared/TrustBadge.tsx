@@ -24,6 +24,9 @@ const sizeConfig = {
 };
 
 export function TrustBadge({ tier, score, size = "md", showScore = false, className }: TrustBadgeProps) {
+  if (tier === "provisional") {
+    return null;
+  }
   const config = tierConfig[tier];
   const sizeClasses = sizeConfig[size];
   const Icon = config.icon;

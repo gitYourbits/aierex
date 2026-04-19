@@ -212,8 +212,14 @@ export default function ChatRoomPage() {
     try {
       const evidence = message.query_response.evidence_bundle.evidence ?? [];
       const atomIds = evidence.map((item) => item.atom_id).filter(Boolean);
+      const assistantContext = (
+        message.content ||
+        message.query_response.answer ||
+        ""
+      ).trim();
       const thread = await threadService.createThread({
-        title: `Discussion: ${message.query_response.answer.slice(0, 80)}`,
+        title: "Discussion from desk chat",
+        assistant_context: assistantContext,
         kb_ids: chat.kb_id ? [chat.kb_id] : [],
         atom_ids: atomIds,
         tags: ["chat-derived"],

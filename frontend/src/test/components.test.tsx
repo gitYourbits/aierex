@@ -17,9 +17,9 @@ describe("TrustBadge", () => {
     expect(screen.getByText("Trusted")).toBeTruthy();
   });
 
-  it("renders 'Provisional' label for provisional tier", () => {
-    render(<TrustBadge tier="provisional" />);
-    expect(screen.getByText("Provisional")).toBeTruthy();
+  it("renders nothing for provisional tier (default untrusted state)", () => {
+    const { container } = render(<TrustBadge tier="provisional" />);
+    expect(container.textContent).toBe("");
   });
 
   it("renders 'Contested' label for contested tier", () => {

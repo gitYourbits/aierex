@@ -553,6 +553,8 @@ class CreateThreadBody(BaseModel):
     chat_message_id: Optional[str] = None
     referenced_doc_ids: List[str] = Field(default_factory=list)
     reference_note: Optional[str] = None
+    # Full assistant answer when branching from a desk chat (hero context on the discussion page).
+    assistant_context: Optional[str] = Field(default=None, max_length=120000)
     # ``idea_post`` = Social → Threads (brief standalone post; becomes a normal discussion). ``community`` = general / KB-linked flow.
     discussion_source: str = "community"
     """Initial message body; required when discussion_source is ``idea_post``."""
@@ -560,7 +562,7 @@ class CreateThreadBody(BaseModel):
 
 
 class ResolveThreadBody(BaseModel):
-    note: str = "Resolved by reviewer."
+    note: str = Field(..., min_length=1, max_length=12000)
 
 
 class NotificationReadBody(BaseModel):
@@ -2005,9 +2007,24 @@ def _thread_message_author_trust(runtime: WebApiState, author_id: Optional[str])
     return "provisional"
 
 
+def _thread_message_author_avatar_url(runtime: WebApiState, author_id: Optional[str]) -> Optional[str]:
+    aid = str(author_id or "").strip()
+    if not aid or aid in DISCUSSION_ASSISTANT_AUTHOR_IDS:
+        return None
+    user = runtime.users.get(aid)
+    if isinstance(user, dict):
+        raw = user.get("avatar_url")
+        if raw:
+            return str(raw).strip()
+    return None
+
+
 def _thread_message_with_resolved_trust(runtime: WebApiState, msg: Dict[str, Any]) -> Dict[str, Any]:
     out = dict(msg)
     out["author_trust"] = _thread_message_author_trust(runtime, msg.get("author_id"))
+    av = _thread_message_author_avatar_url(runtime, msg.get("author_id"))
+    if av:
+        out["author_avatar_url"] = av
     return out
 
 
@@ -2031,6 +2048,18 @@ def _thread_visible_to(principal: Dict[str, str], runtime: "WebApiState", meta: 
         if kb and _kb_visible_to(runtime, principal, kb):
             return True
     return False
+
+
+def _thread_resolver_role_label(runtime: "WebApiState", meta: Dict[str, Any], resolver_user_id: str) -> str:
+    """How to refer to who closed the thread in UI copy: desk owner vs participant."""
+    rid = str(resolver_user_id or "").strip()
+    if not rid:
+        return "user"
+    for kb_id in meta.get("kb_ids") or []:
+        kb = runtime.kb_records.get(str(kb_id))
+        if kb and str(kb.get("owner_id", "")).strip() == rid:
+            return "publisher"
+    return "user"
 
 
 def _thread_manageable_by(principal: Dict[str, str], runtime: "WebApiState", thread_id: str) -> bool:
@@ -7256,7 +7285,11 @@ def create_app() -> FastAPI:
                     "validation_count": 0,
                     "rejection_count": 0,
                     "linked_claims": [a for a in thread.atom_ids[:2]],
-                    "resolution_note": thread.metadata.get("resolution_note"),
+                    "resolution_note": (meta.get("resolution_remark") or thread.metadata.get("resolution_note")),
+                    "resolution_closed_by_name": meta.get("resolution_closed_by_name"),
+                    "resolution_closed_by_user_id": meta.get("resolution_closed_by_user_id"),
+                    "resolution_closed_at": meta.get("resolution_closed_at"),
+                    "resolution_closed_by_role": meta.get("resolution_closed_by_role"),
                     "metadata": {
                         "priority": thread.metadata.get("priority", "medium"),
                         "references": meta.get("references", {}),
@@ -7332,6 +7365,16 @@ def create_app() -> FastAPI:
             if body.kb_ids
             else [principal["tenant_id"]]
         )
+        ref_payload: Dict[str, Any] = {
+            "kb_author_id": body.kb_author_id,
+            "chat_id": body.chat_id,
+            "chat_message_id": body.chat_message_id,
+            "referenced_doc_ids": body.referenced_doc_ids,
+            "reference_note": body.reference_note,
+        }
+        _ac = str(body.assistant_context or "").strip()
+        if _ac:
+            ref_payload["assistant_context"] = _ac
         runtime.thread_meta[thread_id] = {
             "kb_ids": list(body.kb_ids or []),
             "created_by": created_by,
@@ -7343,13 +7386,7 @@ def create_app() -> FastAPI:
             "updated_at": now,
             "discussion_source": src,
             "participant_ids": [created_by],
-            "references": {
-                "kb_author_id": body.kb_author_id,
-                "chat_id": body.chat_id,
-                "chat_message_id": body.chat_message_id,
-                "referenced_doc_ids": body.referenced_doc_ids,
-                "reference_note": body.reference_note,
-            },
+            "references": ref_payload,
         }
         initial_msgs: List[Dict[str, Any]] = []
         if src == "idea_post":
@@ -7415,8 +7452,9 @@ def create_app() -> FastAPI:
         principal_user = runtime.users.get(principal.get("user_id", ""))
         runtime.service.resolve_thread(ThreadResolveRequest(thread_id=thread_id))
         thread = getattr(runtime.service.community, "store", None).get_thread(thread_id)
+        note_clean = str(body.note).strip()
         if thread:
-            thread.metadata["resolution_note"] = body.note
+            thread.metadata["resolution_note"] = note_clean
         res_now = _now_iso()
         res_author = (
             str(principal_user.get("user_id", "")).strip()
@@ -7428,6 +7466,12 @@ def create_app() -> FastAPI:
             if isinstance(principal_user, dict)
             else ""
         ) or "Moderator"
+        meta_res = runtime.thread_meta.setdefault(thread_id, {})
+        meta_res["resolution_remark"] = note_clean
+        meta_res["resolution_closed_by_user_id"] = res_author
+        meta_res["resolution_closed_by_name"] = res_name
+        meta_res["resolution_closed_at"] = res_now
+        meta_res["resolution_closed_by_role"] = _thread_resolver_role_label(runtime, meta_res, res_author)
         runtime.thread_messages.setdefault(thread_id, []).append(
             {
                 "message_id": f"m-{uuid4().hex[:8]}",
@@ -7435,13 +7479,12 @@ def create_app() -> FastAPI:
                 "author_id": res_author,
                 "author_name": res_name,
                 "author_trust": _thread_message_author_trust(runtime, res_author),
-                "content": f"Resolution: {body.note}",
+                "content": f"Resolution: {note_clean}",
                 "message_type": "resolution",
                 "created_at": res_now,
                 "upvotes": 0,
             }
         )
-        meta_res = runtime.thread_meta.setdefault(thread_id, {})
         prev_pr = [str(x).strip() for x in (meta_res.get("participant_ids") or []) if str(x).strip()]
         meta_res["participant_ids"] = list(dict.fromkeys([*prev_pr, res_author]))
         meta_res["updated_at"] = res_now
@@ -7451,7 +7494,7 @@ def create_app() -> FastAPI:
             meta=meta_res,
             actor_id=res_author,
             actor_name=res_name,
-            content=f"Resolution: {body.note}",
+            content=f"Resolution: {note_clean}",
             kind="discussion_resolution",
         )
         _emit_usage(
@@ -7567,7 +7610,7 @@ def create_app() -> FastAPI:
             payload={"message_id": message["message_id"]},
         )
         _persist_runtime_state(runtime)
-        return message
+        return _thread_message_with_resolved_trust(runtime, message)
 
     @app.get("/api/notifications")
     def list_notifications(

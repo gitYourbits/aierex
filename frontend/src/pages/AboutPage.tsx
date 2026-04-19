@@ -154,6 +154,15 @@ export default function AboutPage() {
 
           <h2 id="desks">Desks in plain language</h2>
           <p>
+            <strong>Information desks</strong> are where you get a <strong>daily trial allowance</strong> of assistant use so you can sample
+            desk-style, document-grounded Q&amp;A before purchasing credits. Your remaining trial and reset timing appear on{" "}
+            <strong>Billing → Credits</strong> after you sign in (exact numbers depend on current product rules).
+          </p>
+          <p>
+            When you use paid <strong>knowledge-desk</strong> chat, it draws from <strong>credits you buy</strong> after any daily trial on
+            information desks is used up for that day. What costs credits is always shown before you spend.
+          </p>
+          <p>
             A <strong>knowledge desk</strong> is a structured, document-backed collection: files, descriptions, tags, and
             visibility readers can query. An <strong>experience desk</strong> uses the same product area for short posts and
             threads with real context, at your own pace, instead of only live chat. That is what we mean when we contrast desk

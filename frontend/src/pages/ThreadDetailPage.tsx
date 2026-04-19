@@ -11,6 +11,7 @@ import { ArrowLeft, CheckCircle, XCircle, GitMerge, ThumbsUp, Send, Bot } from "
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
+import { AvatarOrInitial } from "@/components/shared/AvatarOrInitial";
 
 type DiscussionLocationState = { discussionBack?: string };
 
@@ -129,9 +130,55 @@ export default function ThreadDetailPage() {
           <span className="text-confidence-high flex items-center gap-1"><CheckCircle className="h-3.5 w-3.5" />{thread.validation_count}</span>
           <span className="text-confidence-low flex items-center gap-1"><XCircle className="h-3.5 w-3.5" />{thread.rejection_count}</span>
         </div>
-        {thread.resolution_note && (
-          <div className="bg-confidence-high-bg text-confidence-high p-3 rounded-lg text-sm"><strong>Resolution:</strong> {thread.resolution_note}</div>
-        )}
+        {(thread.metadata.references?.assistant_context ?? "").trim() ? (
+          <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-2">
+            <p className="text-xs font-medium text-muted-foreground">Where this discussion started</p>
+            <AssistantMarkdown
+              content={(thread.metadata.references?.assistant_context ?? "").trim()}
+              className="text-sm leading-relaxed [&_p]:my-2 [&_ul]:my-2 [&_ol]:my-2 [&_li]:my-1.5 [&_blockquote]:my-2"
+            />
+          </div>
+        ) : null}
+        {thread.status === "resolved" && thread.resolution_note?.trim() ? (
+          <div className="rounded-lg border border-border bg-confidence-high-bg/40 p-4 space-y-2 text-sm text-foreground">
+            <p className="leading-relaxed">
+              {thread.resolution_closed_by_name?.trim() ? (
+                <>
+                  This discussion was closed by{" "}
+                  {thread.resolution_closed_by_role === "publisher" ? "the publisher" : "the user"}{" "}
+                  <span className="font-medium">{thread.resolution_closed_by_name.trim()}</span>
+                  {thread.resolution_closed_at ? (
+                    <>
+                      {" "}
+                      on{" "}
+                      <time dateTime={thread.resolution_closed_at}>
+                        {new Date(thread.resolution_closed_at).toLocaleString()}
+                      </time>
+                    </>
+                  ) : null}{" "}
+                  with the following remark:
+                </>
+              ) : (
+                <>
+                  This discussion was closed
+                  {thread.resolution_closed_at ? (
+                    <>
+                      {" "}
+                      on{" "}
+                      <time dateTime={thread.resolution_closed_at}>
+                        {new Date(thread.resolution_closed_at).toLocaleString()}
+                      </time>
+                    </>
+                  ) : null}{" "}
+                  with the following remark:
+                </>
+              )}
+            </p>
+            <p className="text-foreground/95 whitespace-pre-wrap break-words border-l-2 border-confidence-high pl-3">
+              {thread.resolution_note.trim()}
+            </p>
+          </div>
+        ) : null}
         {thread.linked_claims.length > 0 && (
           <div className="space-y-1">
             <p className="text-xs font-medium text-muted-foreground">Linked claims</p>
@@ -164,7 +211,7 @@ export default function ThreadDetailPage() {
         {showResolve && (
           <div className="space-y-2 animate-fade-in">
             <textarea value={resolveNote} onChange={(e) => setResolveNote(e.target.value)}
-              placeholder="Describe the resolution consensus..." rows={3}
+              placeholder="Closing remark (required)" rows={3}
               className="w-full p-3 rounded-lg bg-muted border-0 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring" />
             <div className="flex gap-2">
               <Button size="sm" onClick={handleResolve} disabled={!resolveNote.trim()}>Save Resolution</Button>
@@ -195,9 +242,11 @@ export default function ThreadDetailPage() {
                     <Bot className="h-3.5 w-3.5" aria-hidden />
                   </div>
                 ) : (
-                  <div className="w-6 h-6 rounded-full bg-gradient-primary flex items-center justify-center text-xs font-medium text-white">
-                    {(msg.author_name || "?")[0]}
-                  </div>
+                  <AvatarOrInitial
+                    imageUrl={msg.author_avatar_url}
+                    name={msg.author_name || "?"}
+                    className="h-6 w-6 shrink-0"
+                  />
                 )}
                 <span className="text-sm font-medium">{msg.author_name}</span>
                 <TrustBadge tier={msg.author_trust} size="sm" />

@@ -36,6 +36,14 @@ export default function SignupPage() {
             New accounts are readers by default. You can apply to become a publisher from Settings when you&apos;re
             ready—reviewed by our team.
           </p>
+          <p className="mt-3 text-xs text-muted-foreground leading-relaxed">
+            After you sign in, you can try desk Q&amp;A with a daily allowance on information desks before buying credits; experience-desk
+            posts do not use those credits in the current phase.{" "}
+            <Link className="tb-inline-link font-medium text-foreground/90" to="/about#desks">
+              Desks and trials in plain language
+            </Link>
+            .
+          </p>
         </div>
 
         <form onSubmit={onSubmit} className={`${authFormCard} space-y-4 text-left`}>

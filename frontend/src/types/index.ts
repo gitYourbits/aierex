@@ -369,6 +369,8 @@ export interface ThreadMessage {
   author_id: string;
   author_name: string;
   author_trust: TrustTier;
+  /** When set, show profile photo (same contract as elsewhere in the app). */
+  author_avatar_url?: string;
   content: string;
   message_type: "comment" | "validation" | "moderation" | "resolution";
   validation?: { accepted: boolean; reason: string };
@@ -406,6 +408,11 @@ export interface Thread {
   is_public?: boolean;
   can_resolve?: boolean;
   resolution_note?: string;
+  resolution_closed_by_name?: string;
+  resolution_closed_by_user_id?: string;
+  resolution_closed_at?: string;
+  /** "publisher" when closer owns a linked desk; otherwise "user". */
+  resolution_closed_by_role?: "publisher" | "user";
   metadata: {
     confidence_impact?: number;
     trust_impact?: number;
@@ -416,6 +423,8 @@ export interface Thread {
       chat_message_id?: string;
       referenced_doc_ids?: string[];
       reference_note?: string;
+      /** Full assistant answer when the thread was started from a desk chat. */
+      assistant_context?: string;
     };
   };
 }
