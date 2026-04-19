@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useFirstVisitHint } from "@/hooks/useFirstVisitHint";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { queryService } from "@/services/queryService";
 import type { QueryResponse, QueryOptions } from "@/types";
@@ -311,6 +312,7 @@ function AnswerPanel({ response, onNavigateThread }: { response: QueryResponse; 
 }
 
 export default function QueryStudioPage() {
+  const { show: showStudioHint, dismiss: dismissStudioHint } = useFirstVisitHint("expertease.ui.hint.queryStudio.v1");
   const [response, setResponse] = useState<QueryResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingPhase, setLoadingPhase] = useState<string | null>(null);
@@ -369,6 +371,24 @@ export default function QueryStudioPage() {
         <p className="text-sm text-muted-foreground mt-1">
           Ask questions across your desks with evidence-first, cited answers.
         </p>
+        {showStudioHint ? (
+          <div className="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border border-border/80 bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+            <span>
+              Narrow to one desk for focused answers, or leave scope open—then press{" "}
+              <kbd className="rounded border border-border bg-background px-1.5 py-0.5 text-[11px] font-mono">⌘</kbd>
+              +
+              <kbd className="rounded border border-border bg-background px-1.5 py-0.5 text-[11px] font-mono">↵</kbd>{" "}
+              to submit.
+            </span>
+            <button
+              type="button"
+              onClick={dismissStudioHint}
+              className="text-xs font-medium text-primary shrink-0 self-end sm:self-auto hover:underline"
+            >
+              Got it
+            </button>
+          </div>
+        ) : null}
       </div>
       <QueryComposer
         onSubmit={handleSubmit}

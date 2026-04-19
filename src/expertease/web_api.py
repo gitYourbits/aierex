@@ -8225,13 +8225,17 @@ def create_app() -> FastAPI:
                 kb["credits"] += credits
         top_publishers = sorted(by_publisher.values(), key=lambda r: int(r.get("credits", 0)), reverse=True)
         top_kbs = sorted(by_kb.values(), key=lambda r: int(r.get("credits", 0)), reverse=True)
+        purchased_total = int(wallet.purchased_credits or 0)
+        purchased_used = int(wallet.purchased_credits_used or 0)
         return {
             "progress": {
                 "usage_percent": usage_pct,
+                # Purchased-pool progress (matches usage_percent = purchased_used / max(1, purchased_total)).
+                "purchased_credits_used": purchased_used,
                 "spent_credits": total_spent,
-                "total_purchased_credits": wallet.purchased_credits,
+                "total_purchased_credits": purchased_total,
                 "simulation_mode": simulation_mode,
-                "display_total": ("∞" if simulation_mode else str(int(wallet.purchased_credits or 0))),
+                "display_total": ("∞" if simulation_mode else str(purchased_total)),
             },
             "by_publisher": top_publishers[:20],
             "by_content": top_kbs[:40],

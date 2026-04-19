@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import { ShieldCheck } from "lucide-react";
 
-/** Backend uses 0–100 for reputation; trusted threshold is 0.7 normalized → 70. */
+/** Internal consistency threshold for “Trusted” badge (not shown as a number to users). */
 export const AUTHOR_TRUSTED_REPUTATION_MIN = 70;
 
 export function isAuthorTrustedByScore(score0to100: number): boolean {
@@ -17,7 +17,7 @@ export function AuthorTrustedBadge({ className }: { className?: string }) {
         "inline-flex items-center gap-1 rounded-md border border-confidence-high/30 bg-confidence-high-bg px-2 py-0.5 text-xs font-medium text-confidence-high",
         className,
       )}
-      title="Reputation at or above 70 (trusted author)"
+      title="Meets the platform bar for a trusted author"
     >
       <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />
       Trusted

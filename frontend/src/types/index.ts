@@ -688,6 +688,9 @@ export interface BillingUsageDebit {
 export interface BillingUsageSummary {
   progress: {
     usage_percent: number;
+    /** Purchased credits consumed; aligns with usage_percent vs total purchased. */
+    purchased_credits_used?: number;
+    /** Sum of debit_credits across fetched debits (may include trial-tagged usage; see purchased_credits_used for pool). */
     spent_credits: number;
     total_purchased_credits: number;
     simulation_mode?: boolean;

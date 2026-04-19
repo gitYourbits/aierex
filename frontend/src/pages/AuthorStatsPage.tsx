@@ -95,8 +95,8 @@ export default function AuthorStatsPage() {
           </Link>
           <h1 className="text-2xl md:text-3xl font-medium text-foreground tracking-tight">Author analytics</h1>
           <p className="text-sm text-muted-foreground mt-2 max-w-2xl">
-            Trust is computed per knowledgebase from upvotes, downvotes, likes (excluding your own), and deduplicated
-            reader views. Reputation is the mean of those KB trust values. Scores are on a 0–1 scale (shown as 0–100).
+            Each desk earns a trust signal from how readers engage with it; your reputation reflects how your desks perform overall.
+            You get tiers, trends, and history here—exact scoring stays with the platform so the experience stays fair and simple for everyone.
           </p>
         </div>
         <Card className="border-border bg-card/80 shrink-0 w-full sm:w-64">
@@ -113,7 +113,7 @@ export default function AuthorStatsPage() {
                 subscriber{data.subscriber_count === 1 ? "" : "s"}
               </span>
             </p>
-            <p className="text-xs text-muted-foreground">v{data.algorithm_version} engine · daily snapshots</p>
+            <p className="text-xs text-muted-foreground">Updated on a daily cadence as new activity arrives.</p>
           </CardContent>
         </Card>
       </div>
@@ -122,16 +122,10 @@ export default function AuthorStatsPage() {
         <CardHeader className="flex flex-row items-start gap-2 space-y-0">
           <Info className="h-4 w-4 mt-1 text-muted-foreground shrink-0" />
           <div>
-            <CardTitle className="text-base">How trust is calculated</CardTitle>
+            <CardTitle className="text-base">What you are looking at</CardTitle>
             <CardDescription className="text-xs leading-relaxed mt-1">
-              Engagement term:{" "}
-              <code className="text-[11px] bg-muted px-1 rounded">
-                0.5 + 0.5 × clamp((upvotes + likes − downvotes) / max(views,1), −1, 1)
-              </code>
-              . View term:{" "}
-              <code className="text-[11px] bg-muted px-1 rounded">views_kb / max(views_all_your_kbs, 1)</code>. Trust ={" "}
-              <span className="font-medium text-foreground">50% engagement + 50% view share</span>, clamped to [0, 1].
-              Default <span className="font-medium">0.5</span> when there is no activity.
+              Stronger reader engagement and healthier patterns lift trust; disputes or mismatches can pull it down. The chart below
+              is your overall trend—use it to see momentum, not to reverse-engineer internal scoring.
             </CardDescription>
           </div>
         </CardHeader>
@@ -140,7 +134,7 @@ export default function AuthorStatsPage() {
       <Card className="border-border overflow-hidden">
         <CardHeader>
           <CardTitle className="text-lg">Reputation over time</CardTitle>
-          <CardDescription>Mean KB trust across everything you own (0–1 scale on chart).</CardDescription>
+          <CardDescription>How your overall standing moves day to day across everything you publish.</CardDescription>
         </CardHeader>
         <CardContent className="h-72 w-full pl-0">
           {reputation.history.length === 0 ? (
@@ -252,7 +246,7 @@ export default function AuthorStatsPage() {
                     <span className="text-sm text-muted-foreground">
                       ↑ {kb.upvotes} · ↓ {kb.downvotes} · ♥ {kb.likes}
                     </span>
-                    <TrustBadge tier={kb.trust_tier} score={kb.trust_score} showScore size="sm" />
+                    <TrustBadge tier={kb.trust_tier} size="sm" />
                     <Button variant="outline" size="sm" asChild>
                       <Link to={`/knowledgebases/${kb.kb_id}/manage`}>Manage</Link>
                     </Button>
@@ -274,7 +268,10 @@ export default function AuthorStatsPage() {
                             <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
                             <XAxis dataKey="date" tickFormatter={shortDate} tick={{ fill: axisColor, fontSize: 10 }} />
                             <YAxis domain={[0, 1]} tick={{ fill: axisColor, fontSize: 10 }} width={32} />
-                            <Tooltip contentStyle={chartTooltipStyle} formatter={(v: number) => [v.toFixed(3), "Trust"]} />
+                            <Tooltip
+                              contentStyle={chartTooltipStyle}
+                              formatter={(v: number) => [`${Math.round(v * 100)}`, "Trust signal"]}
+                            />
                             <Line
                               type="monotone"
                               dataKey="trust"

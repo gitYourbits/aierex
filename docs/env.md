@@ -72,6 +72,8 @@ Used by `POST /api/public/contact`. When `EXPERTEASE_SMTP_HOST`, `EXPERTEASE_SMT
 
 ## Billing and earnings
 
+**Metering, model price JSON, preflight caps, USD/credit anchor, and trust vs view payout toggles** are documented in detail in [`env_billing_metering.md`](./env_billing_metering.md). The list below stays as a quick index for all billing-related names.
+
 - `EXPERTEASE_BILLING_ENFORCE_CHAT_CREDITS`: Enable credit enforcement on paid chat requests. Default `false` for safe rollout.
 - `EXPERTEASE_BILLING_CREDITS_PER_USD`: Base conversion (default `20` credits per USD).
 - `EXPERTEASE_BILLING_TOKENS_PER_CREDIT`: Token bucket size for 1 credit before ceiling rounding (default `1200`).

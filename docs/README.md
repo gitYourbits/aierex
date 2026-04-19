@@ -37,8 +37,10 @@ Modular docs aligned with the current product UX and backend. Start here, then o
 | [`billing_reader_guide.md`](./billing_reader_guide.md) | Reader billing UX: plans, credits, usage/monitoring |
 | [`publisher_earnings_guide.md`](./publisher_earnings_guide.md) | Publisher finance UX: earnings + bank account |
 | [`revenue_model_internal_notes.md`](./revenue_model_internal_notes.md) | Internal/operator notes for billing ledger and reconciliation |
+| [`internal_algorithms_and_monetization.md`](./internal_algorithms_and_monetization.md) | **Team-only:** trust/reputation formulas, credit metering, publisher settlement, env params (complements UI-safe copy) |
 | [`about.md`](./about.md) | Internal product vocabulary & roadmap notes (**not** the public `/about` page) |
 | [`env.md`](./env.md) | Environment variables |
+| [`env_billing_metering.md`](./env_billing_metering.md) | Billing metering: model prices, USD/credit anchor, preflight caps, payout env (detail) |
 | [`vps_production_deployment_guide.md`](./vps_production_deployment_guide.md) | Full VPS production deployment (Linux, Nginx, domain/no-domain, redeploy/rollback/backups) |
 | [`production_setup.md`](./production_setup.md) | Production wiring |
 | [`local_end_to_end_runbook.md`](./local_end_to_end_runbook.md) | Local API+worker+DB end-to-end run instructions |

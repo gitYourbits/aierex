@@ -216,10 +216,9 @@ export default function SettingsPage() {
                   <span className="text-muted-foreground">Email</span>
                   <span className="text-foreground font-medium truncate">{user.email}</span>
                 </div>
-                <div className="flex justify-between gap-4 py-3 border-b border-border">
-                  <span className="text-muted-foreground">User ID</span>
-                  <span className="text-xs font-mono text-foreground truncate">{user.user_id}</span>
-                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  If you contact support, they will verify you through this email—no internal identifiers are shown here.
+                </p>
                 <div className="flex justify-between gap-4 py-3">
                   <span className="text-muted-foreground">Role</span>
                   <span className="text-foreground capitalize">{user.role}</span>
@@ -299,8 +298,8 @@ export default function SettingsPage() {
               <div className="rounded-lg border border-border bg-muted/30 p-4 text-sm">
                 <p className="text-muted-foreground">
                   <span className="text-foreground font-medium">{authService.getCurrentTenant().name}</span>
-                  <span className="block text-xs mt-1 font-mono text-muted-foreground">
-                    Channel id: {user.user_id}
+                  <span className="block text-xs mt-1 text-muted-foreground">
+                    This name is how readers recognize your channel when you publish.
                   </span>
                 </p>
               </div>

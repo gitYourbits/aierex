@@ -111,8 +111,7 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
         <div>
           <h1 className="text-2xl font-medium text-foreground">Trust &amp; reputation</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-            Per–knowledgebase trust (votes, likes, deduplicated views) and your overall author reputation (mean trust
-            across KBs you own). Operational drift/dispute counts on KB cards are diagnostics only.
+            You see how each desk is doing and how your overall reputation moves. Use it to spot momentum and issues—detailed scoring stays with the platform.
           </p>
         </div>
         <Button variant="outline" className="gap-2 shrink-0" asChild>
@@ -136,7 +135,7 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
 
           <TabsContent value="trusts" className="mt-4">
             <div className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground mb-4">
-              Trust scores (0–100) for each of your knowledgebases. Only KBs you manage appear here.
+              Each desk you manage shows its trust tier and trend. Only desks you own appear in this list.
             </div>
             <div className="space-y-3">
               {kbs.length === 0 ? (
@@ -161,7 +160,6 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
                     <div className="flex items-center gap-3">
                       <MiniSparkline history={kb.score_history} />
                       <TrendBadge trend={kb.trend} />
-                      <span className="text-2xl font-medium">{kb.trust_score}</span>
                     </div>
                   </div>
                   <ConfidenceMeter confidence={kb.trust_score / 100} showValue={false} />
@@ -176,8 +174,7 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
 
           <TabsContent value="reputation" className="mt-4">
             <div className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground mb-4">
-              Your author reputation is the mean of per-KB trust across everything you publish. Shown as a 0–100 score
-              with recent daily samples.
+              Your reputation summarizes how your desks are doing together. The number and chart update as new daily samples arrive.
             </div>
             {!rep ? (
               <p className="text-sm text-muted-foreground">Could not load reputation.</p>
@@ -192,9 +189,6 @@ export default function TrustPage({ mode = "author" }: { mode?: "author" | "read
                         <AuthorTrustedBadge className="text-sm px-2.5 py-1 [&_svg]:h-4 [&_svg]:w-4" />
                       ) : null}
                     </div>
-                    <p className="text-xs text-muted-foreground mt-2">
-                      Normalized index: {(rep.value * 100).toFixed(1)} / 100. Trusted authors are at 70+ on the 0–100 scale.
-                    </p>
                     {analytics != null ? (
                       <p className="flex items-center gap-1.5 text-xs text-muted-foreground mt-3">
                         <Users className="h-3.5 w-3.5 shrink-0" aria-hidden />

@@ -74,7 +74,9 @@ export default function BillingCreditsPage() {
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6 pb-16">
       <div>
         <h1 className="text-2xl md:text-3xl font-medium tracking-tight">Credits</h1>
-        <p className="text-sm text-muted-foreground mt-2">Buy credits, monitor balance, and review credit purchase history.</p>
+        <p className="text-sm text-muted-foreground mt-2 max-w-2xl">
+          You use credits for paid knowledge-desk chats. Your balance, trial allowance, and purchases all live here so you can stay in control.
+        </p>
       </div>
       {showInfinite ? (
         <Alert>
@@ -82,6 +84,17 @@ export default function BillingCreditsPage() {
           <AlertDescription>{betaMessage || "Credits are displayed as unlimited during beta while spend and earnings analytics continue in simulation mode."}</AlertDescription>
         </Alert>
       ) : null}
+
+      <Card className="border-border/80 bg-card/60">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">How credits work for you</CardTitle>
+          <CardDescription className="text-sm leading-relaxed">
+            Purchased credits pay for assistant turns on paid knowledge desks. Information desks give you a separate daily trial
+            allowance first; when that is used up for the day, paid desks draw from what you bought. Trial allowances reset each
+            calendar day (see the date on your card). Experience-desk chats do not use these credits in the current phase.
+          </CardDescription>
+        </CardHeader>
+      </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card>
@@ -98,7 +111,7 @@ export default function BillingCreditsPage() {
         </Card>
         <Card>
           <CardHeader>
-            <CardDescription>Information desks trial</CardDescription>
+            <CardDescription>Information desks (daily trial)</CardDescription>
             <CardTitle className="text-3xl tabular-nums">{showInfinite ? "∞" : (wallet?.trial_available_today ?? 0)}</CardTitle>
           </CardHeader>
           <CardContent>
@@ -112,7 +125,9 @@ export default function BillingCreditsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Buy more credits</CardTitle>
-            <CardDescription>Checkout is placeholder-only until payment provider is connected.</CardDescription>
+            <CardDescription>
+              Get a quote, then continue to checkout when payments go live—you will always see tax and fees before you pay.
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-2 gap-2">

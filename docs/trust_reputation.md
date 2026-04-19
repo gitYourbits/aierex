@@ -1,5 +1,7 @@
 # Trust & reputation (author / KB)
 
+**Operator / engineering deep dive (billing tie-in, payout mapping, UI disclosure policy):** [`internal_algorithms_and_monetization.md`](./internal_algorithms_and_monetization.md).
+
 ## Clarification (admins & public discovery)
 
 **`admin` is a first-class role** in the product (not legacy-only): seed/demo users can be `admin`; `_canonical_role` / Author Studio gates treat **`author` and `admin`**; optional dev headers (`x-role`, `x-user-id`) and **`EXPERTEASE_API_KEYS`** may also carry `admin`. **Signup does not grant `admin`.**

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useFirstVisitHint } from "@/hooks/useFirstVisitHint";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { threadService } from "@/services/threadService";
@@ -12,6 +13,9 @@ import { cn } from "@/lib/utils";
 import { Database, Plus, Search, MessageSquare } from "lucide-react";
 
 export default function KnowledgebasesPage() {
+  const { show: showDesksHint, dismiss: dismissDesksHint } = useFirstVisitHint(
+    "expertease.ui.hint.desks.v1",
+  );
   const [kbs, setKbs] = useState<Knowledgebase[]>([]);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [loading, setLoading] = useState(true);
@@ -100,6 +104,22 @@ export default function KnowledgebasesPage() {
               ? "Manage your knowledge desks—document collections on your site."
               : "Explore published desks, search by topic, and jump into queries."}
           </p>
+          {showDesksHint ? (
+            <div className="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border border-border/80 bg-muted/30 px-3 py-2 text-sm text-muted-foreground max-w-3xl">
+              <span>
+                {canCreate
+                  ? "Listed desks appear in discovery; unlisted ones stay on this page only—open a card to upload or review sources."
+                  : "Open a desk to subscribe, save, or start a chat from its page."}
+              </span>
+              <button
+                type="button"
+                onClick={dismissDesksHint}
+                className="text-xs font-medium text-primary shrink-0 self-end sm:self-auto hover:underline"
+              >
+                Got it
+              </button>
+            </div>
+          ) : null}
         </div>
         {canCreate && (
           <Button onClick={() => navigate("/knowledgebases/new")} className="gap-2">

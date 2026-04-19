@@ -33,13 +33,15 @@ export default function BillingPlansPage() {
       <div>
         <h1 className="text-2xl md:text-3xl font-medium tracking-tight">Billing plans</h1>
         <p className="text-sm text-muted-foreground mt-2 max-w-2xl">
-          Reader billing is credit-based. Credits are consumed on desk-linked assistant chat requests in the current phase.
+          You buy credits in flexible bundles. They are used when you chat on paid knowledge desks; plans below show how many credits you get per dollar so you can compare before you purchase.
         </p>
       </div>
       {simulationMode ? (
         <Alert>
           <AlertTitle>Beta simulation mode</AlertTitle>
-          <AlertDescription>Monetization logic is running in simulation while credits are shown as unlimited so all users can experience the full platform.</AlertDescription>
+          <AlertDescription>
+            During beta, limits are relaxed so you can explore everything; your usage still appears in analytics so you know what to expect later.
+          </AlertDescription>
         </Alert>
       ) : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
@@ -76,8 +78,8 @@ export default function BillingPlansPage() {
             <CardDescription>Payment gateway integration is coming soon.</CardDescription>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground space-y-2">
-            <p>Tax and gateway fees are still shown in quote calculations so users can see final payable amounts.</p>
-            <p>Spend logic is already production-safe and persisted, but payment execution will be enabled once provider setup is complete.</p>
+            <p>Quotes include tax and payment fees so you always see the full amount before you commit.</p>
+            <p>When checkout connects, you will complete payment here the same way—no surprise steps.</p>
           </CardContent>
         </Card>
       </div>
@@ -85,21 +87,21 @@ export default function BillingPlansPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">How billing works</CardTitle>
-          <CardDescription>Public-facing summary only; internal allocation logic is confidential.</CardDescription>
+          <CardDescription>What you pay for today, in plain terms.</CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
           <div className="rounded-md border p-3">
-            <p className="font-medium mb-1">Paid surface</p>
-            <p className="text-muted-foreground">Knowledge desk chat requests.</p>
+            <p className="font-medium mb-1">Paid knowledge desks</p>
+            <p className="text-muted-foreground">Assistant chats on these desks draw from your purchased credits (after any daily trial you have on information desks).</p>
           </div>
           <div className="rounded-md border p-3">
             <p className="font-medium mb-1">Experience desks</p>
-            <p className="text-muted-foreground">Community-first and currently unpaid.</p>
+            <p className="text-muted-foreground">You can use these without spending credits in the current phase.</p>
           </div>
           <div className="rounded-md border p-3">
-            <p className="font-medium mb-1">Information desks trial</p>
+            <p className="font-medium mb-1">Information desk trial</p>
             <p className="text-muted-foreground">
-              Daily trial credits: {String(rules.trial_information_desks_daily_credits ?? "—")}.
+              Each day you get up to {String(rules.trial_information_desks_daily_credits ?? "—")} trial credits for information desks before paid credits apply—check the Credits page for today&apos;s balance and reset time.
             </p>
           </div>
         </CardContent>

@@ -59,7 +59,9 @@ export default function PublisherEarningsPage() {
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6 pb-16">
       <div>
         <h1 className="text-2xl md:text-3xl font-medium tracking-tight">Earnings</h1>
-        <p className="text-sm text-muted-foreground mt-2">Publisher earnings and monitoring for knowledge-desk usage allocation.</p>
+        <p className="text-sm text-muted-foreground mt-2 max-w-2xl">
+          You see payouts and attributed revenue from readers using your paid desks. Figures update as usage is recorded—use this to understand performance, not internal pricing math.
+        </p>
       </div>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {data?.beta_notice ? (
@@ -113,7 +115,7 @@ export default function PublisherEarningsPage() {
         <CardHeader>
           <CardTitle className="text-base">Daily breakdown</CardTitle>
           <CardDescription>
-            Totals per calendar day (UTC), aggregated from desk usage allocations. Newest days first.
+            One row per day (UTC), newest first. Activity counts reflect reader usage attributed to you.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
@@ -128,8 +130,7 @@ export default function PublisherEarningsPage() {
                 const grossCents = Number(r.gross_cents) || 0;
                 const usageEvents = Number(r.usage_events) || 0;
                 const distinctConsumers = Number(r.distinct_consumers) || 0;
-                const effRate = Number(r.effective_payout_rate_pct);
-                return { day, payoutCents, grossCents, usageEvents, distinctConsumers, effRate };
+                return { day, payoutCents, grossCents, usageEvents, distinctConsumers };
               })
               .filter((x) => x.day.length >= 10)
               .map((x) => (
@@ -142,11 +143,10 @@ export default function PublisherEarningsPage() {
                       {dayLabel(x.day)} · ${(x.payoutCents / 100).toFixed(2)} payout · ${(x.grossCents / 100).toFixed(2)} gross
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {x.usageEvents} allocation{x.usageEvents === 1 ? "" : "s"}
+                      {x.usageEvents} attributed event{x.usageEvents === 1 ? "" : "s"}
                       {x.distinctConsumers > 0
-                        ? ` · ${x.distinctConsumers} paying consumer${x.distinctConsumers === 1 ? "" : "s"}`
-                        : ""}{" "}
-                      · effective rate {Number.isFinite(x.effRate) ? x.effRate : 0}%
+                        ? ` · ${x.distinctConsumers} paying reader${x.distinctConsumers === 1 ? "" : "s"}`
+                        : ""}
                     </p>
                   </div>
                 </div>

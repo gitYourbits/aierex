@@ -29,33 +29,68 @@ export default function BillingUsagePage() {
     [data],
   );
 
+  const kbNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const row of data?.by_content ?? []) {
+      if (row.kb_id) m.set(row.kb_id, row.kb_name || "Desk");
+    }
+    return m;
+  }, [data?.by_content]);
+
+  const recentDebitsTotal = useMemo(
+    () => (data?.recent_debits ?? []).reduce((sum, d) => sum + (d.debit_credits || 0), 0),
+    [data?.recent_debits],
+  );
+
+  const progress = data?.progress;
+  const usagePctBar = Math.min(100, Math.max(0, Number(progress?.usage_percent ?? 0)));
+  const purchasedTotal = progress?.total_purchased_credits ?? 0;
+  const purchasedUsed =
+    progress?.purchased_credits_used ??
+    (purchasedTotal > 0 ? Math.round((usagePctBar / 100) * purchasedTotal) : 0);
+  const displayTotalLabel =
+    progress?.simulation_mode && progress?.display_total === "∞"
+      ? "∞"
+      : String(purchasedTotal);
+
   if (loading) return <div className="p-6 max-w-6xl mx-auto"><SkeletonList count={4} /></div>;
 
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6 pb-16">
       <div>
         <h1 className="text-2xl md:text-3xl font-medium tracking-tight">Usage & monitoring</h1>
-        <p className="text-sm text-muted-foreground mt-2">
-          Usage progress is shown as percentage to make credit tracking easier.
+        <p className="text-sm text-muted-foreground mt-2 max-w-2xl">
+          You see how much of your purchased credits you have used, and where chats drew from—so you can plan top-ups without guessing.
         </p>
       </div>
-      {data?.progress.simulation_mode ? (
+      {data?.progress?.simulation_mode ? (
         <Alert>
           <AlertTitle>Beta simulation mode</AlertTitle>
-          <AlertDescription>Credit limits are unlimited during beta, and this page continues to track simulated spend and allocation behavior.</AlertDescription>
+          <AlertDescription>
+            During beta you are not blocked by limits; this page still shows how credits would move so you can learn the product with real-feel numbers.
+          </AlertDescription>
         </Alert>
       ) : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <Card>
         <CardHeader>
           <CardDescription>Purchased credit usage</CardDescription>
-          <CardTitle className="text-3xl tabular-nums">{data?.progress.usage_percent ?? 0}%</CardTitle>
+          <CardTitle className="text-3xl tabular-nums">{usagePctBar}%</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
-          <Progress value={data?.progress.usage_percent ?? 0} />
-          <p className="text-xs text-muted-foreground">
-            {data?.progress.spent_credits ?? 0} credits spent of {data?.progress.display_total ?? (data?.progress.total_purchased_credits ?? 0)} purchased.
+          <Progress value={usagePctBar} />
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            <span className="text-foreground font-medium tabular-nums">{purchasedUsed}</span> of{" "}
+            <span className="tabular-nums">{displayTotalLabel}</span> purchased credits used
+            {progress?.simulation_mode ? " (beta simulation)." : "."} This percentage reflects only your purchased balance—daily trial credits are tracked separately.
           </p>
+          {(progress?.spent_credits ?? 0) !== purchasedUsed ? (
+            <p className="text-[11px] text-muted-foreground/90">
+              All debits in the ledger sum to{" "}
+              <span className="tabular-nums font-medium text-foreground">{progress?.spent_credits ?? 0}</span> credits
+              (includes trial-tagged chats when applicable).
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -99,21 +134,34 @@ export default function BillingUsagePage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Recent debits</CardTitle>
-          <CardDescription>Latest charged chat requests.</CardDescription>
+          <CardDescription>
+            Latest charged chat requests. The percent is each row&apos;s share of the credits in this list (same order as the API batch).
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
           {(data?.recent_debits ?? []).length === 0 ? (
             <p className="text-sm text-muted-foreground">No debits yet.</p>
           ) : (
-            data!.recent_debits.slice(0, 20).map((d) => (
-              <div key={d.debit_id} className="rounded-md border p-3 text-sm flex items-center justify-between gap-2">
-                <div>
-                  <p className="font-medium">{d.debit_credits} credits · {d.debit_source}</p>
-                  <p className="text-xs text-muted-foreground">{d.kb_id || "desk"} · {new Date(d.created_at).toLocaleString()}</p>
+            data!.recent_debits.slice(0, 20).map((d) => {
+              const deskLabel = d.kb_id ? kbNameById.get(d.kb_id) || "Your desk" : "Desk chat";
+              const sharePct =
+                recentDebitsTotal > 0
+                  ? Math.round((d.debit_credits / recentDebitsTotal) * 1000) / 10
+                  : 0;
+              return (
+                <div key={d.debit_id} className="rounded-md border p-3 text-sm flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-medium">{d.debit_credits} credits · {d.debit_source}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {deskLabel} · {new Date(d.created_at).toLocaleString()}
+                    </p>
+                  </div>
+                  <p className="text-xs tabular-nums text-muted-foreground shrink-0" title="Share of credits in this recent-debits list">
+                    {sharePct}%
+                  </p>
                 </div>
-                <p className="text-xs text-muted-foreground">{d.total_tokens} tokens</p>
-              </div>
-            ))
+              );
+            })
           )}
         </CardContent>
       </Card>

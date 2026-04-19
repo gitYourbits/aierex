@@ -2,6 +2,8 @@
 
 Operator-facing summary for the current billing MVP.
 
+**Full formulas, settlement, and metering parameters:** [`internal_algorithms_and_monetization.md`](./internal_algorithms_and_monetization.md).
+
 ## Core principles
 
 - Ledger-first accounting: immutable debit/earning rows.

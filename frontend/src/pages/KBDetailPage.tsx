@@ -546,7 +546,7 @@ export default function KBDetailPage() {
             <div className="min-w-0">
             <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-2xl font-medium text-foreground">{kb.name}</h1>
-              <TrustBadge tier={kb.trust_tier} score={kb.trust_score} showScore />
+              <TrustBadge tier={kb.trust_tier} />
             </div>
             <p className="text-sm text-muted-foreground mt-1">{kb.description}</p>
             <div className="flex gap-2 flex-wrap mt-2">
@@ -626,15 +626,15 @@ export default function KBDetailPage() {
       >
         {(authorView
           ? [
-              { label: "Documents", value: kb.doc_count },
+              { label: "Documents", value: String(kb.doc_count) },
               { label: "Total Queries", value: kb.query_count.toLocaleString() },
-              { label: "Trust (0–100)", value: String(kb.trust_score) },
+              { label: "Trust level", kind: "trust" as const },
               { label: "Domain", value: kb.domain },
             ]
           : [
-              { label: "Documents", value: kb.doc_count },
+              { label: "Documents", value: String(kb.doc_count) },
               { label: "Queries", value: kb.query_count.toLocaleString() },
-              { label: "Trust", value: `${kb.trust_score}/100` },
+              { label: "Trust level", kind: "trust" as const },
               { label: "Unique views", value: kb.unique_view_count ?? "—" },
               { label: "Votes ↑ / ↓", value: `${kb.upvote_count ?? 0} / ${kb.downvote_count ?? 0}` },
               { label: "Likes (excl. publisher)", value: kb.like_count ?? "—" },
@@ -642,7 +642,13 @@ export default function KBDetailPage() {
         ).map((s) => (
           <div key={s.label} className="rounded-lg border border-border bg-card p-4 shadow-sm">
             <p className="text-xs text-muted-foreground">{s.label}</p>
-            <p className="text-lg font-medium mt-1 text-foreground tabular-nums">{s.value}</p>
+            {"kind" in s && s.kind === "trust" ? (
+              <div className="mt-1">
+                <TrustBadge tier={kb.trust_tier} size="sm" />
+              </div>
+            ) : (
+              <p className="text-lg font-medium mt-1 text-foreground tabular-nums">{"value" in s ? s.value : ""}</p>
+            )}
           </div>
         ))}
       </div>
@@ -737,7 +743,10 @@ export default function KBDetailPage() {
             </div>
           )}
           <div className="rounded-xl border bg-card p-5">
-            <h3 className="font-medium mb-3">Trust Score</h3>
+            <h3 className="font-medium mb-1">Trust signal</h3>
+            <p className="text-xs text-muted-foreground mb-3">
+              This meter reflects how readers and activity patterns influence this desk&apos;s standing—not a formula you need to manage by hand.
+            </p>
             <ConfidenceMeter confidence={kb.trust_score / 100} size="lg" />
           </div>
           <div className="rounded-xl border bg-card p-5">
@@ -920,7 +929,7 @@ export default function KBDetailPage() {
                   <p className="text-xs text-muted-foreground">{sig.actor_name} · {new Date(sig.created_at).toLocaleDateString()}</p>
                 </div>
                 <span className={cn("text-sm font-medium shrink-0", sig.impact > 0 ? "text-confidence-high" : "text-confidence-low")}>
-                  {sig.impact > 0 ? "+" : ""}{Math.round(sig.impact * 100)}pts
+                  {sig.impact > 0 ? "Helps trust" : "Hurts trust"}
                 </span>
               </div>
             ))}
