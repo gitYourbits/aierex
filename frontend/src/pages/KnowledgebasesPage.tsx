@@ -209,7 +209,6 @@ export default function KnowledgebasesPage() {
             ) : null}
           </div>
         )
-        )
       )}
       {canCreate && search.trim() && (
         <div className="rounded-xl border bg-card p-5 space-y-3">
