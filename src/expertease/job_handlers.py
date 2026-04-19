@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from expertease.adapters.pageindex_adapter import PageIndexAdapter
+
+_log = logging.getLogger("expertease.job_handlers")
 from expertease.adapters.postgres_core_store import PostgresCoreStore
 from expertease.core.kb import KnowledgeBase
 from expertease.document_extract import extract_upload_text
@@ -103,6 +106,13 @@ class IngestionJobHandler:
             text = f"Uploaded file {filename} (text extraction unavailable)."
             extraction_status = "fallback_no_text"
             extracted_char_count = 0
+            _log.warning(
+                "deferred extraction produced no text: doc_id=%s filename=%s raw_bytes=%s "
+                "(check Tesseract PATH, pytesseract, PyMuPDF page render, and EXPERTEASE_OCR_*)",
+                doc_id,
+                filename,
+                len(raw) if raw else 0,
+            )
 
         index_warning = (
             "No extractable text found in uploaded file. Retrieval quality will be low until OCR/text source is provided."

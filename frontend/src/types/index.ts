@@ -287,7 +287,7 @@ export interface KBIngestionEvent {
   event_id: string;
   kb_id: string;
   doc_id?: string;
-  event_type: "upload" | "indexing" | "completed" | "failed" | "reindex";
+  event_type: "upload" | "queued" | "indexing" | "completed" | "failed" | "reindex";
   message: string;
   created_at: string;
   metadata?: Record<string, unknown>;

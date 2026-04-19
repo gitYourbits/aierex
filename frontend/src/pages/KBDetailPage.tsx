@@ -874,11 +874,11 @@ export default function KBDetailPage() {
             <div className="rounded-xl border bg-card divide-y divide-border">
               {events.map((ev) => (
                 <div key={ev.event_id} className="flex items-start gap-3 p-4">
-                  <div className={cn("w-2 h-2 rounded-full mt-1.5 shrink-0", {
+                    <div className={cn("w-2 h-2 rounded-full mt-1.5 shrink-0", {
                     "bg-confidence-high": ev.event_type === "completed",
                     "bg-confidence-med": ev.event_type === "indexing",
                     "bg-confidence-low": ev.event_type === "failed",
-                    "bg-primary": ev.event_type === "upload",
+                    "bg-primary": ev.event_type === "upload" || ev.event_type === "queued",
                   })} />
                   <div className="flex-1">
                     <p className="text-sm font-medium capitalize">{ev.event_type}</p>

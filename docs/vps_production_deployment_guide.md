@@ -274,6 +274,8 @@ services:
       - "127.0.0.1:6379:6379"
 ```
 
+**Compatibility with `Dockerfile.ocr`:** The base `docker-compose.production.yml` builds **`api`** and **`ingestion-worker`** from **`Dockerfile.ocr`** and tags the image **`expertease/app:3.12-ocr`** (Tesseract is installed in the image). This override should add **`ports`**, **`env_file`**, and **`volumes`** only — do **not** set `image: python:3.12-slim` (or any other base image) under **`api`** or **`ingestion-worker`** here, or Compose will use that image instead and **drop** the baked-in Tesseract. After changing the base file, run **`docker compose … build api ingestion-worker`** once before **`up`**.
+
 For **Option B** only: **delete the entire `postgres:` block** from this override so nothing on this VPS binds or runs a duplicate Postgres process.
 
 **Compose profile `bundled-postgres` (Option A only):** the base `docker-compose.production.yml` starts the `postgres` container **only** when this profile is active. For Option A, pick **one** convention:

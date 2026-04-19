@@ -1,0 +1,14 @@
+# App image: Python + Tesseract OS binary for pytesseract (API + ingestion-worker).
+# Manual `apt install` inside a running container is lost on `docker compose up` recreate;
+# bake Tesseract here so OCR survives redeploys.
+FROM python:3.12-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        tesseract-ocr \
+        tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
+
+# Debian package installs to /usr/bin/tesseract (already on default PATH).
+
+WORKDIR /app

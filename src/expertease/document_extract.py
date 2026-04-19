@@ -3,11 +3,14 @@ from __future__ import annotations
 from io import BytesIO
 import html
 import imghdr
+import logging
 import re
 import zipfile
 from typing import Optional
 
 from expertease.adapters.ocr import OcrProvider
+
+_log = logging.getLogger("expertease.document_extract")
 
 
 def extract_upload_text(
@@ -127,16 +130,22 @@ def _extract_pdf_via_ocr(
         pdf = fitz.open(stream=raw, filetype="pdf")
         pages = []
         for idx, page in enumerate(pdf):
-            pix = page.get_pixmap(dpi=220)
+            pix = page.get_pixmap(dpi=220, alpha=False)
+            # Prefer PNG; some PyMuPDF builds differ—fall back if needed.
+            try:
+                img_bytes = pix.tobytes("png")
+            except Exception:
+                img_bytes = pix.tobytes("ppm")
             text = ocr_provider.extract_text(
-                content=pix.tobytes("png"),
+                content=img_bytes,
                 filename=f"{filename or 'document'}.page{idx+1}.png",
                 content_type="image/png",
             )
             if text.strip():
                 pages.append(text.strip())
         return "\n\n".join(pages).strip()
-    except Exception:
+    except Exception as exc:
+        _log.warning("PDF raster OCR failed for %s: %s", filename or "document", exc)
         return ""
 
 

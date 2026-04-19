@@ -141,6 +141,12 @@ class PostgresCoreStore:
                 )
                 cur.execute(
                     """
+                    CREATE INDEX IF NOT EXISTS idx_core_ingestion_jobs_kb_updated
+                    ON core_ingestion_jobs (kb_id, updated_at DESC);
+                    """
+                )
+                cur.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS core_query_traces (
                         query_id TEXT PRIMARY KEY,
                         tenant_id TEXT NOT NULL,
@@ -654,6 +660,27 @@ class PostgresCoreStore:
                     created_at=str(row["created_at"]),
                     updated_at=str(row["updated_at"]),
                 )
+
+    def list_ingestion_jobs_for_kb(self, kb_id: str, *, limit: int = 100) -> List[Dict[str, Any]]:
+        """Jobs for this desk, oldest first (timeline order)."""
+        kid = str(kb_id or "").strip()
+        if not kid:
+            return []
+        lim = max(1, min(int(limit), 200))
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT job_id, kb_id, tenant_id, status, payload_json, idempotency_key,
+                           attempts, last_error, created_at, updated_at
+                    FROM core_ingestion_jobs
+                    WHERE kb_id = %s
+                    ORDER BY created_at ASC
+                    LIMIT %s
+                    """,
+                    (kid, lim),
+                )
+                return list(cur.fetchall())
 
     def record_query_trace(
         self,

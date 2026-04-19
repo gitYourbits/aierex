@@ -1725,6 +1725,42 @@ def _purge_kb_document_from_index(runtime: "WebApiState", kb_id: str, doc_id: st
         kb.purge_document_for_kb_doc(kb_id=str(kb_id).strip(), doc_id=str(doc_id).strip())
 
 
+def _ingestion_event_from_job_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Map a ``core_ingestion_jobs`` row to the ingestion-log shape used by the publisher UI."""
+    payload_raw = row.get("payload_json") or {}
+    payload = dict(payload_raw) if isinstance(payload_raw, dict) else {}
+    fn = str(payload.get("filename") or "file")
+    doc_id = str(payload.get("doc_id") or "")
+    st = str(row.get("status") or "").lower().strip()
+    last_err = row.get("last_error")
+    if st == "queued":
+        et = "queued"
+        msg = f"Queued {fn} (deferred extraction; awaiting worker)"
+    elif st == "processing":
+        et = "indexing"
+        msg = f"Processing {fn} (OCR / extraction / indexing)…"
+    elif st == "indexed":
+        et = "completed"
+        msg = f"Indexed {fn}"
+    elif st == "failed":
+        et = "failed"
+        err = (str(last_err).strip() if last_err else "") or "unknown error"
+        msg = f"Failed {fn}: {err}"
+    else:
+        et = "indexing"
+        msg = f"Ingestion ({st}) for {fn}"
+    ts = row.get("updated_at") or row.get("created_at")
+    ts_str = str(ts) if ts is not None else _now_iso()
+    return {
+        "event_id": f"job-{row.get('job_id')}",
+        "kb_id": str(row.get("kb_id") or ""),
+        "doc_id": doc_id,
+        "event_type": et,
+        "message": msg,
+        "created_at": ts_str,
+    }
+
+
 def _get_visible_kb(runtime: "WebApiState", principal: Dict[str, str], kb_id: str) -> Dict[str, Any]:
     kb = runtime.kb_records.get(kb_id)
     if not kb:
@@ -5217,6 +5253,14 @@ def create_app() -> FastAPI:
         kb = _get_visible_kb(runtime, principal, kb_id)
         if not _kb_manageable_by(principal, kb):
             raise HTTPException(status_code=403, detail="Knowledgebase ingestion is private to the owner")
+        # Worker updates Postgres only; runtime.ingestion_events would stay "queued" forever.
+        if runtime.core_store:
+            try:
+                rows = runtime.core_store.list_ingestion_jobs_for_kb(kb_id)
+                if rows:
+                    return [_ingestion_event_from_job_row(r) for r in rows]
+            except Exception:
+                logger.exception("list_ingestion_jobs_for_kb failed kb_id=%s", kb_id)
         return runtime.ingestion_events.get(kb_id, [])
 
     @app.get("/api/ingestion/jobs/{job_id}")

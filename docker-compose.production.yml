@@ -63,7 +63,10 @@ services:
       retries: 15
 
   api:
-    image: python:3.12-slim
+    build:
+      context: .
+      dockerfile: Dockerfile.ocr
+    image: expertease/app:3.12-ocr
     container_name: expertease-api
     working_dir: /app
     command: >
@@ -96,7 +99,10 @@ services:
       retries: 10
 
   ingestion-worker:
-    image: python:3.12-slim
+    build:
+      context: .
+      dockerfile: Dockerfile.ocr
+    image: expertease/app:3.12-ocr
     container_name: expertease-ingestion-worker
     working_dir: /app
     command: >

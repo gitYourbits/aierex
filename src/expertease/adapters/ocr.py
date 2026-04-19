@@ -49,6 +49,8 @@ class LocalTesseractOcrProvider:
             return ""
         try:
             with Image.open(BytesIO(content)) as image:
+                # PyMuPDF PNG pixmaps are often RGBA; Tesseract is more reliable on RGB.
+                image = image.convert("RGB")
                 text = pytesseract.image_to_string(image, lang=self.language)
                 return str(text or "").strip()
         except Exception:
