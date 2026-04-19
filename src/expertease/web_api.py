@@ -606,10 +606,10 @@ class PublisherApplicationSubmitBody(BaseModel):
     primary_domain: str = Field(..., min_length=1, max_length=160)
     roles_and_impact: str = Field(..., min_length=30, max_length=12000)
     credentials_or_proof: str = Field(..., min_length=10, max_length=12000)
-    personal_learning: str = Field(..., min_length=10, max_length=12000)
     motivation: str = Field(..., min_length=20, max_length=12000)
-    leadership_example: str = Field(..., min_length=20, max_length=12000)
-    intellectual_honesty_scenario: str = Field(..., min_length=20, max_length=12000)
+    brief_self_description: str = Field(..., min_length=10, max_length=12000)
+    personal_learning: str = Field(..., min_length=10, max_length=12000)
+    problem_solving_approach: str = Field(..., min_length=20, max_length=12000)
     integrity_self_rating: int = Field(..., ge=1, le=5)
     additional_notes: str = Field("", max_length=12000)
 
@@ -2205,6 +2205,50 @@ def _emit_document_indexed_notification(
         body=detail,
         href=href,
         context={"kb_id": kb_id, "doc_id": doc_id},
+    )
+
+
+def _emit_publisher_application_review_notification(
+    runtime: "WebApiState",
+    *,
+    applicant_user_id: str,
+    action: str,
+    remarks: Optional[str],
+    application_id: str,
+) -> None:
+    """Notify applicant when an admin approves, rejects, or requests clarification."""
+    ns = runtime.notification_store
+    if not ns:
+        return
+    uid = str(applicant_user_id).strip()
+    if not uid:
+        return
+    remarks_t = _truncate_text(str(remarks or "").strip(), max_chars=800)
+    if action == "approve":
+        title = "Publisher application approved"
+        body = (
+            "Your application to publish has been approved. Open Publisher workspace to create desks and upload sources."
+        )
+    elif action == "reject":
+        title = "Publisher application not approved"
+        body = "Your application to publish was not approved."
+        if remarks_t:
+            body += f" Details: {remarks_t}"
+    else:
+        title = "Clarification needed on your publisher application"
+        body = (
+            "The team needs more detail before they can decide. Update your answers on the application form and resubmit."
+        )
+        if remarks_t:
+            body += f" Note from the team: {remarks_t}"
+    href = "/publisher"
+    ns.insert(
+        user_id=uid,
+        kind="publisher_application",
+        title=title,
+        body=body,
+        href=href,
+        context={"application_id": application_id, "action": action},
     )
 
 
@@ -4457,9 +4501,17 @@ def create_app() -> FastAPI:
         )
         if not ok:
             raise HTTPException(status_code=500, detail="Failed to update application")
+        applicant_uid = str(row.get("user_id", "")).strip()
         if action == "approve":
-            _apply_author_publisher_opt_in(runtime, str(row.get("user_id", "")))
+            _apply_author_publisher_opt_in(runtime, applicant_uid)
         _persist_runtime_state(runtime)
+        _emit_publisher_application_review_notification(
+            runtime,
+            applicant_user_id=applicant_uid,
+            action=action,
+            remarks=str(body.remarks or "").strip() or None,
+            application_id=application_id,
+        )
         out = _pubapp_get_by_app_id(runtime, application_id)
         return out or {}
 

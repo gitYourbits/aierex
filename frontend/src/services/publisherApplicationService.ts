@@ -27,10 +27,10 @@ export type PublisherApplicationSubmitPayload = {
   primary_domain: string;
   roles_and_impact: string;
   credentials_or_proof: string;
-  personal_learning: string;
   motivation: string;
-  leadership_example: string;
-  intellectual_honesty_scenario: string;
+  brief_self_description: string;
+  personal_learning: string;
+  problem_solving_approach: string;
   integrity_self_rating: number;
   additional_notes?: string;
 };

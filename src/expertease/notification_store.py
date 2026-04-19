@@ -1,7 +1,7 @@
 """
 Per-user notifications persisted in SQLite (dedicated store).
 
-Internal ``kind`` values (not shown in product UI): ``discussion_message``, ``discussion_resolution``, ``document_ready``.
+Internal ``kind`` values (not shown in product UI): ``discussion_message``, ``discussion_resolution``, ``document_ready``, ``publisher_application``.
 """
 
 from __future__ import annotations

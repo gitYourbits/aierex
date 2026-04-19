@@ -25,10 +25,10 @@ function prefillFromAnswers(a: Record<string, unknown>) {
     primaryDomain: String(a.primary_domain ?? ""),
     rolesAndImpact: String(a.roles_and_impact ?? ""),
     credentialsOrProof: String(a.credentials_or_proof ?? ""),
-    personalLearning: String(a.personal_learning ?? ""),
     motivation: String(a.motivation ?? ""),
-    leadershipExample: String(a.leadership_example ?? ""),
-    honestyScenario: String(a.intellectual_honesty_scenario ?? ""),
+    briefSelfDescription: String(a.brief_self_description ?? ""),
+    personalLearning: String(a.personal_learning ?? ""),
+    problemSolvingApproach: String(a.problem_solving_approach ?? ""),
     integrityRating:
       typeof a.integrity_self_rating === "number" && a.integrity_self_rating >= 1 && a.integrity_self_rating <= 5
         ? String(a.integrity_self_rating)
@@ -51,10 +51,10 @@ export default function PublisherApplicationPage() {
   const [primaryDomain, setPrimaryDomain] = useState("");
   const [rolesAndImpact, setRolesAndImpact] = useState("");
   const [credentialsOrProof, setCredentialsOrProof] = useState("");
-  const [personalLearning, setPersonalLearning] = useState("");
   const [motivation, setMotivation] = useState("");
-  const [leadershipExample, setLeadershipExample] = useState("");
-  const [honestyScenario, setHonestyScenario] = useState("");
+  const [briefSelfDescription, setBriefSelfDescription] = useState("");
+  const [personalLearning, setPersonalLearning] = useState("");
+  const [problemSolvingApproach, setProblemSolvingApproach] = useState("");
   const [integrityRating, setIntegrityRating] = useState<string>("");
   const [additionalNotes, setAdditionalNotes] = useState("");
 
@@ -91,10 +91,10 @@ export default function PublisherApplicationPage() {
           setPrimaryDomain(p.primaryDomain);
           setRolesAndImpact(p.rolesAndImpact);
           setCredentialsOrProof(p.credentialsOrProof);
-          setPersonalLearning(p.personalLearning);
           setMotivation(p.motivation);
-          setLeadershipExample(p.leadershipExample);
-          setHonestyScenario(p.honestyScenario);
+          setBriefSelfDescription(p.briefSelfDescription);
+          setPersonalLearning(p.personalLearning);
+          setProblemSolvingApproach(p.problemSolvingApproach);
           setIntegrityRating(p.integrityRating);
           setAdditionalNotes(p.additionalNotes);
         }
@@ -118,10 +118,10 @@ export default function PublisherApplicationPage() {
         primary_domain: primaryDomain.trim(),
         roles_and_impact: rolesAndImpact.trim(),
         credentials_or_proof: credentialsOrProof.trim(),
-        personal_learning: personalLearning.trim(),
         motivation: motivation.trim(),
-        leadership_example: leadershipExample.trim(),
-        intellectual_honesty_scenario: honestyScenario.trim(),
+        brief_self_description: briefSelfDescription.trim(),
+        personal_learning: personalLearning.trim(),
+        problem_solving_approach: problemSolvingApproach.trim(),
         integrity_self_rating: rating,
         additional_notes: additionalNotes.trim(),
       });
@@ -295,6 +295,34 @@ export default function PublisherApplicationPage() {
         </div>
 
         <div className="space-y-2">
+          <Label htmlFor="why">What do you want to publish on this platform?</Label>
+          <p className="text-xs text-muted-foreground">
+            Topics, formats, and who you hope to help—place this before the reflective questions below.
+          </p>
+          <Textarea
+            id="why"
+            required
+            minLength={20}
+            rows={4}
+            value={motivation}
+            onChange={(e) => setMotivation(e.target.value)}
+          />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="brief">Describe yourself briefly</Label>
+          <p className="text-xs text-muted-foreground">A short snapshot of who you are beyond titles and credentials.</p>
+          <Textarea
+            id="brief"
+            required
+            minLength={10}
+            rows={3}
+            value={briefSelfDescription}
+            onChange={(e) => setBriefSelfDescription(e.target.value)}
+          />
+        </div>
+
+        <div className="space-y-2">
           <Label htmlFor="learn">Expertise beyond formal jobs</Label>
           <p className="text-xs text-muted-foreground">Self-directed learning, communities, side projects, teaching.</p>
           <Textarea
@@ -308,38 +336,18 @@ export default function PublisherApplicationPage() {
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="why">Why do you want to publish on this platform?</Label>
+          <Label htmlFor="problems">How do you approach problems in life?</Label>
+          <p className="text-xs text-muted-foreground">
+            Explain with specific examples—real situations beat abstract slogans.
+          </p>
           <Textarea
-            id="why"
+            id="problems"
             required
             minLength={20}
-            rows={4}
-            value={motivation}
-            onChange={(e) => setMotivation(e.target.value)}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="lead">A time you influenced others without relying on authority</Label>
-          <Textarea
-            id="lead"
-            required
-            minLength={20}
-            rows={4}
-            value={leadershipExample}
-            onChange={(e) => setLeadershipExample(e.target.value)}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="honest">How do you respond when strong evidence contradicts a belief you care about?</Label>
-          <Textarea
-            id="honest"
-            required
-            minLength={20}
-            rows={4}
-            value={honestyScenario}
-            onChange={(e) => setHonestyScenario(e.target.value)}
+            rows={5}
+            className="resize-y min-h-[120px]"
+            value={problemSolvingApproach}
+            onChange={(e) => setProblemSolvingApproach(e.target.value)}
           />
         </div>
 
