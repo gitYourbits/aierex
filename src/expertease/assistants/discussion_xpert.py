@@ -251,7 +251,7 @@ def reply_discussion_xpert(
         )
 
     prompt = f"{SYSTEM_PROMPT}\n\n---\n{block[:21000]}"
-    text, ok, model = openai_responses_text(prompt=prompt)
+    text, ok, model, _usage = openai_responses_text(prompt=prompt)
     meta_out["model"] = model
     if ok and text:
         meta_out["llm_used"] = True

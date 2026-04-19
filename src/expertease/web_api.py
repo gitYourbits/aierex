@@ -32,11 +32,18 @@ from expertease.publisher_applications_repo import (
     update_review as _pubapp_update_review,
     upsert_application as _pubapp_upsert,
 )
+from expertease.billing_metering import (
+    RequestUsageMeter,
+    approx_tokens_from_text,
+    metering_summary_to_ledger_dict,
+    preflight_estimated_credits,
+    reference_usd_per_credit,
+)
 from expertease.billing_models import (
     PurchaseLot,
     UsageDebit,
-    credits_for_tokens,
     now_iso as _billing_now_iso,
+    payout_rate_pct_for_trust_score,
     settle_consumer_usage_to_publishers,
 )
 from expertease.billing_repo import (
@@ -206,6 +213,17 @@ def _billing_view_threshold_start() -> int:
 
 def _billing_view_threshold_step() -> int:
     return max(1, int(os.getenv("EXPERTEASE_BILLING_PUBLISHER_VIEWS_STEP", "100") or 100))
+
+
+def _billing_use_view_based_payout() -> bool:
+    """When true, publisher share uses legacy unique-view thresholds instead of desk trust score."""
+    return _env_true("EXPERTEASE_BILLING_USE_VIEW_BASED_PAYOUT", default=False)
+
+
+def _trust_payout_pct_for_kb(runtime: "WebApiState", kb_id: str) -> int:
+    kb = runtime.kb_records.get(str(kb_id).strip()) or {}
+    score = int(kb.get("trust_score", 50) or 50)
+    return payout_rate_pct_for_trust_score(trust_score=score)
 
 
 def _canonical_role(role: str) -> str:
@@ -1019,11 +1037,11 @@ def _apply_billing_debit_for_query(
     query_id: str,
     chat_id: Optional[str],
     scoped_kbs: List[str],
-    total_tokens: int,
+    metering_summary: Dict[str, Any],
 ) -> Optional[Dict[str, Any]]:
     """
-    Debits credits for paid knowledge-desk assistant usage.
-    Returns ledger row when debit occurred, else None.
+    Debits credits for paid knowledge-desk assistant usage from measured/estimated USD cost
+    (see ``billing_metering``). Returns ledger row when debit occurred, else None.
     """
     simulation_mode = _billing_simulation_mode()
     # Initial phase monetization: only desk-linked chat requests are billable.
@@ -1039,7 +1057,10 @@ def _apply_billing_debit_for_query(
     uid = str(principal.get("user_id", "")).strip()
     if not uid:
         return None
-    credits_needed = max(1, credits_for_tokens(int(total_tokens), _billing_tokens_per_credit()))
+    credits_needed = max(1, int(metering_summary.get("credits") or 1))
+    tin = int(metering_summary.get("total_input_tokens") or 0)
+    tout = int(metering_summary.get("total_output_tokens") or 0)
+    total_tokens = max(0, tin + tout)
     wallet = _billing_get_wallet(runtime, uid)
     source = "purchased"
     trial_to_use = 0
@@ -1086,8 +1107,8 @@ def _apply_billing_debit_for_query(
             "owner_user_id": owner_user_id,
             "debit_credits": credits_needed,
             "debit_source": source,
-            "input_tokens": int(total_tokens // 2),
-            "output_tokens": int(total_tokens - (total_tokens // 2)),
+            "input_tokens": tin,
+            "output_tokens": tout,
             "total_tokens": int(total_tokens),
             "idempotency_key": f"{uid}:{query_id}:{kb_id}",
             "metadata": {
@@ -1096,10 +1117,11 @@ def _apply_billing_debit_for_query(
                 "trial_credits_debited": int(trial_to_use),
                 "purchased_credits_debited": int(credits_needed if not info_demo else purchased_to_use),
                 "billing_mode": ("beta_simulation" if simulation_mode else "live"),
+                "metering": metering_summary,
             },
         },
     )
-    if source == "purchased" and owner_user_id and not info_demo:
+    if source == "purchased" and owner_user_id and not info_demo and not simulation_mode:
         lots = _billing_list_purchase_lots(runtime, uid, limit=1)
         lot_id = str((lots[0] if lots else {}).get("lot_id") or "lot-unassigned")
         pseudo_lot = PurchaseLot(
@@ -1132,8 +1154,8 @@ def _apply_billing_debit_for_query(
                     owner_user_id=owner_user_id,
                     debit_credits=int(credits_needed),
                     debit_source=source,
-                    input_tokens=int(total_tokens // 2),
-                    output_tokens=int(total_tokens - (total_tokens // 2)),
+                    input_tokens=int(tin),
+                    output_tokens=int(tout),
                     total_tokens=int(total_tokens),
                     idempotency_key=f"{uid}:{query_id}:{kb_id}",
                     created_at=_billing_now_iso(),
@@ -1143,14 +1165,12 @@ def _apply_billing_debit_for_query(
             views_by_kb={kb_id: int(kb.get("unique_view_count") or 0)},
             view_threshold_start=_billing_view_threshold_start(),
             threshold_step=_billing_view_threshold_step(),
+            trust_payout_pct_by_kb={kb_id: _trust_payout_pct_for_kb(runtime, kb_id)},
+            use_view_based_payout=_billing_use_view_based_payout(),
         )
         for row in settled:
             _billing_add_publisher_earning(runtime, {"earning_id": _billing_new_id("earn"), **row})
     return debit_row
-
-
-def _estimate_query_tokens_for_billing(text: str) -> int:
-    return max(120, len(str(text or "").split()) * 4)
 
 
 def _billing_query_readiness(
@@ -1180,8 +1200,14 @@ def _billing_query_readiness(
     kb = runtime.kb_records.get(kb_id) or {}
     if not kb_id or not kb:
         return {"enforced": True, "can_send": True}
-    tokens_est = _estimate_query_tokens_for_billing(query_text)
-    credits_needed = max(1, credits_for_tokens(int(tokens_est), _billing_tokens_per_credit()))
+    refine_m = (os.getenv("EXPERTEASE_OPENAI_MODEL") or "gpt-4.1-mini").strip() or "gpt-4.1-mini"
+    embed_m = (os.getenv("EXPERTEASE_OPENAI_EMBED_MODEL") or "text-embedding-3-small").strip() or "text-embedding-3-small"
+    credits_needed, usd_preflight = preflight_estimated_credits(
+        query_text=query_text,
+        refinement_model=refine_m,
+        synthesis_model=refine_m,
+        embed_model=embed_m,
+    )
     wallet = _billing_get_wallet(runtime, uid)
     info_demo = _kb_is_information_demo(kb)
     if info_demo:
@@ -1199,7 +1225,7 @@ def _billing_query_readiness(
             "simulation_mode": False,
             "desk_type": "information",
             "kb_id": kb_id,
-            "estimated_tokens": int(tokens_est),
+            "estimated_usd_preflight": str(usd_preflight),
             "estimated_credits_needed": int(credits_needed),
             "trial_credits_available_today": int(wallet.trial_credits_available_today),
             "purchased_credits_available": int(wallet.purchased_credits_available),
@@ -1214,7 +1240,7 @@ def _billing_query_readiness(
         "simulation_mode": False,
         "desk_type": "paid",
         "kb_id": kb_id,
-        "estimated_tokens": int(tokens_est),
+        "estimated_usd_preflight": str(usd_preflight),
         "estimated_credits_needed": int(credits_needed),
         "trial_credits_available_today": int(wallet.trial_credits_available_today),
         "purchased_credits_available": int(wallet.purchased_credits_available),
@@ -1874,6 +1900,25 @@ def _reader_ranking_reason(
     return ("Worth exploring", "This KB is public, trusted, and currently discoverable in the wider reader feed.")
 
 
+def _derive_kb_display_status(document_statuses: List[str], stored: str) -> str:
+    """Map per-document indexing statuses to a single KB card status for the UI.
+
+    ``kb_records.status`` stays ``draft`` until a sync upload path flips it; async/deferred
+    ingestion (worker + Postgres) updates ``core_documents`` only, so we derive display status
+    from document rows when serving the API.
+    """
+    if not document_statuses:
+        return str(stored or "draft")
+    sl = [str(s or "").lower().strip() for s in document_statuses]
+    if any(s == "failed" for s in sl):
+        return "error"
+    if any(s in ("queued", "processing", "pending") for s in sl):
+        return "indexing"
+    if any(s == "indexed" for s in sl):
+        return "active"
+    return str(stored or "draft")
+
+
 def _annotate_kb_for_reader(
     runtime: "WebApiState",
     principal: Optional[Dict[str, str]],
@@ -1885,9 +1930,28 @@ def _annotate_kb_for_reader(
 ) -> Dict[str, Any]:
     row = dict(kb)
     kb_id = str(kb.get("kb_id", "") or "").strip()
-    # Keep public/feed card doc counts consistent with the current document store.
+    stored_status = str(kb.get("status") or "draft")
+    # Doc count + status: Postgres is source of truth when core_store is enabled (async worker).
     if kb_id:
-        row["doc_count"] = int(len(runtime.documents.get(kb_id, [])))
+        if runtime.core_store:
+            try:
+                rows = runtime.core_store.list_documents(kb_id)
+                row["doc_count"] = len(rows)
+                row["status"] = _derive_kb_display_status(
+                    [str(r.get("status") or "") for r in rows],
+                    stored_status,
+                )
+            except Exception:
+                logger.exception("annotate_kb list_documents failed kb_id=%s", kb_id)
+                row["doc_count"] = int(len(runtime.documents.get(kb_id, [])))
+                row["status"] = _derive_kb_display_status(
+                    [str(d.get("status") or "") for d in runtime.documents.get(kb_id, [])],
+                    stored_status,
+                )
+        else:
+            docs = runtime.documents.get(kb_id, [])
+            row["doc_count"] = int(len(docs))
+            row["status"] = _derive_kb_display_status([str(d.get("status") or "") for d in docs], stored_status)
     oid = str(kb.get("owner_id", "") or "").strip()
     owner_u = runtime.users.get(oid) if oid else None
     if owner_u:
@@ -2144,6 +2208,77 @@ def _emit_document_indexed_notification(
     )
 
 
+def _is_approved_publisher_user(runtime: "WebApiState", principal: Dict[str, str]) -> bool:
+    """True when the account has publisher privileges (post-application approval)."""
+    uid = str(principal.get("user_id", "")).strip()
+    if not uid:
+        return False
+    u = runtime.users.get(uid) or {}
+    return bool(u.get("author_opted_in", False))
+
+
+def _build_approved_publisher_workspace_context_block(runtime: "WebApiState", principal: Dict[str, str]) -> str:
+    """
+    Structured publisher-studio facts for the **platform assistant** context bundle only.
+    Same grounding as the legacy author-assistant route (discussions + review queue); does not
+    merge author-assistant session memory or change routing.
+    """
+    if not _is_approved_publisher_user(runtime, principal):
+        return ""
+    tenant_id = str(principal.get("tenant_id", "")).strip()
+    user_id = str(principal.get("user_id", "")).strip()
+    authored_kbs = [
+        kb
+        for kb in runtime.kb_records.values()
+        if str(kb.get("tenant_id", "")) == tenant_id and _kb_manageable_by(principal, kb)
+    ]
+    authored_kbs.sort(key=lambda kb: str(kb.get("updated_at", "")), reverse=True)
+    authored_kb_ids = {str(kb.get("kb_id", "")) for kb in authored_kbs}
+    authored_threads = [
+        {
+            "thread_id": thread_id,
+            "title": str(meta.get("title", f"Thread {thread_id}")),
+            "status": str(meta.get("status", "open")),
+            "kb_ids": list(meta.get("kb_ids", [])),
+        }
+        for thread_id, meta in runtime.thread_meta.items()
+        if _thread_visible_to(principal, runtime, meta)
+        and (
+            str(meta.get("created_by", "")) == user_id
+            or any(str(kb_id) in authored_kb_ids for kb_id in meta.get("kb_ids", []))
+        )
+    ]
+    open_threads = [thread for thread in authored_threads if thread.get("status") in {"open", "contested"}]
+    alerts = [item for item in runtime.drift_alerts if str(item.get("tenant_id", tenant_id)) == tenant_id]
+    disputes = [item for item in runtime.disputes if str(item.get("tenant_id", tenant_id)) == tenant_id]
+    lines: List[str] = [
+        "\n## Publisher workspace (approved publisher)",
+        "Operational snapshot for Publisher Studio: discussions tied to your authored work and trust/review queue. "
+        "Your desk list (names/ids) is under **Your manageable KBs** above; domains below are extra detail only. "
+        "Document-grounded answers still require opening a desk and using desk chat—not this assistant.",
+    ]
+    if authored_kbs:
+        lines.append("\n### Desk domains (supplemental)")
+        for kb in authored_kbs[:12]:
+            dom = str(kb.get("domain", "") or "").strip() or "—"
+            lines.append(f"- {kb.get('name', '')} (`{kb.get('kb_id', '')}`): {_truncate_text(dom, max_chars=80)}")
+    else:
+        lines.append("\n### Desks\n- No manageable desks yet—create one from Publisher Studio when ready.")
+    if open_threads:
+        lines.append("\n### Open discussions (authored or linked to your desks)")
+        for thread in open_threads[:8]:
+            lines.append(
+                f"- {_truncate_text(str(thread.get('title', '') or 'Thread'), max_chars=100)} "
+                f"(`{thread.get('thread_id', '')}`) · status: {thread.get('status', '')}"
+            )
+    else:
+        lines.append("\n### Open discussions\n- None in open/contested status for this workspace sample.")
+    lines.append(
+        f"\n### Review queue (tenant)\n- Drift alerts: {len(alerts)}\n- Disputes: {len(disputes)}"
+    )
+    return "\n".join(lines)
+
+
 def _minimal_platform_assistant_context(runtime: "WebApiState", principal: Dict[str, str]) -> str:
     """
     Small, defensive context when the full bundle builder fails.
@@ -2166,6 +2301,8 @@ def _minimal_platform_assistant_context(runtime: "WebApiState", principal: Dict[
         lines.append(f"\n## Engagement\n- Liked KBs: {likes_n}\n- Saved KBs: {saves_n}")
     except Exception:
         pass
+    if _is_approved_publisher_user(runtime, principal):
+        lines.append("\n## Publisher workspace\n- Approved publisher: yes (see full bundle when available for desk domains, discussions, review queue)")
     return "\n".join(lines)
 
 
@@ -2218,6 +2355,11 @@ def _build_personal_assistant_user_context(runtime: "WebApiState", principal: Di
         authored.sort(key=lambda k: str(k.get("updated_at", "")), reverse=True)
         lines.append("\n## Your manageable KBs")
         lines.extend(f"- {kb.get('name', '')} (`{kb.get('kb_id', '')}`)" for kb in authored[:10])
+
+    if _is_approved_publisher_user(runtime, principal):
+        pub_block = _build_approved_publisher_workspace_context_block(runtime, principal).strip()
+        if pub_block:
+            lines.append(pub_block)
 
     part_titles: List[str] = []
     for tid, tmeta in runtime.thread_meta.items():
@@ -2812,6 +2954,12 @@ def _author_guide_response(
     query: str,
     session_id: Optional[str],
 ) -> Dict[str, Any]:
+    """
+    Legacy **author / publisher assistant** (template-heavy, separate session key).
+
+    Publisher-studio facts are now included in the **platform assistant** context for
+    ``author_opted_in`` users; this endpoint remains for backward compatibility and tests.
+    """
     tenant_id = str(principal.get("tenant_id", ""))
     user_id = str(principal.get("user_id", ""))
     authored_kbs = [
@@ -2910,7 +3058,7 @@ def _synthesize_with_openai(
     if router_route in {"full_doc_summarize", "full_doc_rewrite", "doc_compare"} and api_key:
         enabled = True
     if not enabled or not api_key:
-        return {"answer": fallback_answer, "used": False, "model": "xpert-core"}
+        return {"answer": fallback_answer, "used": False, "model": "xpert-core", "usage": None}
     model = os.getenv("EXPERTEASE_OPENAI_MODEL", "gpt-4.1-mini").strip() or "gpt-4.1-mini"
     evidence_lines = []
     for item in evidence_items[:8]:
@@ -2969,9 +3117,10 @@ def _synthesize_with_openai(
                 if content.get("type") == "output_text":
                     text += content.get("text", "")
         clean = _sanitize_answer_text(text) or fallback_answer
-        return {"answer": clean, "used": True, "model": model}
+        usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else None
+        return {"answer": clean, "used": True, "model": model, "usage": usage}
     except (urllib_error.URLError, TimeoutError, ValueError, KeyError):
-        return {"answer": fallback_answer, "used": False, "model": "xpert-core"}
+        return {"answer": fallback_answer, "used": False, "model": "xpert-core", "usage": None}
 
 
 def _persist_runtime_state(state: WebApiState) -> None:
@@ -4872,6 +5021,12 @@ def create_app() -> FastAPI:
 
     @app.post("/api/assistant/author/ask")
     def author_assistant_ask(body: AskBody, request: Request) -> Dict[str, Any]:
+        """
+        Legacy route: author/publisher “guide” assistant.
+
+        Prefer ``POST /api/assistant/reader/ask`` (platform assistant); approved publishers
+        receive the same workspace facts via the enriched context bundle there.
+        """
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="query.ask")
@@ -6037,6 +6192,7 @@ def create_app() -> FastAPI:
         ref_thread_id = str(chat.get("chat_id")) if chat else ""
         ref_messages_list = list(runtime.chat_messages.get(ref_thread_id, []) if ref_thread_id else [])
         last_turn_user, last_turn_assistant = last_turn_pair_from_messages(ref_messages_list)
+        _ref: Any = None
         refinement_meta: Dict[str, Any] = {
             "used_llm": False,
             "model": "xpert-core",
@@ -6058,6 +6214,7 @@ def create_app() -> FastAPI:
                 "model": _ref.model,
                 "skipped_reason": _ref.skipped_reason,
                 "refined_query": _rq,
+                "api_usage": _ref.api_usage,
             }
             _emit_core_query_progress(
                 assistant_mode=assistant_mode,
@@ -6370,6 +6527,22 @@ def create_app() -> FastAPI:
                     turn=TurnPair(user_query=body.query, assistant_answer=response_payload["answer"]),
                 )
             return response_payload
+        usage_meter: Optional[RequestUsageMeter] = None
+        if assistant_mode == "core-rag" and _ref is not None:
+            usage_meter = RequestUsageMeter()
+            if _ref.api_usage:
+                usage_meter.add_responses_usage_dict(
+                    component="query_refinement",
+                    model=_ref.model,
+                    usage=_ref.api_usage,
+                )
+            elif _ref.used_llm:
+                usage_meter.add_estimated_chat_tokens(
+                    component="query_refinement_estimated",
+                    model=_ref.model,
+                    input_tokens=min(3600, 900 + approx_tokens_from_text(body.query or "")),
+                    output_tokens=380,
+                )
         for kb_id in scoped_kbs:
             if f"[kb: {kb_id}]" not in text:
                 text += f" [kb: {kb_id}]"
@@ -6385,6 +6558,13 @@ def create_app() -> FastAPI:
                 str(runtime.kb_records.get(kb_id, {}).get("tenant_id", principal["tenant_id"])) for kb_id in scoped_kbs
             )
         )
+        embed_model = (os.getenv("EXPERTEASE_OPENAI_EMBED_MODEL") or "text-embedding-3-small").strip() or "text-embedding-3-small"
+        if usage_meter is not None:
+            usage_meter.add_embedding_text_estimate(
+                component="retrieval_embedding",
+                embed_model=embed_model,
+                query_text=text,
+            )
         query_request = QueryRequest(
             text=text,
             user_id=body.user_id or principal.get("user_id") or "u-001",
@@ -6402,7 +6582,6 @@ def create_app() -> FastAPI:
             },
         )
         query_id = f"q-{uuid4().hex[:10]}"
-        estimated_tokens_for_billing = _estimate_query_tokens_for_billing(text)
         readiness = _billing_query_readiness(
             runtime,
             principal=principal,
@@ -6618,7 +6797,7 @@ def create_app() -> FastAPI:
                 "query_time_ms": 120,
                 "generated_at": _now_iso(),
                 "tone": tone or "default",
-                "tokens_used": int(estimated_tokens_for_billing),
+                "tokens_used": 0,
                 "assistant_mode": assistant_mode,
                 "memory_route": (
                     str(routed_query.route)
@@ -6701,13 +6880,63 @@ def create_app() -> FastAPI:
         response_payload["metadata"]["llm_context_cross_chat_memory_chars"] = int(
             context_block.get("cross_chat_memory_chars", 0)
         )
+        synth_model = str(synthesis.get("model") or "").strip() or (
+            (os.getenv("EXPERTEASE_OPENAI_MODEL") or "gpt-4.1-mini").strip() or "gpt-4.1-mini"
+        )
+        billing_meter_summary: Optional[Dict[str, Any]] = None
+        if usage_meter is not None:
+            if synthesis.get("usage"):
+                usage_meter.add_responses_usage_dict(
+                    component="llm_synthesis",
+                    model=synth_model,
+                    usage=synthesis.get("usage"),
+                )
+            elif synthesis.get("used"):
+                usage_meter.add_estimated_chat_tokens(
+                    component="llm_synthesis_estimated",
+                    model=synth_model,
+                    input_tokens=max(
+                        1400,
+                        int(context_block.get("context_tokens_used") or 0) + len(evidence_items) * 120,
+                    ),
+                    output_tokens=950,
+                )
+            billing_meter_summary = metering_summary_to_ledger_dict(usage_meter.finalize())
+        elif assistant_mode == "core-rag":
+            cr, usd_e = preflight_estimated_credits(
+                query_text=text,
+                refinement_model=synth_model,
+                synthesis_model=synth_model,
+                embed_model=embed_model,
+            )
+            billing_meter_summary = {
+                "credits": cr,
+                "total_usd": str(usd_e),
+                "usd_per_credit": str(reference_usd_per_credit()),
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "components": [{"component": "metering_fallback_preflight", "model": "n/a", "kind": "chat", "usd": str(usd_e)}],
+            }
+        if billing_meter_summary:
+            tin = int(billing_meter_summary.get("total_input_tokens") or 0)
+            tout = int(billing_meter_summary.get("total_output_tokens") or 0)
+            response_payload["metadata"]["tokens_used"] = max(0, tin + tout)
+            response_payload["metadata"]["billing_meter"] = billing_meter_summary
         billed_debit = _apply_billing_debit_for_query(
             runtime,
             principal=principal,
             query_id=query_id,
             chat_id=(str(chat.get("chat_id")) if chat else None),
             scoped_kbs=scoped_kbs,
-            total_tokens=int(response_payload.get("metadata", {}).get("tokens_used", 0) or 0),
+            metering_summary=billing_meter_summary
+            or {
+                "credits": 1,
+                "total_usd": "0",
+                "usd_per_credit": str(reference_usd_per_credit()),
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "components": [],
+            },
         )
         if billed_debit:
             response_payload["metadata"]["billing"] = {
@@ -7872,6 +8101,8 @@ def create_app() -> FastAPI:
                 "experience_desks_paid": False,
                 "trial_information_desks_daily_credits": _billing_trial_daily_credits(),
                 "tokens_per_credit": _billing_tokens_per_credit(),
+                "reference_usd_per_credit": str(reference_usd_per_credit()),
+                "metering_model": "openai_list_price_to_credits",
             },
             "checkout": {"status": "coming_soon", "message": "Payment gateway integration is not connected yet."},
             "billing_mode": {
@@ -7905,7 +8136,8 @@ def create_app() -> FastAPI:
                 "show_infinite_credits": _billing_simulation_mode(),
                 "beta_message": (
                     "Beta simulation mode: credits are shown as unlimited so everyone can explore the platform. "
-                    "Usage and publisher earnings dashboards are still calculated from real simulated spend."
+                    "Usage debits are recorded with full metering metadata; publisher earnings accrual is skipped "
+                    "until enforcement is enabled (live revenue mode)."
                 ),
             },
         }
@@ -8155,12 +8387,19 @@ def create_app() -> FastAPI:
                     metadata=dict(d.get("metadata") or {}),
                 )
             )
+        trust_map: Dict[str, int] = {}
+        for d in debits:
+            kid = str(d.get("kb_id") or "").strip()
+            if kid:
+                trust_map[kid] = _trust_payout_pct_for_kb(runtime, kid)
         rows, undistributed = settle_consumer_usage_to_publishers(
             purchase_lot=pseudo_lot,
             debits=debit_rows,
             views_by_kb={str(k): int((runtime.kb_records.get(str(k), {}) or {}).get("unique_view_count") or 0) for k in runtime.kb_records.keys()},
             view_threshold_start=_billing_view_threshold_start(),
             threshold_step=_billing_view_threshold_step(),
+            trust_payout_pct_by_kb=trust_map,
+            use_view_based_payout=_billing_use_view_based_payout(),
         )
         total_payout = sum(int(r.get("payout_cents") or 0) for r in rows)
         if total_payout + int(undistributed) > int(pseudo_lot.subtotal_cents):

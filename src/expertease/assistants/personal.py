@@ -18,8 +18,8 @@ SYSTEM_PROMPT = """You are **Xpert**, the **platform assistant** on **aierex** f
 
 Your job:
 - Explain how the product works (feeds, discussions, experience desks (threads), knowledge desks, Publisher Studio, trust).
-- Interpret the user's **context bundle** (subscriptions, activity hints, optional publisher workspace) and suggest sensible next steps.
-- Stay role-aware: treat them primarily as a reader unless the bundle shows publishing / owned desks.
+- Interpret the user's **context bundle** (subscriptions, activity hints, and—when present—a **Publisher workspace** section for approved publishers: desk domains, open discussions tied to their work, drift/dispute counts). Suggest sensible next steps.
+- Stay role-aware: treat them primarily as a reader unless the bundle shows publishing / owned desks or an explicit publisher-workspace section.
 - You are **not** the document-grounded desk RAG assistant. If they need citations from a specific knowledge desk, naturally point them to open that desk and use **desk chat / Query Studio** there.
 
 Voice:
@@ -89,7 +89,7 @@ def run_personal_assistant_turn(
                 progress("generating", "Generating your answer")
             except Exception:
                 _log.exception("platform assistant progress callback failed")
-        text, ok, model = openai_responses_text(prompt=full_prompt)
+        text, ok, model, _usage = openai_responses_text(prompt=full_prompt)
         if ok and text:
             answer = text
             used_llm = True

@@ -53,6 +53,7 @@ class QueryRefinementResult:
     used_llm: bool
     model: str
     skipped_reason: str = ""
+    api_usage: Optional[Dict[str, Any]] = None
 
 
 def _env_enabled() -> bool:
@@ -101,10 +102,10 @@ def refine_query_for_retrieval(
     """
     base = (current_user_message or "").strip()
     if not base:
-        return QueryRefinementResult(refined_query="", used_llm=False, model="xpert-core", skipped_reason="empty_query")
+        return QueryRefinementResult(refined_query="", used_llm=False, model="xpert-core", skipped_reason="empty_query", api_usage=None)
 
     if not force and not _env_enabled():
-        return QueryRefinementResult(refined_query=base, used_llm=False, model="xpert-core", skipped_reason="disabled")
+        return QueryRefinementResult(refined_query=base, used_llm=False, model="xpert-core", skipped_reason="disabled", api_usage=None)
 
     lu = (last_user_message or "").strip()[:4000]
     la = (last_assistant_message or "").strip()[:6000]
@@ -131,19 +132,19 @@ Respond with **only** a JSON object on one line, no markdown:
 Rules: The refined_query must be self-contained English (or same language as the user) suitable for lexical + semantic search.
 If the current message is already specific, you may return it unchanged inside the JSON.
 """
-    text, ok, model = openai_responses_text(prompt=prompt, timeout_sec=22.0)
+    text, ok, model, api_usage = openai_responses_text(prompt=prompt, timeout_sec=22.0)
     if not ok:
-        return QueryRefinementResult(refined_query=base, used_llm=False, model=model, skipped_reason="llm_error")
+        return QueryRefinementResult(refined_query=base, used_llm=False, model=model, skipped_reason="llm_error", api_usage=api_usage)
 
     refined = _parse_refinement_json(text)
     if not refined:
-        return QueryRefinementResult(refined_query=base, used_llm=False, model=model, skipped_reason="parse_failed")
+        return QueryRefinementResult(refined_query=base, used_llm=False, model=model, skipped_reason="parse_failed", api_usage=api_usage)
 
     # Avoid runaway length
     if len(refined) > 1200:
         refined = refined[:1197] + "…"
 
-    return QueryRefinementResult(refined_query=refined, used_llm=True, model=model, skipped_reason="")
+    return QueryRefinementResult(refined_query=refined, used_llm=True, model=model, skipped_reason="", api_usage=api_usage)
 
 
 def last_turn_pair_from_messages(messages: Optional[list]) -> Tuple[str, str]:

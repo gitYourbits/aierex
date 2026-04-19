@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_CEILING
@@ -28,6 +29,25 @@ def credits_for_tokens(total_tokens: int, tokens_per_credit: int) -> int:
     if t <= 0:
         return 1
     return int((Decimal(t) / Decimal(per)).to_integral_value(rounding=ROUND_CEILING))
+
+
+def payout_rate_pct_for_trust_score(
+    *,
+    trust_score: int,
+    min_pct: Optional[int] = None,
+    max_pct: Optional[int] = None,
+) -> int:
+    """
+    Map desk / publisher trust score (0–100) to a publisher revenue share percent (min_pct–max_pct).
+    Linear: low trust → min, high trust → max.
+    """
+    lo = int(os.getenv("EXPERTEASE_BILLING_PUBLISHER_PAYOUT_MIN_PCT", str(min_pct if min_pct is not None else 10)))
+    hi = int(os.getenv("EXPERTEASE_BILLING_PUBLISHER_PAYOUT_MAX_PCT", str(max_pct if max_pct is not None else 30)))
+    lo = max(0, min(100, lo))
+    hi = max(lo, min(100, hi))
+    ts = clamp_int(int(trust_score), lo=0, hi=100)
+    span = hi - lo
+    return clamp_int(lo + int((Decimal(ts) / Decimal("100")) * Decimal(span)), lo=lo, hi=hi)
 
 
 def payout_rate_pct_for_views(
@@ -142,17 +162,26 @@ def settle_consumer_usage_to_publishers(
     views_by_kb: Dict[str, int],
     view_threshold_start: int,
     threshold_step: int,
+    trust_payout_pct_by_kb: Optional[Dict[str, int]] = None,
+    use_view_based_payout: bool = False,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """
     Returns (publisher_rows, undistributed_cents).
-    Settles strictly from this lot's spend only; never exceeds subtotal.
+
+    Allocates publisher share from the consumer lot's **subtotal** proportionally to each debit's
+    credit weight. Payout rate defaults to **trust_score → 10–30%** via ``trust_payout_pct_by_kb``;
+    set ``use_view_based_payout=True`` (env) to use the legacy view-threshold curve instead.
+
+    If computed payouts exceed ``subtotal_cents`` (numerical drift or edge cases), payouts are
+    scaled down so the platform never books more than collected subtotal for this lot.
     """
     if not debits:
         return ([], int(purchase_lot.subtotal_cents))
     total_credits = sum(max(0, int(d.debit_credits)) for d in debits)
     if total_credits <= 0:
         return ([], int(purchase_lot.subtotal_cents))
-    cents_per_credit = Decimal(purchase_lot.subtotal_cents) / Decimal(max(1, purchase_lot.credits_added))
+    subtotal = max(0, int(purchase_lot.subtotal_cents))
+    cents_per_credit = Decimal(subtotal) / Decimal(max(1, purchase_lot.credits_added))
     rows: List[Dict[str, Any]] = []
     distributed = 0
     for d in debits:
@@ -160,11 +189,21 @@ def settle_consumer_usage_to_publishers(
         if not publisher_id:
             continue
         gross = int((Decimal(max(0, d.debit_credits)) * cents_per_credit).quantize(Decimal("1")))
-        rate = payout_rate_pct_for_views(
-            unique_views=int(views_by_kb.get(str(d.kb_id or ""), 0)),
-            view_threshold_start=view_threshold_start,
-            threshold_step=threshold_step,
-        )
+        kid = str(d.kb_id or "").strip()
+        if use_view_based_payout:
+            rate = payout_rate_pct_for_views(
+                unique_views=int(views_by_kb.get(kid, 0)),
+                view_threshold_start=view_threshold_start,
+                threshold_step=threshold_step,
+            )
+        elif trust_payout_pct_by_kb is not None and kid in trust_payout_pct_by_kb:
+            rate = int(trust_payout_pct_by_kb[kid])
+        else:
+            rate = payout_rate_pct_for_views(
+                unique_views=int(views_by_kb.get(kid, 0)),
+                view_threshold_start=view_threshold_start,
+                threshold_step=threshold_step,
+            )
         payout = int((Decimal(gross) * Decimal(rate) / Decimal("100")).quantize(Decimal("1")))
         distributed += payout
         rows.append(
@@ -180,5 +219,12 @@ def settle_consumer_usage_to_publishers(
                 "metadata": {"kb_id": d.kb_id, "query_id": d.query_id},
             }
         )
-    undistributed = max(0, int(purchase_lot.subtotal_cents) - distributed)
+    if distributed > subtotal and distributed > 0:
+        scale = Decimal(subtotal) / Decimal(distributed)
+        distributed = 0
+        for row in rows:
+            pc = int((Decimal(int(row.get("payout_cents") or 0)) * scale).quantize(Decimal("1")))
+            row["payout_cents"] = pc
+            distributed += pc
+    undistributed = max(0, subtotal - distributed)
     return (rows, undistributed)

@@ -37,7 +37,7 @@ def classify_cross_chat_with_llm(query: str) -> Tuple[bool, str]:
         "Classify if the user query explicitly requires context from other chats/conversations. "
         "Return ONLY yes or no.\n\nQuery:\n" + (query or "")[:1000]
     )
-    text, ok, _model = openai_responses_text(prompt=prompt)
+    text, ok, _model, _usage = openai_responses_text(prompt=prompt)
     if not ok:
         return False, "llm_classifier_unavailable"
     ans = (text or "").strip().lower()

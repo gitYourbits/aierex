@@ -31,6 +31,7 @@ export const queryService = {
       options: { assistant_mode: "reader-guide" },
     });
   },
+  /** @deprecated Prefer {@link askReaderGuide}; backend merges publisher workspace into the platform assistant for approved publishers. */
   askAuthorGuide: async (
     query: string,
     sessionId?: string,

@@ -7,7 +7,14 @@ frontend-replacement/
 /PageIndex/
 .env
 .env.local.backend
+.env.production.backend
 expertease_notifications.db
+
+# Docker Compose server/local overrides (paths, ports, secrets — keep out of VCS)
+docker-compose.prod.override.yml
+
+# setuptools / editable install metadata
+*.egg-info/
 
 # User-uploaded media (avatars, KB thumbnails; see EXPERTEASE_UPLOAD_DIR)
 /uploads/
