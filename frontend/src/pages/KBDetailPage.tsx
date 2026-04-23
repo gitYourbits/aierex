@@ -26,8 +26,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare, Heart, Bookmark, ThumbsUp, ThumbsDown, ChevronRight, Trash2 } from "lucide-react";
+import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare, Heart, Bookmark, ThumbsUp, ThumbsDown, ChevronRight, Trash2, Info } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
 
@@ -657,9 +658,24 @@ export default function KBDetailPage() {
               </Button>
             )}
             {isOwner && (
-              <Button variant="outline" className="gap-2" onClick={() => void shareDesk()}>
-                Share this desk
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" className="gap-2" onClick={() => void shareDesk()}>
+                  Share this desk
+                </Button>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="ghost" size="icon" aria-label="Share guidance">
+                      <Info className="h-4 w-4" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-80">
+                    <p className="text-sm font-medium text-foreground">How sharing helps</p>
+                    <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                      This copies a ready-to-post desk message with your desk link. Share it on social platforms to drive faster qualified reach and improve discovery and monetization potential.
+                    </p>
+                  </PopoverContent>
+                </Popover>
+              </div>
             )}
           </div>
         </div>

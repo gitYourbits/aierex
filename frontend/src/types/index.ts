@@ -767,6 +767,58 @@ export interface PublisherEarningsResponse {
   simulation_mode?: boolean;
 }
 
+export interface AdminOverviewMetrics {
+  traffic_events: number;
+  total_users: number;
+  new_signups: number;
+  publishers: number;
+  publisher_applications: number;
+  publisher_applications_pending: number;
+  publisher_application_approval_rate_pct: number;
+  total_desks: number;
+  open_discussions: number;
+  resolved_discussions: number;
+  assistant_requests: number;
+  assistant_total_tokens: number;
+  assistant_total_credits: number;
+  purchase_count: number;
+  purchase_value_usd: number;
+  publisher_payout_usd: number;
+  publisher_gross_usd: number;
+  active_users_dau: number;
+  active_users_wau: number;
+  active_users_mau: number;
+}
+
+export interface AdminAnalyticsPoint {
+  date: string;
+  value: number;
+}
+
+export interface AdminAnalyticsRevenueTopPublisher {
+  publisher_user_id: string;
+  publisher_name: string;
+  payout_usd: number;
+}
+
+export interface AdminAnalyticsResponse {
+  window_days: number;
+  generated_at: string;
+  overview?: AdminOverviewMetrics;
+  traffic?: { series: AdminAnalyticsPoint[]; events: number };
+  users?: { series: AdminAnalyticsPoint[]; total: number; new_signups: number; publishers: number; applications_pending: number };
+  content?: { total_desks: number; open_discussions: number; resolved_discussions: number; desk_series: AdminAnalyticsPoint[] };
+  assistant?: { requests: number; token_total: number; credit_total: number; series: AdminAnalyticsPoint[] };
+  revenue?: {
+    purchase_count: number;
+    purchase_value_usd: number;
+    publisher_payout_usd: number;
+    publisher_gross_usd: number;
+    top_publishers: AdminAnalyticsRevenueTopPublisher[];
+  };
+  funnels?: { signup_to_application_pct: number; application_to_approval_pct: number };
+}
+
 export interface PayoutProfile {
   publisher_user_id: string;
   account_holder_name: string;

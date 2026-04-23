@@ -15,6 +15,12 @@ import {
 import { PublisherApplicationReviewCard } from "@/components/admin/PublisherApplicationReviewCard";
 import { useToast } from "@/hooks/use-toast";
 import { BookOpen, Layers, Loader2, LogOut, MessageSquare, UserCircle } from "lucide-react";
+import { adminAnalyticsService } from "@/services/adminAnalyticsService";
+import type { AdminAnalyticsResponse } from "@/types";
+import { AdminRangeFilter } from "@/components/admin/AdminRangeFilter";
+import { AdminKpiCard } from "@/components/admin/AdminKpiCard";
+import { AdminTrendChart } from "@/components/admin/AdminTrendChart";
+import { AdminTopEntitiesTable } from "@/components/admin/AdminTopEntitiesTable";
 
 function ApplicationSection({
   title,
@@ -65,6 +71,15 @@ export default function AdminDashboardPage() {
   const { toast } = useToast();
   const [rows, setRows] = useState<PublisherApplicationRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [days, setDays] = useState(30);
+  const [analyticsLoading, setAnalyticsLoading] = useState(true);
+  const [overview, setOverview] = useState<AdminAnalyticsResponse | null>(null);
+  const [traffic, setTraffic] = useState<AdminAnalyticsResponse | null>(null);
+  const [usersMetrics, setUsersMetrics] = useState<AdminAnalyticsResponse | null>(null);
+  const [content, setContent] = useState<AdminAnalyticsResponse | null>(null);
+  const [assistant, setAssistant] = useState<AdminAnalyticsResponse | null>(null);
+  const [revenue, setRevenue] = useState<AdminAnalyticsResponse | null>(null);
+  const [funnels, setFunnels] = useState<AdminAnalyticsResponse | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -78,6 +93,32 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    setAnalyticsLoading(true);
+    Promise.all([
+      adminAnalyticsService.overview(days),
+      adminAnalyticsService.traffic(days),
+      adminAnalyticsService.users(days),
+      adminAnalyticsService.content(days),
+      adminAnalyticsService.assistant(days),
+      adminAnalyticsService.revenue(days),
+      adminAnalyticsService.funnels(days),
+    ])
+      .then(([a, b, c, d, e, f, g]) => {
+        setOverview(a);
+        setTraffic(b);
+        setUsersMetrics(c);
+        setContent(d);
+        setAssistant(e);
+        setRevenue(f);
+        setFunnels(g);
+      })
+      .catch((err) => {
+        toast({ title: "Could not load analytics", description: String(err), variant: "destructive" });
+      })
+      .finally(() => setAnalyticsLoading(false));
+  }, [days, toast]);
 
   const { pending, clarification, approved, rejected } = useMemo(() => {
     const pending = rows.filter((r) => r.status === "pending");
@@ -215,8 +256,54 @@ export default function AdminDashboardPage() {
 
       <Tabs defaultValue="ops" className="w-full">
         <TabsList>
+          <TabsTrigger value="analytics">Platform analytics</TabsTrigger>
           <TabsTrigger value="ops">Platform operations</TabsTrigger>
         </TabsList>
+        <TabsContent value="analytics" className="mt-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">Comprehensive first-party platform monitoring for admins.</p>
+            <AdminRangeFilter days={days} onChange={setDays} />
+          </div>
+          {analyticsLoading ? (
+            <p className="text-sm text-muted-foreground flex items-center gap-2 py-6">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              Loading analytics…
+            </p>
+          ) : (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <AdminKpiCard label="Traffic events" value={overview?.overview?.traffic_events ?? 0} />
+                <AdminKpiCard label="Total users" value={overview?.overview?.total_users ?? 0} sublabel={`New: ${overview?.overview?.new_signups ?? 0}`} />
+                <AdminKpiCard label="Publishers" value={overview?.overview?.publishers ?? 0} sublabel={`Applicants: ${overview?.overview?.publisher_applications ?? 0}`} />
+                <AdminKpiCard label="Total desks" value={overview?.overview?.total_desks ?? 0} sublabel={`Open discussions: ${overview?.overview?.open_discussions ?? 0}`} />
+                <AdminKpiCard label="Assistant requests" value={overview?.overview?.assistant_requests ?? 0} sublabel={`Tokens: ${overview?.overview?.assistant_total_tokens ?? 0}`} />
+                <AdminKpiCard label="Purchases" value={overview?.overview?.purchase_count ?? 0} sublabel={`$${(overview?.overview?.purchase_value_usd ?? 0).toFixed(2)}`} />
+                <AdminKpiCard label="Publisher payout" value={`$${(overview?.overview?.publisher_payout_usd ?? 0).toFixed(2)}`} />
+                <AdminKpiCard label="DAU / WAU / MAU" value={`${overview?.overview?.active_users_dau ?? 0} / ${overview?.overview?.active_users_wau ?? 0} / ${overview?.overview?.active_users_mau ?? 0}`} />
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <AdminTrendChart title="Traffic trend" data={traffic?.traffic?.series ?? []} />
+                <AdminTrendChart title="User signup trend" data={usersMetrics?.users?.series ?? []} />
+                <AdminTrendChart title="Assistant usage trend" data={assistant?.assistant?.series ?? []} />
+                <AdminTrendChart title="Desk creation trend" data={content?.content?.desk_series ?? []} />
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <Card className="p-4 space-y-2">
+                  <p className="text-sm font-medium">Funnel insights</p>
+                  <p className="text-sm text-muted-foreground">
+                    Signup to publisher application: <span className="font-medium text-foreground">{funnels?.funnels?.signup_to_application_pct ?? 0}%</span>
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    Application to approval: <span className="font-medium text-foreground">{funnels?.funnels?.application_to_approval_pct ?? 0}%</span>
+                  </p>
+                </Card>
+                <AdminTopEntitiesTable rows={revenue?.revenue?.top_publishers ?? []} />
+              </div>
+            </>
+          )}
+        </TabsContent>
         <TabsContent value="ops" className="mt-4 space-y-4">
           <p className="text-sm text-muted-foreground">Disputes, drift monitoring, and audit trail.</p>
           <AdminOperationsPanel />

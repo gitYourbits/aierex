@@ -363,6 +363,41 @@ class PostgresCoreStore:
                     );
                     """
                 )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS core_analytics_events (
+                        event_id TEXT PRIMARY KEY,
+                        event_type TEXT NOT NULL,
+                        tenant_id TEXT NOT NULL,
+                        actor_id TEXT NOT NULL,
+                        actor_role TEXT NOT NULL DEFAULT '',
+                        kb_id TEXT NOT NULL DEFAULT '',
+                        chat_id TEXT NOT NULL DEFAULT '',
+                        thread_id TEXT NOT NULL DEFAULT '',
+                        source TEXT NOT NULL DEFAULT 'api',
+                        metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_core_analytics_events_created
+                    ON core_analytics_events (created_at DESC);
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_core_analytics_events_type_created
+                    ON core_analytics_events (event_type, created_at DESC);
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_core_analytics_events_tenant_created
+                    ON core_analytics_events (tenant_id, created_at DESC);
+                    """
+                )
                 conn.commit()
 
     def ping(self) -> bool:
@@ -1429,6 +1464,42 @@ class PostgresCoreStore:
             for r in rows
         ]
 
+    def list_billing_purchase_lots_global(self, *, limit: int = 50000) -> List[Dict[str, Any]]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT lot_id, user_id, credits_added, unit_price_cents, subtotal_cents, tax_cents, gateway_fee_cents,
+                           total_cents, currency, region_code, status, payment_provider, metadata_json,
+                           created_at::text, updated_at::text
+                    FROM core_billing_purchase_lots
+                    ORDER BY created_at DESC
+                    LIMIT %s
+                    """,
+                    (max(1, min(limit, 200000)),),
+                )
+                rows = cur.fetchall()
+        return [
+            {
+                "lot_id": str(r.get("lot_id", "")),
+                "user_id": str(r.get("user_id", "")),
+                "credits_added": int(r.get("credits_added") or 0),
+                "unit_price_cents": int(r.get("unit_price_cents") or 0),
+                "subtotal_cents": int(r.get("subtotal_cents") or 0),
+                "tax_cents": int(r.get("tax_cents") or 0),
+                "gateway_fee_cents": int(r.get("gateway_fee_cents") or 0),
+                "total_cents": int(r.get("total_cents") or 0),
+                "currency": str(r.get("currency") or "USD"),
+                "region_code": str(r.get("region_code") or "GLOBAL"),
+                "status": str(r.get("status") or "pending"),
+                "payment_provider": str(r.get("payment_provider") or "coming_soon"),
+                "metadata": dict(r.get("metadata_json") or {}),
+                "created_at": str(r.get("created_at") or ""),
+                "updated_at": str(r.get("updated_at") or ""),
+            }
+            for r in rows
+        ]
+
     def insert_billing_usage_debit(self, **row: Any) -> Dict[str, Any]:
         with self._conn() as conn:
             with conn.cursor() as cur:
@@ -1540,6 +1611,22 @@ class PostgresCoreStore:
                 rows = cur.fetchall()
         return [{**dict(r), "metadata": dict(r.get("metadata_json") or {})} for r in rows]
 
+    def list_billing_publisher_earnings_global(self, *, limit: int = 100000) -> List[Dict[str, Any]]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT earning_id, publisher_user_id, consumer_user_id, lot_id, debit_id, usage_share_pct,
+                           payout_rate_pct, gross_cents, payout_cents, metadata_json, created_at::text
+                    FROM core_billing_publisher_earnings
+                    ORDER BY created_at DESC
+                    LIMIT %s
+                    """,
+                    (max(1, min(limit, 200000)),),
+                )
+                rows = cur.fetchall()
+        return [{**dict(r), "metadata": dict(r.get("metadata_json") or {})} for r in rows]
+
     def get_billing_payout_profile(self, *, publisher_user_id: str) -> Optional[Dict[str, Any]]:
         with self._conn() as conn:
             with conn.cursor() as cur:
@@ -1594,3 +1681,66 @@ class PostgresCoreStore:
                 row = cur.fetchone() or {}
             conn.commit()
         return dict(row)
+
+    def insert_analytics_event(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO core_analytics_events (
+                        event_id, event_type, tenant_id, actor_id, actor_role, kb_id, chat_id, thread_id, source, metadata_json, created_at
+                    ) VALUES (
+                        %(event_id)s, %(event_type)s, %(tenant_id)s, %(actor_id)s, %(actor_role)s, %(kb_id)s, %(chat_id)s, %(thread_id)s, %(source)s, %(metadata)s::jsonb, NOW()
+                    )
+                    ON CONFLICT (event_id) DO UPDATE SET
+                        metadata_json = EXCLUDED.metadata_json
+                    RETURNING event_id, event_type, tenant_id, actor_id, actor_role, kb_id, chat_id, thread_id, source, metadata_json, created_at::text;
+                    """,
+                    {
+                        "event_id": str(payload.get("event_id") or ""),
+                        "event_type": str(payload.get("event_type") or ""),
+                        "tenant_id": str(payload.get("tenant_id") or ""),
+                        "actor_id": str(payload.get("actor_id") or ""),
+                        "actor_role": str(payload.get("actor_role") or ""),
+                        "kb_id": str(payload.get("kb_id") or ""),
+                        "chat_id": str(payload.get("chat_id") or ""),
+                        "thread_id": str(payload.get("thread_id") or ""),
+                        "source": str(payload.get("source") or "api"),
+                        "metadata": json.dumps(payload.get("metadata") or {}),
+                    },
+                )
+                row = cur.fetchone() or {}
+            conn.commit()
+        return {**dict(row), "metadata": dict(row.get("metadata_json") or {})}
+
+    def list_analytics_events(
+        self,
+        *,
+        start_iso: Optional[str] = None,
+        end_iso: Optional[str] = None,
+        event_types: Optional[List[str]] = None,
+        limit: int = 50000,
+    ) -> List[Dict[str, Any]]:
+        with self._conn() as conn:
+            with conn.cursor() as cur:
+                params: Dict[str, Any] = {"limit": max(1, min(int(limit or 50000), 200000))}
+                where: List[str] = ["1=1"]
+                if start_iso:
+                    where.append("created_at >= %(start_iso)s::timestamptz")
+                    params["start_iso"] = str(start_iso)
+                if end_iso:
+                    where.append("created_at <= %(end_iso)s::timestamptz")
+                    params["end_iso"] = str(end_iso)
+                if event_types:
+                    where.append("event_type = ANY(%(event_types)s)")
+                    params["event_types"] = [str(x) for x in event_types]
+                sql = f"""
+                    SELECT event_id, event_type, tenant_id, actor_id, actor_role, kb_id, chat_id, thread_id, source, metadata_json, created_at::text
+                    FROM core_analytics_events
+                    WHERE {' AND '.join(where)}
+                    ORDER BY created_at DESC
+                    LIMIT %(limit)s
+                """
+                cur.execute(sql, params)
+                rows = cur.fetchall()
+        return [{**dict(r), "metadata": dict(r.get("metadata_json") or {})} for r in rows]

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import contextvars
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import logging
 import json
@@ -125,6 +125,7 @@ from expertease.reader_personalization import (
     trend_rank_and_boost,
 )
 from expertease.jobs import Job
+from expertease.analytics.aggregates import daily_count_series, parse_iso_utc, range_bounds
 
 logger = logging.getLogger("expertease.web_api")
 
@@ -696,6 +697,8 @@ class WebApiState:
     billing_publisher_earnings: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     billing_payout_profiles: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     billing_publisher_withdrawals: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    analytics_events: List[Dict[str, Any]] = field(default_factory=list)
+    analytics_cache: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
 def _sync_categories_state(runtime: WebApiState) -> None:
@@ -1030,6 +1033,245 @@ def _emit_usage(
                 tenant_id,
                 actor_id,
             )
+    _emit_analytics(
+        state,
+        event_type=f"usage.{event_type}",
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        metadata=metadata or {},
+        source="usage",
+    )
+
+
+def _emit_analytics(
+    state: WebApiState,
+    *,
+    event_type: str,
+    tenant_id: str,
+    actor_id: str,
+    actor_role: str = "",
+    kb_id: str = "",
+    chat_id: str = "",
+    thread_id: str = "",
+    metadata: Optional[Dict[str, Any]] = None,
+    source: str = "api",
+) -> None:
+    row = {
+        "event_id": f"a-{uuid4().hex[:12]}",
+        "event_type": str(event_type or "").strip(),
+        "tenant_id": str(tenant_id or "").strip(),
+        "actor_id": str(actor_id or "").strip(),
+        "actor_role": str(actor_role or "").strip(),
+        "kb_id": str(kb_id or "").strip(),
+        "chat_id": str(chat_id or "").strip(),
+        "thread_id": str(thread_id or "").strip(),
+        "source": str(source or "api"),
+        "metadata": dict(metadata or {}),
+        "created_at": _now_iso(),
+    }
+    state.analytics_events.append(row)
+    if len(state.analytics_events) > 200000:
+        state.analytics_events = state.analytics_events[-200000:]
+    if state.core_store:
+        try:
+            state.core_store.insert_analytics_event(row)
+        except Exception:
+            logger.exception("Failed to persist analytics event type=%s", row.get("event_type"))
+
+
+def _admin_analytics_window(
+    runtime: WebApiState,
+    *,
+    days: int,
+    event_types: Optional[List[str]] = None,
+    limit: int = 120000,
+) -> List[Dict[str, Any]]:
+    start_dt, end_dt = range_bounds(days)
+    if runtime.core_store:
+        try:
+            return runtime.core_store.list_analytics_events(
+                start_iso=start_dt.isoformat(),
+                end_iso=end_dt.isoformat(),
+                event_types=event_types,
+                limit=limit,
+            )
+        except Exception:
+            logger.exception("list_analytics_events failed; using in-memory fallback")
+    out: List[Dict[str, Any]] = []
+    for row in runtime.analytics_events:
+        try:
+            created = parse_iso_utc(str(row.get("created_at") or ""))
+        except Exception:
+            continue
+        if created < start_dt or created > end_dt:
+            continue
+        if event_types and str(row.get("event_type") or "") not in event_types:
+            continue
+        out.append(dict(row))
+    out.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
+    return out[:limit]
+
+
+def _admin_thread_rows(runtime: WebApiState) -> List[Dict[str, Any]]:
+    rows = list(runtime.thread_meta.values())
+    if rows:
+        return rows
+    store = getattr(runtime.service.community, "store", None)
+    thread_map = getattr(store, "_threads", {}) if store is not None else {}
+    out: List[Dict[str, Any]] = []
+    for thread in thread_map.values():
+        out.append(
+            {
+                "thread_id": str(getattr(thread, "thread_id", "") or ""),
+                "status": str(getattr(thread, "status", "open") or "open"),
+                "created_at": str(getattr(thread, "created_at", "") or ""),
+                "updated_at": str(getattr(thread, "updated_at", "") or ""),
+            }
+        )
+    return out
+
+
+def _admin_billing_rows(runtime: WebApiState) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    if runtime.core_store:
+        try:
+            lots = runtime.core_store.list_billing_purchase_lots_global(limit=120000)
+            earnings = runtime.core_store.list_billing_publisher_earnings_global(limit=120000)
+            return lots, earnings
+        except Exception:
+            logger.exception("Failed to load global billing rows for admin analytics")
+    return list(runtime.billing_purchase_lots.values()), list(runtime.billing_publisher_earnings.values())
+
+
+def _admin_compute_analytics(runtime: WebApiState, *, days: int) -> Dict[str, Any]:
+    day_window = max(1, min(int(days or 30), 365))
+    events = _admin_analytics_window(runtime, days=day_window)
+    start_dt, _ = range_bounds(day_window)
+    users = list(runtime.users.values())
+    now = datetime.now(timezone.utc)
+    day_cut = now - timedelta(days=1)
+    week_cut = now - timedelta(days=7)
+    month_cut = now - timedelta(days=30)
+    signups = [u for u in users if parse_iso_utc(str(u.get("created_at") or now.isoformat())) >= start_dt]
+    publishers = [
+        u
+        for u in users
+        if _canonical_role(str(u.get("role", ""))) in {"author", "admin"} or bool(u.get("author_opted_in"))
+    ]
+    applications = _pubapp_list_all(runtime, status=None)
+    pending_apps = [a for a in applications if str(a.get("status", "")) == "pending"]
+    approved_apps = [a for a in applications if str(a.get("status", "")) == "approved"]
+    reviewed_apps = [a for a in applications if str(a.get("status", "")) in {"approved", "rejected", "clarification_requested"}]
+    threads = _admin_thread_rows(runtime)
+    open_threads = [t for t in threads if str(t.get("status", "open")) != "resolved"]
+    resolved_threads = [t for t in threads if str(t.get("status", "")) == "resolved"]
+    kbs = list(runtime.kb_records.values())
+    assistant_events = [
+        e
+        for e in events
+        if str(e.get("event_type", "")).startswith("usage.query.ask")
+        or str(e.get("event_type", "")) in {"assistant.request", "assistant.response"}
+    ]
+    usage_events = [e for e in events if str(e.get("event_type", "")).startswith("usage.")]
+    traffic_events = [e for e in events if str(e.get("event_type", "")).startswith("traffic.")]
+    active_day_users = {str(e.get("actor_id", "")) for e in events if parse_iso_utc(str(e.get("created_at") or now.isoformat())) >= day_cut}
+    active_week_users = {str(e.get("actor_id", "")) for e in events if parse_iso_utc(str(e.get("created_at") or now.isoformat())) >= week_cut}
+    active_month_users = {str(e.get("actor_id", "")) for e in events if parse_iso_utc(str(e.get("created_at") or now.isoformat())) >= month_cut}
+
+    total_tokens = 0
+    total_credits = 0
+    for e in usage_events:
+        m = dict(e.get("metadata") or {})
+        total_tokens += int(m.get("total_tokens") or m.get("tokens_total") or 0)
+        total_credits += int(m.get("credits") or m.get("debit_credits") or 0)
+
+    lots, earnings = _admin_billing_rows(runtime)
+    lot_window = [l for l in lots if parse_iso_utc(str(l.get("created_at") or now.isoformat())) >= start_dt]
+    earn_window = [r for r in earnings if parse_iso_utc(str(r.get("created_at") or now.isoformat())) >= start_dt]
+    total_purchase_value_cents = sum(int(x.get("total_cents") or 0) for x in lot_window)
+    total_purchase_count = len(lot_window)
+    total_payout_cents = sum(int(x.get("payout_cents") or 0) for x in earn_window)
+    total_gross_cents = sum(int(x.get("gross_cents") or 0) for x in earn_window)
+    publisher_payout_map: Dict[str, int] = {}
+    for row in earn_window:
+        pid = str(row.get("publisher_user_id") or "")
+        if not pid:
+            continue
+        publisher_payout_map[pid] = publisher_payout_map.get(pid, 0) + int(row.get("payout_cents") or 0)
+    top_publishers = sorted(publisher_payout_map.items(), key=lambda kv: kv[1], reverse=True)[:10]
+
+    return {
+        "window_days": day_window,
+        "generated_at": _now_iso(),
+        "overview": {
+            "traffic_events": len(traffic_events),
+            "total_users": len(users),
+            "new_signups": len(signups),
+            "publishers": len(publishers),
+            "publisher_applications": len(applications),
+            "publisher_applications_pending": len(pending_apps),
+            "publisher_application_approval_rate_pct": (
+                round((len(approved_apps) / max(1, len(reviewed_apps))) * 100.0, 2)
+            ),
+            "total_desks": len(kbs),
+            "open_discussions": len(open_threads),
+            "resolved_discussions": len(resolved_threads),
+            "assistant_requests": len(assistant_events),
+            "assistant_total_tokens": total_tokens,
+            "assistant_total_credits": total_credits,
+            "purchase_count": total_purchase_count,
+            "purchase_value_usd": round(total_purchase_value_cents / 100.0, 2),
+            "publisher_payout_usd": round(total_payout_cents / 100.0, 2),
+            "publisher_gross_usd": round(total_gross_cents / 100.0, 2),
+            "active_users_dau": len([u for u in active_day_users if u]),
+            "active_users_wau": len([u for u in active_week_users if u]),
+            "active_users_mau": len([u for u in active_month_users if u]),
+        },
+        "traffic": {
+            "series": daily_count_series(traffic_events),
+            "events": len(traffic_events),
+        },
+        "users": {
+            "series": daily_count_series([e for e in events if str(e.get("event_type", "")).startswith("auth.signup")]),
+            "total": len(users),
+            "new_signups": len(signups),
+            "publishers": len(publishers),
+            "applications_pending": len(pending_apps),
+        },
+        "content": {
+            "total_desks": len(kbs),
+            "open_discussions": len(open_threads),
+            "resolved_discussions": len(resolved_threads),
+            "desk_series": [
+                {"date": parse_iso_utc(str(x.get("created_at") or now.isoformat())).strftime("%Y-%m-%d"), "value": 1}
+                for x in kbs
+                if parse_iso_utc(str(x.get("created_at") or now.isoformat())) >= start_dt
+            ],
+        },
+        "assistant": {
+            "requests": len(assistant_events),
+            "token_total": total_tokens,
+            "credit_total": total_credits,
+            "series": daily_count_series(assistant_events),
+        },
+        "revenue": {
+            "purchase_count": total_purchase_count,
+            "purchase_value_usd": round(total_purchase_value_cents / 100.0, 2),
+            "publisher_payout_usd": round(total_payout_cents / 100.0, 2),
+            "publisher_gross_usd": round(total_gross_cents / 100.0, 2),
+            "top_publishers": [
+                {
+                    "publisher_user_id": pid,
+                    "publisher_name": str((runtime.users.get(pid) or {}).get("name") or pid),
+                    "payout_usd": round(cents / 100.0, 2),
+                }
+                for pid, cents in top_publishers
+            ],
+        },
+        "funnels": {
+            "signup_to_application_pct": round((len(applications) / max(1, len(users))) * 100.0, 2),
+            "application_to_approval_pct": round((len(approved_apps) / max(1, len(applications))) * 100.0, 2),
+        },
+    }
 
 
 def _apply_billing_debit_for_query(
@@ -3231,6 +3473,7 @@ def _persist_runtime_state(state: WebApiState) -> None:
         "thread_meta": state.thread_meta,
         "audit_log": state.audit_log,
         "usage_events": state.usage_events,
+        "analytics_events": state.analytics_events,
         "webhook_events": state.webhook_events,
         "chat_rooms": state.chat_rooms,
         "chat_messages": state.chat_messages,
@@ -3290,6 +3533,7 @@ def _load_runtime_state(state: WebApiState) -> bool:
     state.thread_meta = dict(payload.get("thread_meta", {}))
     state.audit_log = list(payload.get("audit_log", []))
     state.usage_events = list(payload.get("usage_events", []))
+    state.analytics_events = list(payload.get("analytics_events", []))
     state.webhook_events = list(payload.get("webhook_events", []))
     state.chat_rooms = dict(payload.get("chat_rooms", {}))
     state.chat_messages = dict(payload.get("chat_messages", {}))
@@ -4202,6 +4446,15 @@ def create_app() -> FastAPI:
                 "joined_at": _now_iso(),
             }
         ]
+        _emit_analytics(
+            runtime,
+            event_type="auth.signup",
+            tenant_id=tenant_id,
+            actor_id=user_id,
+            actor_role=role,
+            metadata={"email_domain": email.split("@")[-1] if "@" in email else ""},
+            source="auth",
+        )
         _persist_runtime_state(runtime)
         token = _create_session(runtime, user_id=user_id, tenant_id=tenant_id, role=role)
         return {
@@ -4233,6 +4486,14 @@ def create_app() -> FastAPI:
             user_id=user["user_id"],
             tenant_id=active_tenant,
             role=active_role,
+        )
+        _emit_analytics(
+            runtime,
+            event_type="auth.login",
+            tenant_id=active_tenant,
+            actor_id=str(user.get("user_id") or ""),
+            actor_role=active_role,
+            source="auth",
         )
         return {
             "access_token": token,
@@ -4466,6 +4727,15 @@ def create_app() -> FastAPI:
             answers=answers,
             clear_review=True,
         )
+        _emit_analytics(
+            runtime,
+            event_type="publisher.application.submit",
+            tenant_id=str(principal.get("tenant_id", "")),
+            actor_id=uid,
+            actor_role=str(principal.get("role", "")),
+            metadata={"application_id": aid},
+            source="publisher-applications",
+        )
         _persist_runtime_state(runtime)
         return rec
 
@@ -4546,6 +4816,15 @@ def create_app() -> FastAPI:
             application_id=application_id,
         )
         out = _pubapp_get_by_app_id(runtime, application_id)
+        _emit_analytics(
+            runtime,
+            event_type="publisher.application.review",
+            tenant_id=str(principal.get("tenant_id", "")),
+            actor_id=reviewer,
+            actor_role=str(principal.get("role", "")),
+            metadata={"application_id": application_id, "action": action, "status": status},
+            source="publisher-applications",
+        )
         return out or {}
 
     @app.get("/api/auth/tenants")
@@ -5330,6 +5609,16 @@ def create_app() -> FastAPI:
         _ = _get_visible_kb(runtime, principal, kb_id)
         key = _viewer_key_for_authenticated_request(principal)
         result = _record_kb_unique_view(runtime, kb_id, key)
+        _emit_analytics(
+            runtime,
+            event_type="traffic.kb.view",
+            tenant_id=str(principal.get("tenant_id", "")),
+            actor_id=str(principal.get("user_id") or key),
+            actor_role=str(principal.get("role", "")),
+            kb_id=kb_id,
+            metadata={"viewer_key": key, "is_unique": bool(result.get("is_new"))},
+            source="traffic",
+        )
         _persist_runtime_state(runtime)
         return result
 
@@ -8177,6 +8466,104 @@ def create_app() -> FastAPI:
         rows.sort(key=lambda item: str(item.get("created_at", "")), reverse=True)
         return rows
 
+    def _admin_analytics_payload(runtime: WebApiState, *, days: int) -> Dict[str, Any]:
+        window = max(1, min(int(days or 30), 365))
+        cache_key = f"admin.analytics:{window}"
+        now_ts = time.time()
+        cached = runtime.analytics_cache.get(cache_key)
+        if cached and float(cached.get("expires_at", 0.0)) > now_ts:
+            return dict(cached.get("payload") or {})
+        payload = _admin_compute_analytics(runtime, days=window)
+        runtime.analytics_cache[cache_key] = {
+            "expires_at": now_ts + 30.0,
+            "payload": payload,
+        }
+        return payload
+
+    @app.get("/api/admin/analytics/overview")
+    def admin_analytics_overview(request: Request, days: int = Query(default=30, ge=1, le=365)) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal or principal.get("auth_type") != "user":
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        if not _principal_is_admin(principal):
+            raise HTTPException(status_code=403, detail="Admin only")
+        _apply_rate_limit(runtime, request, bucket="admin.read")
+        payload = _admin_analytics_payload(runtime, days=days)
+        return {"window_days": payload.get("window_days"), "generated_at": payload.get("generated_at"), "overview": payload.get("overview")}
+
+    @app.get("/api/admin/analytics/traffic")
+    def admin_analytics_traffic(request: Request, days: int = Query(default=30, ge=1, le=365)) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal or principal.get("auth_type") != "user":
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        if not _principal_is_admin(principal):
+            raise HTTPException(status_code=403, detail="Admin only")
+        _apply_rate_limit(runtime, request, bucket="admin.read")
+        payload = _admin_analytics_payload(runtime, days=days)
+        return {"window_days": payload.get("window_days"), "generated_at": payload.get("generated_at"), "traffic": payload.get("traffic")}
+
+    @app.get("/api/admin/analytics/users")
+    def admin_analytics_users(request: Request, days: int = Query(default=30, ge=1, le=365)) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal or principal.get("auth_type") != "user":
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        if not _principal_is_admin(principal):
+            raise HTTPException(status_code=403, detail="Admin only")
+        _apply_rate_limit(runtime, request, bucket="admin.read")
+        payload = _admin_analytics_payload(runtime, days=days)
+        return {"window_days": payload.get("window_days"), "generated_at": payload.get("generated_at"), "users": payload.get("users")}
+
+    @app.get("/api/admin/analytics/content")
+    def admin_analytics_content(request: Request, days: int = Query(default=30, ge=1, le=365)) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal or principal.get("auth_type") != "user":
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        if not _principal_is_admin(principal):
+            raise HTTPException(status_code=403, detail="Admin only")
+        _apply_rate_limit(runtime, request, bucket="admin.read")
+        payload = _admin_analytics_payload(runtime, days=days)
+        return {"window_days": payload.get("window_days"), "generated_at": payload.get("generated_at"), "content": payload.get("content")}
+
+    @app.get("/api/admin/analytics/assistant")
+    def admin_analytics_assistant(request: Request, days: int = Query(default=30, ge=1, le=365)) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal or principal.get("auth_type") != "user":
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        if not _principal_is_admin(principal):
+            raise HTTPException(status_code=403, detail="Admin only")
+        _apply_rate_limit(runtime, request, bucket="admin.read")
+        payload = _admin_analytics_payload(runtime, days=days)
+        return {"window_days": payload.get("window_days"), "generated_at": payload.get("generated_at"), "assistant": payload.get("assistant")}
+
+    @app.get("/api/admin/analytics/revenue")
+    def admin_analytics_revenue(request: Request, days: int = Query(default=30, ge=1, le=365)) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal or principal.get("auth_type") != "user":
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        if not _principal_is_admin(principal):
+            raise HTTPException(status_code=403, detail="Admin only")
+        _apply_rate_limit(runtime, request, bucket="admin.read")
+        payload = _admin_analytics_payload(runtime, days=days)
+        return {"window_days": payload.get("window_days"), "generated_at": payload.get("generated_at"), "revenue": payload.get("revenue")}
+
+    @app.get("/api/admin/analytics/funnels")
+    def admin_analytics_funnels(request: Request, days: int = Query(default=30, ge=1, le=365)) -> Dict[str, Any]:
+        runtime: WebApiState = app.state.runtime
+        principal = _session_principal(runtime, request)
+        if not principal or principal.get("auth_type") != "user":
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        if not _principal_is_admin(principal):
+            raise HTTPException(status_code=403, detail="Admin only")
+        _apply_rate_limit(runtime, request, bucket="admin.read")
+        payload = _admin_analytics_payload(runtime, days=days)
+        return {"window_days": payload.get("window_days"), "generated_at": payload.get("generated_at"), "funnels": payload.get("funnels")}
+
     @app.get("/api/trust/dashboard/activity")
     def dashboard_activity(request: Request) -> List[Dict[str, Any]]:
         runtime: WebApiState = app.state.runtime
@@ -8294,6 +8681,20 @@ def create_app() -> FastAPI:
             status="pending_checkout",
             payment_provider="coming_soon",
             metadata={"checkout_status": "placeholder"},
+        )
+        _emit_analytics(
+            runtime,
+            event_type="billing.purchase.intent",
+            tenant_id=str(principal.get("tenant_id", "")),
+            actor_id=str(principal.get("user_id", "")),
+            actor_role=str(principal.get("role", "")),
+            metadata={
+                "lot_id": lot.lot_id,
+                "credits": int(quote["credits"]),
+                "total_cents": int(quote["total_cents"]),
+                "region_code": str(quote["region_code"]),
+            },
+            source="billing",
         )
         _persist_runtime_state(runtime)
         return {

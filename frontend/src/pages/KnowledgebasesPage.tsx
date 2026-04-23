@@ -104,6 +104,11 @@ export default function KnowledgebasesPage() {
               ? "Manage your knowledge desks—document collections on your site."
               : "Explore published desks, search by topic, and jump into queries."}
           </p>
+          {canCreate ? (
+            <p className="text-sm font-medium mt-2 text-blue-600 dark:text-emerald-400">
+              Share your desks with your target audience on your favorite social media platforms to grow faster and accelerate your earnings; use the Post/Share action on every desk page.
+            </p>
+          ) : null}
           {showDesksHint ? (
             <div className="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border border-border/80 bg-muted/30 px-3 py-2 text-sm text-muted-foreground max-w-3xl">
               <span>
