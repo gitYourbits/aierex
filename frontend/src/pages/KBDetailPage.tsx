@@ -388,6 +388,7 @@ export default function KBDetailPage() {
   const userId = String(user.user_id ?? "").trim();
   const isOwner = ownerId !== "" && ownerId === userId;
   const canManage = normalizedRole === "admin" || (normalizedRole === "author" && isOwner);
+  const canOpenDocumentPages = isOwner;
   const authorView = isManageRoute && canManage;
   const canUpload = authorView;
   if (isManageRoute && !canManage && kb_id) {
@@ -503,6 +504,48 @@ export default function KBDetailPage() {
     }
   };
 
+  const buildShareDeskPost = () => {
+    const deskUrl = `${window.location.origin}/knowledgebases/${encodeURIComponent(kb.kb_id)}`;
+    const ownerTrust = authors.find((a) => String(a.author_id).trim() === ownerId)?.trust_score;
+    const reputation = typeof ownerTrust === "number" ? `${Math.round(ownerTrust)}/100` : "building";
+    const tags = (kb.tags ?? []).slice(0, 4).map((t) => `#${String(t).replace(/\s+/g, "")}`).join(" ");
+    const trust = Number.isFinite(kb.trust_score) ? `${Math.round(kb.trust_score)}/100` : "growing";
+    const description = (kb.description ?? "").trim() || "A grounded knowledge desk on Aierex.";
+    return [
+      `Discover "${kb.name}" on Aierex`,
+      "",
+      description,
+      "",
+      `Trust signal: ${trust} · Publisher reputation: ${reputation}`,
+      `Domain: ${kb.domain || "General"} · Docs: ${kb.doc_count} · Queries: ${kb.query_count}`,
+      tags ? `Tags: ${tags}` : "",
+      "",
+      "Explore the desk here:",
+      deskUrl,
+      "",
+      "#Aierex #KnowledgeDesk",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  };
+
+  const shareDesk = async () => {
+    const post = buildShareDeskPost();
+    try {
+      await navigator.clipboard.writeText(post);
+      toast({
+        title: "Desk post copied",
+        description: "Copied to clipboard. You can now paste and share it on any social platform.",
+      });
+    } catch (err) {
+      toast({
+        title: "Could not copy",
+        description: err instanceof Error ? err.message : "Clipboard copy failed. Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
   return (
     <div className="p-6 space-y-6 max-w-5xl mx-auto">
       {/* Header */}
@@ -611,6 +654,11 @@ export default function KBDetailPage() {
               >
                 <Upload className="h-4 w-4" />
                 Query this desk
+              </Button>
+            )}
+            {isOwner && (
+              <Button variant="outline" className="gap-2" onClick={() => void shareDesk()}>
+                Share this desk
               </Button>
             )}
           </div>
@@ -829,35 +877,66 @@ export default function KBDetailPage() {
                   key={doc.doc_id}
                   className="flex items-stretch gap-1 rounded-lg border bg-card transition-colors hover:border-primary/40 hover:bg-primary/[0.03]"
                 >
-                  <Link
-                    to={`/knowledgebases/${kb_id}/documents/${encodeURIComponent(doc.doc_id)}`}
-                    className="flex flex-1 items-start gap-4 p-4 text-left min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
-                  >
-                    <FileText className="h-5 w-5 text-muted-foreground shrink-0 mt-0.5" aria-hidden />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-foreground">{doc.title}</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {ft} · {sizeKb}KB{doc.page_count ? ` · ${doc.page_count} pages` : ""}
-                      </p>
-                      {snippet ? (
-                        <p className="text-xs text-muted-foreground mt-2 line-clamp-3 leading-relaxed">{snippet}</p>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-col items-end gap-2 shrink-0">
-                      <div className="hidden sm:flex flex-wrap justify-end gap-1 max-w-[10rem]">
-                        {tags.map((t) => (
-                          <span key={t} className="text-[10px] bg-muted px-2 py-0.5 rounded-full text-muted-foreground">
-                            {t}
-                          </span>
-                        ))}
+                  {canOpenDocumentPages ? (
+                    <Link
+                      to={`/knowledgebases/${kb_id}/documents/${encodeURIComponent(doc.doc_id)}`}
+                      className="flex flex-1 items-start gap-4 p-4 text-left min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                    >
+                      <FileText className="h-5 w-5 text-muted-foreground shrink-0 mt-0.5" aria-hidden />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-foreground">{doc.title}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {ft} · {sizeKb}KB{doc.page_count ? ` · ${doc.page_count} pages` : ""}
+                        </p>
+                        {snippet ? (
+                          <p className="text-xs text-muted-foreground mt-2 line-clamp-3 leading-relaxed">{snippet}</p>
+                        ) : null}
                       </div>
-                      <div className={cn("flex items-center gap-1.5 text-xs font-medium", st.color)}>
-                        <StatusIcon className={cn("h-4 w-4", spin && "animate-spin")} />
-                        {st.label}
+                      <div className="flex flex-col items-end gap-2 shrink-0">
+                        <div className="hidden sm:flex flex-wrap justify-end gap-1 max-w-[10rem]">
+                          {tags.map((t) => (
+                            <span key={t} className="text-[10px] bg-muted px-2 py-0.5 rounded-full text-muted-foreground">
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+                        <div className={cn("flex items-center gap-1.5 text-xs font-medium", st.color)}>
+                          <StatusIcon className={cn("h-4 w-4", spin && "animate-spin")} />
+                          {st.label}
+                        </div>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground hidden sm:block" aria-hidden />
                       </div>
-                      <ChevronRight className="h-4 w-4 text-muted-foreground hidden sm:block" aria-hidden />
+                    </Link>
+                  ) : (
+                    <div className="flex flex-1 items-start gap-4 p-4 text-left min-w-0">
+                      <FileText className="h-5 w-5 text-muted-foreground shrink-0 mt-0.5" aria-hidden />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-foreground">{doc.title}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {ft} · {sizeKb}KB{doc.page_count ? ` · ${doc.page_count} pages` : ""}
+                        </p>
+                        {snippet ? (
+                          <p className="text-xs text-muted-foreground mt-2 line-clamp-3 leading-relaxed">{snippet}</p>
+                        ) : null}
+                        <p className="text-[11px] text-muted-foreground mt-2">
+                          Document page is visible only to this desk&apos;s publisher.
+                        </p>
+                      </div>
+                      <div className="flex flex-col items-end gap-2 shrink-0">
+                        <div className="hidden sm:flex flex-wrap justify-end gap-1 max-w-[10rem]">
+                          {tags.map((t) => (
+                            <span key={t} className="text-[10px] bg-muted px-2 py-0.5 rounded-full text-muted-foreground">
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+                        <div className={cn("flex items-center gap-1.5 text-xs font-medium", st.color)}>
+                          <StatusIcon className={cn("h-4 w-4", spin && "animate-spin")} />
+                          {st.label}
+                        </div>
+                      </div>
                     </div>
-                  </Link>
+                  )}
                   {authorManageView ? (
                     <div className="flex items-center pr-2">
                       <Button

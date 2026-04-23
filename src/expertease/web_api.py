@@ -5378,14 +5378,18 @@ def create_app() -> FastAPI:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="kb.read")
-        _ = _get_visible_kb(runtime, principal, kb_id)
+        kb = _get_visible_kb(runtime, principal, kb_id)
+        owner_id = str((kb or {}).get("owner_id") or "").strip()
+        principal_user_id = str(principal.get("user_id") or "").strip()
+        if not owner_id or principal_user_id != owner_id:
+            raise HTTPException(status_code=403, detail="Only the desk owner can view this document page")
         if runtime.core_store:
             _merge_postgres_documents_into_runtime(runtime, [kb_id])
         wanted = str(doc_id).strip()
         doc = next((x for x in runtime.documents.get(kb_id, []) if str(x.get("doc_id")) == wanted), None)
         if not doc:
             raise HTTPException(status_code=404, detail="Document not found")
-        kb = runtime.kb_records.get(kb_id) or {}
+        kb_record = runtime.kb_records.get(kb_id) or {}
         row_ct: Optional[str] = None
         row_ca = ""
         row_ua = ""
@@ -5399,7 +5403,7 @@ def create_app() -> FastAPI:
                         break
             except Exception:
                 logger.exception("Failed to read document row for detail kb_id=%s doc_id=%s", kb_id, doc_id)
-        return _kb_document_detail_payload(doc, kb, content_type=row_ct, created_at=row_ca, updated_at=row_ua)
+        return _kb_document_detail_payload(doc, kb_record, content_type=row_ct, created_at=row_ca, updated_at=row_ua)
 
     @app.delete("/api/knowledgebases/{kb_id}/documents/{doc_id}")
     def delete_kb_document(kb_id: str, doc_id: str, request: Request) -> Dict[str, Any]:
@@ -5445,7 +5449,11 @@ def create_app() -> FastAPI:
         runtime: WebApiState = app.state.runtime
         principal = _authorize(request, tenant_id=None, require_write=False)
         _apply_rate_limit(runtime, request, bucket="kb.read")
-        _ = _get_visible_kb(runtime, principal, kb_id)
+        kb = _get_visible_kb(runtime, principal, kb_id)
+        owner_id = str((kb or {}).get("owner_id") or "").strip()
+        principal_user_id = str(principal.get("user_id") or "").strip()
+        if not owner_id or principal_user_id != owner_id:
+            raise HTTPException(status_code=403, detail="Only the desk owner can view this document page")
         doc = next((item for item in runtime.documents.get(kb_id, []) if str(item.get("doc_id")) == doc_id), None)
         if not doc and runtime.core_store:
             _merge_postgres_documents_into_runtime(runtime, [kb_id])
@@ -8368,7 +8376,7 @@ def create_app() -> FastAPI:
             "beta_notice": (
                 "Earnings shown are dummy during beta to showcase the future payout model. "
                 "When the platform launches, you will begin earning in this or a better model, "
-                "and 10-20% of your final beta dummy earnings will be awarded as a launch reward."
+                "and 10-20% of your final beta dummy earnings may be awarded as a launch reward."
             ),
             "simulation_mode": _billing_simulation_mode(),
         }
