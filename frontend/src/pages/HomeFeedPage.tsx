@@ -100,6 +100,7 @@ export default function HomeFeedPage() {
   const [items, setItems] = useState<Knowledgebase[]>([]);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [authors, setAuthors] = useState<AuthorTrust[]>([]);
+  const [feedLoading, setFeedLoading] = useState(false);
 
   const [historyItems, setHistoryItems] = useState<ActivityItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -125,6 +126,7 @@ export default function HomeFeedPage() {
 
   useEffect(() => {
     if (historyMode) return;
+    setFeedLoading(true);
     void Promise.all([
       knowledgebaseService.feed(categorySlug ? { category: categorySlug } : undefined).catch(() => [] as Knowledgebase[]),
       knowledgebaseService
@@ -138,7 +140,7 @@ export default function HomeFeedPage() {
       setItems(kbs);
       setThreads(th);
       setAuthors(auth);
-    });
+    }).finally(() => setFeedLoading(false));
   }, [historyMode, tenant?.tenant_id, categorySlug]);
 
   useEffect(() => {
@@ -423,6 +425,10 @@ export default function HomeFeedPage() {
       <div className="mt-6 space-y-3 pb-16 md:mt-8 md:space-y-4 md:pb-24">
         {section === "knowledgebases" && (
           <>
+            {feedLoading ? (
+              <SkeletonList count={4} />
+            ) : (
+              <>
             <div className="flex flex-col gap-4">
               {filteredKnowledgebases.map((kb) => {
                 const trustNorm = Math.min(1, Math.max(0, (kb.trust_score ?? 0) / 100));
@@ -531,6 +537,8 @@ export default function HomeFeedPage() {
                 No desks match your filters. Try a different category or search.
               </div>
             )}
+              </>
+            )}
           </>
         )}
 
@@ -541,6 +549,10 @@ export default function HomeFeedPage() {
               <span className="text-foreground font-medium">Social → Community</span>. Short standalone posts start under{" "}
               <span className="text-foreground font-medium">Social → Experience desks</span>.
             </p>
+            {feedLoading ? (
+              <SkeletonList count={4} />
+            ) : (
+              <>
             {filteredThreads.map((t) => (
               <DiscussionThreadCard
                 key={t.thread_id}
@@ -555,11 +567,17 @@ export default function HomeFeedPage() {
                 discussions you&apos;ve joined.
               </div>
             )}
+              </>
+            )}
           </>
         )}
 
         {section === "authors" && (
           <>
+            {feedLoading ? (
+              <SkeletonList count={4} />
+            ) : (
+              <>
             {filteredAuthors.map((a) => (
               <button
                 key={a.author_id}
@@ -611,6 +629,8 @@ export default function HomeFeedPage() {
               <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
                 No sites match your filters. Try a different category or search.
               </div>
+            )}
+              </>
             )}
           </>
         )}

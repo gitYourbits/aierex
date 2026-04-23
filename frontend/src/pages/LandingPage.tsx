@@ -165,11 +165,13 @@ export default function LandingPage() {
             Want to try before you buy credits? After you sign in, <strong className="text-foreground/90 font-medium">information desks</strong> include a{" "}
             <strong className="text-foreground/90 font-medium">daily trial allowance</strong> for assistant use; paid{" "}
             <strong className="text-foreground/90 font-medium">knowledge-desk</strong> chat then uses credits you purchase.{" "}
-            <strong className="text-foreground/90 font-medium">Experience desks</strong> (short posts and discussions) do not use those credits in the current phase.{" "}
             <Link to="/about#desks" className="text-foreground underline-offset-4 hover:underline font-medium">
               How desks and trials work
             </Link>
             .
+          </p>
+          <p className="relative z-10 text-xs text-muted-foreground/85 -mt-6 mb-8">
+            Want to get paid for your valuable knowledge?
           </p>
           <div className="relative z-10 flex gap-3 justify-center flex-wrap">
             <Link to="/signup"><Button size="lg" className="h-10 px-5 text-[13px] font-medium">Get Started <ArrowRight className="ml-2 h-4 w-4" /></Button></Link>
@@ -211,7 +213,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Trending discussion / topic cards (experience-style; no thread_id from API yet) */}
+      {/* Trending discussion / topic cards (no thread_id from API yet) */}
       {landing.discussion_topics && landing.discussion_topics.length > 0 && (
         <section className="mx-auto w-full max-w-4xl px-3 pb-12 sm:px-4">
           <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Trending Topics</h2>
@@ -461,7 +463,7 @@ export default function LandingPage() {
         </p>
       </section>
 
-      {/* Hot knowledgebases (experience-style cards) */}
+      {/* Hot knowledgebases */}
       {landing.hot_kbs && landing.hot_kbs.length > 0 && (
         <section className="mx-auto w-full max-w-4xl px-3 pb-12 sm:px-4">
           <h2 className="text-[13px] font-medium mb-1 text-foreground tracking-tight">Trending desks</h2>

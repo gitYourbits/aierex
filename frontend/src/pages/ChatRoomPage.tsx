@@ -12,6 +12,7 @@ import { AssistantMarkdown } from "@/components/shared/AssistantMarkdown";
 import { AssistantPhaseIndicator } from "@/components/shared/AssistantPhaseIndicator";
 import { useScrollbarReveal } from "@/hooks/useScrollbarReveal";
 import { useInvalidateChatsList } from "@/hooks/queries/chats";
+import { useAuth } from "@/hooks/useAuth";
 
 function formatMessageTime(s: string) {
   return new Date(s).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -88,6 +89,7 @@ function ChatAssistantTurn({
 
 export default function ChatRoomPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const invalidateChatsList = useInvalidateChatsList();
   const { chat_id } = useParams<{ chat_id: string }>();
   const [chat, setChat] = useState<ChatRoom | null>(null);
@@ -125,7 +127,7 @@ export default function ChatRoomPage() {
     void load();
   }, [chat_id]);
 
-  /** Align the end of the latest turn with the bottom of the scrollport (ChatGPT-style), without smooth-scrolling on every update. */
+  /** Align the end of the latest turn with the bottom of the scrollport, without smooth-scrolling on every update. */
   useLayoutEffect(() => {
     if (messages.length === 0) return;
     lastTurnRef.current?.scrollIntoView({ block: "end", behavior: "auto" });
@@ -217,8 +219,22 @@ export default function ChatRoomPage() {
         message.query_response.answer ||
         ""
       ).trim();
+      const rawChatTitle = chat.title?.trim() ?? "";
+      const creatorName = user.name?.trim() || "Member";
+      const kbName = chat.kb_name?.trim();
+      let deskTitle: string;
+      if (kbName) {
+        deskTitle = kbName;
+      } else if (chat.kb_id) {
+        deskTitle = "Desk chat";
+      } else {
+        const truncated =
+          rawChatTitle.length > 56 ? `${rawChatTitle.slice(0, 53)}…` : rawChatTitle;
+        const base = truncated || "Chat";
+        deskTitle = `${base} · ${creatorName}`;
+      }
       const thread = await threadService.createThread({
-        title: "Discussion from desk chat",
+        title: `Discussion · ${deskTitle}`,
         assistant_context: assistantContext,
         kb_ids: chat.kb_id ? [chat.kb_id] : [],
         atom_ids: atomIds,

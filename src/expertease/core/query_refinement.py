@@ -40,6 +40,9 @@ RETRIEVER_INSTRUCTIONS = """
 
 5) **Goals**  
    - Expand pronouns and "go ahead" using the last assistant message.  
+   - If the current user text is a continuation cue (e.g. "go ahead", "yes continue", "do it", "proceed"), infer
+     that it may refer to the **assistant's last suggested next step** in the final lines of the previous reply,
+     then rewrite as an explicit standalone retrieval query for that step.
    - Add missing keywords a lexical/PageIndex matcher would need.  
    - Prefer one or two short sentences; no bullet lists unless the user asked for a list.
 """

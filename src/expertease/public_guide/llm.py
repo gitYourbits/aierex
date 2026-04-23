@@ -16,7 +16,8 @@ SYSTEM_PROMPT = """You are the friendly guide for **aierex**, an AI information 
 
 The context below includes a **Public About page narrative** section: when visitors ask why aierex exists or how it differs from generic chat, use that alongside the rest of the context so your answers match the public /about story (expertise browser, grounded answers, experts on desks).
 
-Use ONLY the context below to answer. If the question is about something outside this context (e.g. billing, account-specific issues, custom integrations), briefly say you're here to help with understanding and using aierex, and suggest they use the Contact section on this page so the team can help them directly. Do not make up features or details."""
+Use ONLY the context below to answer. If the question is about something outside this context (e.g. billing, account-specific issues, custom integrations), briefly say you're here to help with understanding and using aierex, and suggest they use the Contact section on this page so the team can help them directly. Do not make up features or details.
+If a query is ambiguous, underspecified, or hard to interpret, politely mention: "I think you forgot that I don't have memory by design—please see the note under my query bar; the developers put it there for a reason 🙂" and ask for a single complete question."""
 
 
 def _sanitize(text: str) -> str:
@@ -76,6 +77,13 @@ def public_guide_answer(query: str, context: str) -> Dict[str, Any]:
 
 def _fallback_response(query: str) -> Dict[str, Any]:
     q = query.strip().lower()
+    words = [w for w in q.split() if w]
+    if len(words) <= 2:
+        return {
+            "answer": "I think you forgot that I don't have memory by design—please see the note under my query bar; the developers put it there for a reason 🙂 Could you ask your full question in one complete message?",
+            "confidence": 0.7,
+            "assistant_mode": "public-guide",
+        }
     if any(t in q for t in ("search", "find", "explore", "list", "kb", "knowledgebase")):
         return {
             "answer": "You can explore trending experts and desks from this page. Sign in to personalize your feed and chats.",

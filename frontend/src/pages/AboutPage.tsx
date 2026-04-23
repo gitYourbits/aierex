@@ -77,6 +77,10 @@ export default function AboutPage() {
             Below we walk you through <strong>every major flow</strong> you will actually click through, from anonymous
             browsing to signed-in reading, discussions, and expert discovery.
           </p>
+          <p>
+            If you are new, the shortest path is: browse a public desk, sign in, ask desk-scoped questions, and then decide
+            whether you need an information desk trial, a paid knowledge desk, or an experience-desk discussion flow.
+          </p>
 
           <h3 className="!text-base !mt-6">1. Visiting without an account</h3>
           <p>
@@ -154,20 +158,15 @@ export default function AboutPage() {
 
           <h2 id="desks">Desks in plain language</h2>
           <p>
-            <strong>Information desks</strong> are where you get a <strong>daily trial allowance</strong> of assistant use so you can sample
-            desk-style, document-grounded Q&amp;A before purchasing credits. Your remaining trial and reset timing appear on{" "}
-            <strong>Billing → Credits</strong> after you sign in (exact numbers depend on current product rules).
+            There are three desk types in the product:
           </p>
+          <ul>
+            <li><strong>Information desks:</strong> reader-facing desk Q&amp;A with a <strong>daily trial allowance</strong> before purchased credits are needed.</li>
+            <li><strong>Knowledge desks:</strong> document-backed desks for deeper, grounded chat; paid usage draws from purchased credits after the information-desk daily trial is exhausted.</li>
+            <li><strong>Experience desks:</strong> short standalone posts that open into normal discussions (idea-first sharing, lighter than a document-backed knowledge desk).</li>
+          </ul>
           <p>
-            When you use paid <strong>knowledge-desk</strong> chat, it draws from <strong>credits you buy</strong> after any daily trial on
-            information desks is used up for that day. What costs credits is always shown before you spend.
-          </p>
-          <p>
-            A <strong>knowledge desk</strong> is a structured, document-backed collection: files, descriptions, tags, and
-            visibility readers can query. An <strong>experience desk</strong> uses the same product area for short posts and
-            threads with real context, at your own pace, instead of only live chat. That is what we mean when we contrast desk
-            workflows with generic chat: you leave a trail others can follow. Some desks may be easier to try without a paywall;
-            that depends on how experts configure visibility and how billing is set for that desk.
+            Your remaining trial and reset timing appear on <strong>Billing → Credits</strong> after sign-in (exact numbers depend on current product rules).
           </p>
 
           <h2 id="assistant">{ASSISTANT_NAME} and transparency</h2>

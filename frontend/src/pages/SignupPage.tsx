@@ -37,8 +37,7 @@ export default function SignupPage() {
             ready—reviewed by our team.
           </p>
           <p className="mt-3 text-xs text-muted-foreground leading-relaxed">
-            After you sign in, you can try desk Q&amp;A with a daily allowance on information desks before buying credits; experience-desk
-            posts do not use those credits in the current phase.{" "}
+            After you sign in, you can try desk Q&amp;A with a daily allowance on information desks before buying credits.{" "}
             <Link className="tb-inline-link font-medium text-foreground/90" to="/about#desks">
               Desks and trials in plain language
             </Link>

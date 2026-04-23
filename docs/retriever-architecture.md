@@ -65,6 +65,22 @@ This document describes how Xpert’s **core** retrieval path combines **PageInd
 - **Postgres artifact** `record_retrieval_artifact.stats` stores the same identifiers for offline debugging (alongside `retrieval_mode` and `confidence`).  
 - **Response metadata** includes `query_refinement`, `pageindex_debug`, and LLM context stats (`llm_context_per_chat_memory_chars`, etc.).
 
+## Future build reference: doc-aware lexical expansion in refinement (optional)
+
+**Question:** Why not ask the LLM to rewrite the user query so it explicitly covers **most lexical variants** the corpus might use—e.g. by supplying **document titles, short descriptions, or catalog/summary lines** from the scoped KB—so PageIndex stage 1/2 and in-memory overlap get stronger keyword recall without relying on dense vectors?
+
+**Answer:** That approach is **reasonable** and targets the same edge case as semantic search (user wording ≠ doc wording), but via **lexical richness** instead of embeddings. It is **not implemented** in the current `refine_query_for_retrieval` contract (`expertease/core/query_refinement.py`), which only sees the **current message**, **last user message**, and **last assistant reply**—by design: smaller prompts, predictable latency/cost, and no extra round trip to fetch doc text before refinement.
+
+**If we add it later, consider:**
+
+- **Inputs:** compact **per-doc catalog text** (title + description) already available from PageIndex artifacts or KB metadata—top-N docs after a cheap pre-filter or full scoped list with a strict character budget.
+- **Prompt goal:** expand `refined_query` with **synonyms, entity aliases, and domain terms** that might appear in the corpus, without inventing facts; keep output short and retrieval-safe.
+- **Tradeoffs:** higher **token** use per turn, **latency**, and risk of **query drift** (too many terms → noise) unless capped; **privacy/tenancy** must stay aligned with scoped KB access.
+- **When it helps most:** queries that are **vague or paraphrased** where **token overlap** with catalog/sections would otherwise stay low, and where you want **stronger lexical recall** without operating Qdrant.
+- **Relationship to PageIndex:** this would **feed** stage 1/2 with a richer query string; it does not replace PageIndex—it **complements** routing when the raw or lightly refined query under-matches document vocabulary.
+
+Treat this as an **optional enhancement** layered on the existing refinement step, not a requirement for the current pipeline to be valid.
+
 ## Related docs
 
 - `docs/pageindex_core_rag_integration.md` — UI/feature-level PageIndex notes.  

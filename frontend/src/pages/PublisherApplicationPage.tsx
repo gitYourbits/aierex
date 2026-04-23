@@ -224,7 +224,8 @@ export default function PublisherApplicationPage() {
           still become a publisher—and sometimes a stronger one—depending on how you approach challenges and how you
           think. We care about a leader mindset; this questionnaire is designed to surface that. Please answer with care
           and honesty: integrity checks and review processes are taken seriously. We welcome ambitious people with modest
-          formal credentials, but we reject dishonesty.
+          formal credentials, but we reject dishonesty. This is only a sanitary check to protect the platform from misleading
+          or low-quality information, and our team replies at the earliest.
         </AlertDescription>
       </Alert>
 

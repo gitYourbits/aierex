@@ -62,6 +62,11 @@ export default function PublisherEarningsPage() {
         <p className="text-sm text-muted-foreground mt-2 max-w-2xl">
           You see payouts and attributed revenue from readers using your paid desks. Figures update as usage is recorded—use this to understand performance, not internal pricing math.
         </p>
+        {simulationMode ? (
+          <p className="text-sm text-muted-foreground mt-1">
+            You&apos;ll get paid as soon as we launch, give feedback via contact us on the landing page.
+          </p>
+        ) : null}
       </div>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {data?.beta_notice ? (

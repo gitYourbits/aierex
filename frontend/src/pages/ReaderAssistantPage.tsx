@@ -212,7 +212,7 @@ export default function ReaderAssistantPage() {
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Ask the platform assistant…"
+            placeholder="Stuck somewhere? Ask the platform assistant…"
           />
           <Button type="submit" disabled={!query.trim() || loading} className="gap-2">
             <Send className="h-4 w-4" />

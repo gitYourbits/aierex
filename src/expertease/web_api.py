@@ -3160,6 +3160,10 @@ def _synthesize_with_openai(
         "- **Reason briefly, then answer:** infer what this turn needs (depth, examples, definitions) using "
         "continuity and the user message together, then respond in one coherent voice—see the policy block "
         "below for memory-aware teaching and for blending general knowledge when desk text is silent.\n\n"
+        "- Match detail to demand: when the user asks for depth, provide a comprehensive, well-structured answer "
+        "instead of a short summary. Keep short only when the user clearly asks for brevity.\n"
+        "- Stay neutral and evidence-led; do not favor any person, organization, or viewpoint without support in "
+        "the retrieved material. If multiple plausible interpretations exist, present them fairly.\n\n"
         + (router_block or "")
         + citation_marker_block
         + build_core_kb_chat_synthesis_policy_block()

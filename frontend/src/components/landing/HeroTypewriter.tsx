@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 /** Rotating hero lines; last word gets accent (deep green in light, deep blue in dark). */
 const PHRASES = [
-  "GPT is powerful, but ChatGPT is now old-fashioned!",
+  "Want to get paid for your valuable knowledge?",
   "Meet Aierex, the world's first AI Knowledge browser!",
   "Browse knowledge, experience, and insight, not generic noise!",
   "Experts and professionals share desks; seekers subscribe and learn!",

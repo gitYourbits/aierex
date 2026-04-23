@@ -47,7 +47,7 @@ export function TopBar() {
   const showMainSidebarTrigger = !isChatLayout && (isMobile || location.pathname === "/home");
   const unreadNotifications = useNotificationUnread(40000);
   const avatarSrc = resolveMediaUrl(user?.avatar_url);
-  const searchPlaceholder = `Ask the platform assistant about ${PLATFORM_NAME} and your activity…`;
+  const searchPlaceholder = `Stuck somewhere? Ask the platform assistant about ${PLATFORM_NAME} and your activity…`;
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
