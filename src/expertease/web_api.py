@@ -4924,9 +4924,7 @@ def create_app() -> FastAPI:
                 raise HTTPException(
                     status_code=400,
                     detail=(
-                        "You cannot subscribe to an admin. Admin accounts are platform "
-                        "moderators and do not have a publisher channel unless the admin "
-                        "has explicitly opted in to publish desks."
+                        "You cannot subscribe to an admin."
                     ),
                 )
             raise HTTPException(
