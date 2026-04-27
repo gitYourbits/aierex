@@ -8,9 +8,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { useShellChrome } from "@/contexts/ShellChromeContext";
 import { cn } from "@/lib/utils";
 import { subscriptionService } from "@/services/subscriptionService";
-import { categoryService } from "@/services/categoryService";
-import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
-import type { CategoryOption, Subscription } from "@/types";
+import { categoryService, type TrendingCategoryOption } from "@/services/categoryService";
+import type { Subscription } from "@/types";
 
 /** Matches `KbStudioCard` horizontal hover wash (light / dark) for visual continuity with Home desk list. */
 const PUBLISHER_CTA_SURFACE =
@@ -21,7 +20,7 @@ export function RightSidebar() {
   const { application: pubApp } = usePublisherApplicationMine(Boolean(user && !user.author_opted_in && !isAuthor && !isAdmin));
   const { toggleHomeRightSidebar } = useShellChrome();
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
-  const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([]);
+  const [trendingCategories, setTrendingCategories] = useState<TrendingCategoryOption[]>([]);
   const navigate = useNavigate();
   const scrollRef = useScrollbarReveal<HTMLElement>();
 
@@ -29,11 +28,16 @@ export function RightSidebar() {
     subscriptionService.list().then(setSubscriptions).catch(() => []);
   }, []);
 
+  // Trending categories are pulled from the dedicated `/categories/trending`
+  // endpoint (real signal: same daily trend snapshot that powers KB badges and
+  // Home feed boosts). On cold-start the server falls back to the registry
+  // order so the rail never blanks visually; if the call itself fails we just
+  // hide the section rather than show stale "all categories".
   useEffect(() => {
     categoryService
-      .list()
-      .then(setCategoryOptions)
-      .catch(() => setCategoryOptions(BUILTIN_CATEGORY_FALLBACK));
+      .listTrending(8)
+      .then(setTrendingCategories)
+      .catch(() => setTrendingCategories([]));
   }, []);
 
   return (
@@ -93,16 +97,23 @@ export function RightSidebar() {
         </section>
       ) : null}
 
+      {/*
+        Ask AI in the right rail talks to the *platform assistant* (orientation,
+        feature questions, your own activity) — not the document-grounded core
+        chat flow. Whenever the right sidebar is open, this is the surface the
+        user reaches the platform assistant from; the floating bottom-right
+        launcher is intentionally hidden so the two never compete on screen.
+      */}
       <section className="rounded-xl border bg-card p-4 space-y-3">
         <div className="flex items-center gap-2">
           <MessageCircle className="h-5 w-5 text-primary" />
           <h2 className="font-medium text-sm">Ask AI</h2>
         </div>
         <p className="text-xs text-muted-foreground">
-          Get grounded answers from real experiences.
+          Stuck somewhere? The platform assistant explains features and answers questions about your activity.
         </p>
-        <Button size="sm" className="w-full" onClick={() => navigate("/chats")}>
-          Start a Chat
+        <Button size="sm" className="w-full" onClick={() => navigate("/assistant")}>
+          Open platform assistant
         </Button>
       </section>
 
@@ -147,22 +158,26 @@ export function RightSidebar() {
         </div>
       </section>
 
-      <section className="rounded-xl border bg-card p-4 space-y-3">
-        <h2 className="font-medium text-sm">Categories</h2>
-        <p className="text-xs text-muted-foreground">Filter your Home feed (same as top chips &amp; sidebar).</p>
-        <div className="flex flex-wrap gap-2">
-          {(categoryOptions.length ? categoryOptions : BUILTIN_CATEGORY_FALLBACK).slice(0, 8).map((c) => (
-            <button
-              key={c.slug}
-              type="button"
-              onClick={() => navigate(`/home?category=${encodeURIComponent(c.slug)}`)}
-              className="text-xs rounded-full border bg-background px-3 py-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-      </section>
+      {trendingCategories.length > 0 ? (
+        <section className="rounded-xl border bg-card p-4 space-y-3">
+          <h2 className="font-medium text-sm">Trending categories</h2>
+          <p className="text-xs text-muted-foreground">
+            Categories with the most actively trending desks today — click any to filter your Home feed.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {trendingCategories.map((c) => (
+              <button
+                key={c.slug}
+                type="button"
+                onClick={() => navigate(`/home?category=${encodeURIComponent(c.slug)}`)}
+                className="text-xs rounded-full border bg-background px-3 py-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </aside>
   );
 }

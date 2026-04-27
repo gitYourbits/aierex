@@ -6,6 +6,7 @@ import { RightSidebar } from "./RightSidebar";
 import { AuthenticatedFooter } from "./AuthenticatedFooter";
 import { AuthenticatedSpaceBackdrop } from "./AuthenticatedSpaceBackdrop";
 import { ChatHistoryRail } from "./ChatHistoryRail";
+import { PlatformAssistantFab } from "./PlatformAssistantFab";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { ChatRailLayoutContext } from "@/contexts/ChatRailLayoutContext";
 import { useShellChrome } from "@/contexts/ShellChromeContext";
@@ -93,6 +94,7 @@ export function AppShell() {
             </SidebarInset>
           </div>
         </SidebarProvider>
+        <PlatformAssistantFab />
       </div>
     </ChatRailLayoutContext.Provider>
   );

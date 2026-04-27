@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   Home,
@@ -36,13 +36,14 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
-import { categoryService } from "@/services/categoryService";
-import { BUILTIN_CATEGORY_FALLBACK } from "@/constants/categories";
 import { LABEL_PUBLISHER_WORKSPACE, PLATFORM_NAME } from "@/constants/branding";
-import type { CategoryOption } from "@/types";
 import { usePublisherApplicationMine } from "@/hooks/usePublisherApplicationMine";
 
-type SectionKey = "browse" | "social" | "personal" | "billing" | "author" | "categories" | "publisherApp";
+// Categories navigation was removed from the left sidebar — discovery now happens
+// exclusively through the Home feed chip strip and the right-rail trending
+// categories rail. The legacy `categories` key is preserved (in storage migration
+// only) so users with persisted state from the previous build don't crash on read.
+type SectionKey = "browse" | "social" | "personal" | "billing" | "author" | "publisherApp";
 
 const sectionStateKey = "sidebar-sections";
 
@@ -51,12 +52,20 @@ function getStoredSections(): Record<SectionKey, boolean> {
     const raw = localStorage.getItem(sectionStateKey);
     if (raw) {
       const parsed = JSON.parse(raw) as Record<string, boolean>;
-      return { browse: true, social: true, personal: true, billing: true, author: true, categories: true, publisherApp: true, ...parsed };
+      return {
+        browse: true,
+        social: true,
+        personal: true,
+        billing: true,
+        author: true,
+        publisherApp: true,
+        ...parsed,
+      };
     }
   } catch {
     /* ignore */
   }
-  return { browse: true, social: true, personal: true, billing: true, author: true, categories: true, publisherApp: true };
+  return { browse: true, social: true, personal: true, billing: true, author: true, publisherApp: true };
 }
 
 function setStoredSections(sections: Record<SectionKey, boolean>) {
@@ -107,14 +116,6 @@ export function Sidebar() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const [sections, setSections] = useState<Record<SectionKey, boolean>>(getStoredSections);
-  const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([]);
-
-  useEffect(() => {
-    categoryService
-      .list()
-      .then(setCategoryOptions)
-      .catch(() => setCategoryOptions(BUILTIN_CATEGORY_FALLBACK));
-  }, []);
 
   const toggle = (key: SectionKey) => {
     const next = { ...sections, [key]: !sections[key] };
@@ -127,7 +128,6 @@ export function Sidebar() {
   // Single source of truth: exactly one active id for the whole sidebar.
   const path = location.pathname;
   const sort = searchParams.get("sort") ?? null;
-  const homeCategorySlug = (searchParams.get("category") ?? "").trim().toLowerCase();
   const activeId =
     path === "/about"
       ? "about"
@@ -240,7 +240,7 @@ export function Sidebar() {
 
         <CollapsibleSection id="social" label="Social" open={sections.social} onToggle={() => toggle("social")}>
           <SidebarMenu>
-            {link("/threads", "threads", MessageSquare, "Experience desks")}
+            {link("/threads", "threads", MessageSquare, "Threads")}
             {link("/community", "community", MessageCircle, "Community")}
           </SidebarMenu>
         </CollapsibleSection>
@@ -284,64 +284,13 @@ export function Sidebar() {
           </CollapsibleSection>
         ) : null}
 
-        <CollapsibleSection id="categories" label="Categories" open={sections.categories} onToggle={() => toggle("categories")}>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild>
-                <Link
-                  to="/home"
-                  onClick={closeMobileNav}
-                  className={cn(
-                    "transition-colors rounded-md",
-                    location.pathname === "/home" && sort !== "history" && !homeCategorySlug
-                      ? "bg-sidebar-accent/60 border-l-2 border-sidebar-accent-foreground/50 text-sidebar-foreground font-medium"
-                      : "hover:!bg-sidebar-accent/40",
-                  )}
-                  title="All topics"
-                >
-                  {collapsed ? (
-                    <span className="text-[10px] font-medium" aria-hidden>
-                      ∅
-                    </span>
-                  ) : (
-                    <span className="text-xs">All topics</span>
-                  )}
-                  {collapsed ? <span className="sr-only">All topics</span> : null}
-                </Link>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            {(categoryOptions.length ? categoryOptions : BUILTIN_CATEGORY_FALLBACK).map((c) => {
-              const catActive =
-                location.pathname === "/home" && sort !== "history" && homeCategorySlug === c.slug.toLowerCase();
-              return (
-                <SidebarMenuItem key={c.slug}>
-                  <SidebarMenuButton asChild>
-                    <Link
-                      to={`/home?category=${encodeURIComponent(c.slug)}`}
-                      onClick={closeMobileNav}
-                      className={cn(
-                        "transition-colors rounded-md",
-                        catActive
-                          ? "bg-sidebar-accent/60 border-l-2 border-sidebar-accent-foreground/50 text-sidebar-foreground font-medium"
-                          : "hover:!bg-sidebar-accent/40",
-                      )}
-                      title={c.label}
-                    >
-                      {collapsed ? (
-                        <span className="text-[10px] font-medium uppercase" aria-hidden>
-                          {c.label.charAt(0)}
-                        </span>
-                      ) : (
-                        <span className="text-xs truncate">{c.label}</span>
-                      )}
-                      {collapsed ? <span className="sr-only">{c.label}</span> : null}
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              );
-            })}
-          </SidebarMenu>
-        </CollapsibleSection>
+        {/*
+          Categories navigation removed from the left sidebar by design — the Home
+          feed chip strip + the right-rail "Trending categories" surface are now the
+          single source of category discovery, and a sidebar duplicate added clutter
+          without new function. `?category=` URL params still work end-to-end so any
+          deep-links remain valid.
+        */}
 
         {user && (
           <div className={cn("mt-auto border-t p-3", collapsed && "flex flex-col items-center")}>

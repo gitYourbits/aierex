@@ -167,7 +167,7 @@ export default function MyThreadsPage() {
             </div>
             <Button type="button" onClick={handleCreate} disabled={creating} className="gap-2">
               <Lightbulb className="h-4 w-4" />
-              {creating ? "Posting…" : "Post to experience desk"}
+              {creating ? "Posting…" : "Post"}
             </Button>
           </div>
         ) : null}

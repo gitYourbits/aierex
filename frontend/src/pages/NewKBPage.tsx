@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { knowledgebaseService } from "@/services/knowledgebaseService";
 import { categoryService } from "@/services/categoryService";
@@ -10,9 +10,22 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, Database, ImagePlus, Plus } from "lucide-react";
+import { ArrowLeft, Database, ImagePlus, Plus, X } from "lucide-react";
 
-const DOMAINS = ["Oncology", "Finance / Risk", "AI Safety", "Pharmacology", "Climate Science", "Legal", "Engineering", "Other"];
+// Preset quick-picks shown before any platform-registered domain is loaded. The
+// real list is the union of these + every domain ever registered platform-wide
+// (server returns them through `/categories` because domains and tag categories
+// share the same registry on the backend — see `_register_new_kb_categories`).
+const PRESET_DOMAINS = [
+  "Oncology",
+  "Finance / Risk",
+  "AI Safety",
+  "Pharmacology",
+  "Climate Science",
+  "Legal",
+  "Engineering",
+  "Other",
+];
 
 export default function NewKBPage() {
   const navigate = useNavigate();
@@ -20,6 +33,7 @@ export default function NewKBPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [domain, setDomain] = useState("");
+  const [domainInput, setDomainInput] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
   const [creating, setCreating] = useState(false);
@@ -32,6 +46,33 @@ export default function NewKBPage() {
       .then(setCategorySuggestions)
       .catch(() => setCategorySuggestions(BUILTIN_CATEGORY_FALLBACK));
   }, []);
+
+  // Quick-pick chips: presets first, then any *additional* platform-registered
+  // labels (deduped case-insensitively against presets and against each other).
+  // This mirrors how the Tags input surfaces existing platform categories so
+  // domains feel symmetric without breaking the existing preset experience.
+  const domainQuickPicks = useMemo<string[]>(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const push = (label: string) => {
+      const k = label.trim();
+      if (!k) return;
+      const lk = k.toLowerCase();
+      if (seen.has(lk)) return;
+      seen.add(lk);
+      out.push(k);
+    };
+    PRESET_DOMAINS.forEach(push);
+    (categorySuggestions.length ? categorySuggestions : BUILTIN_CATEGORY_FALLBACK).forEach((c) => push(c.label));
+    return out;
+  }, [categorySuggestions]);
+
+  const setDomainFromInput = () => {
+    const next = domainInput.trim().replace(/^#+/u, "").trim();
+    if (!next) return;
+    setDomain(next);
+    setDomainInput("");
+  };
 
   const addTag = () => {
     const next = tagInput.trim().replace(/^#+/u, "").trim();
@@ -132,19 +173,53 @@ export default function NewKBPage() {
 
         <div className="space-y-2">
           <Label>Domain</Label>
+          <p className="text-xs text-muted-foreground">
+            Pick a quick option or add your own. Similar spellings merge into one platform domain (e.g.{" "}
+            <span className="font-medium text-foreground">Oncology</span>,{" "}
+            <span className="font-medium text-foreground">oncology</span>) just like tags.
+          </p>
           <div className="flex flex-wrap gap-2">
-            {DOMAINS.map((d) => (
-              <Button
-                key={d}
-                type="button"
-                onClick={() => setDomain(d)}
-                variant={domain === d ? "default" : "outline"}
-                size="sm"
-              >
-                {d}
-              </Button>
-            ))}
+            {domainQuickPicks.map((d) => {
+              const active = domain.trim().toLowerCase() === d.trim().toLowerCase();
+              return (
+                <Button
+                  key={d}
+                  type="button"
+                  onClick={() => setDomain(d)}
+                  variant={active ? "default" : "outline"}
+                  size="sm"
+                >
+                  {d}
+                </Button>
+              );
+            })}
           </div>
+          <div className="flex gap-2">
+            <Input
+              value={domainInput}
+              onChange={(e) => setDomainInput(e.target.value)}
+              placeholder="Add a custom domain (e.g. Veterinary medicine)"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setDomainFromInput();
+                }
+              }}
+            />
+            <Button type="button" variant="outline" size="sm" onClick={setDomainFromInput}>
+              <Plus className="h-4 w-4 mr-1" />
+              Add
+            </Button>
+          </div>
+          {domain ? (
+            <div className="flex flex-wrap gap-1 mt-1">
+              <Badge variant="secondary" className="cursor-pointer gap-1" onClick={() => setDomain("")}>
+                {domain}
+                <X className="h-3 w-3" aria-hidden />
+                <span className="sr-only">Remove selected domain</span>
+              </Badge>
+            </div>
+          ) : null}
         </div>
 
         <div className="space-y-2">

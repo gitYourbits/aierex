@@ -28,7 +28,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, MessageSquare, Heart, Bookmark, ThumbsUp, ThumbsDown, ChevronRight, Trash2, Info } from "lucide-react";
+import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, Heart, Bookmark, ThumbsUp, ThumbsDown, ChevronRight, Trash2, Info } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
 
@@ -518,7 +518,10 @@ export default function KBDetailPage() {
       description,
       "",
       `Trust signal: ${trust} · Publisher reputation: ${reputation}`,
-      `Domain: ${kb.domain || "General"} · Docs: ${kb.doc_count} · Queries: ${kb.query_count}`,
+      // Queries count intentionally omitted from the shareable post — it can fluctuate
+      // post-share and tends to read as a vanity stat in social copy. We keep
+      // domain + doc count which describe the desk's scope without dating quickly.
+      `Domain: ${kb.domain || "General"} · Docs: ${kb.doc_count}`,
       tags ? `Tags: ${tags}` : "",
       "",
       "Explore the desk here:",
@@ -642,21 +645,13 @@ export default function KBDetailPage() {
                 <Bookmark className={cn("h-4 w-4", isSaved && "fill-primary text-primary")} />
               </Button>
             )}
-            {!authorView && (
-              <Button variant="outline" className="gap-2" onClick={createReaderChat} disabled={creatingChat}>
-                <MessageSquare className="h-4 w-4" />
-                {creatingChat ? "Creating..." : "Start New Chat"}
-              </Button>
-            )}
-            {!authorView && (
-              <Button
-                className="gap-2"
-                onClick={() => navigate(`/chats/studio?kb=${kb_id}`)}
-              >
-                <Upload className="h-4 w-4" />
-                Query this desk
-              </Button>
-            )}
+            {/*
+              Reader entry-points (Start New Chat / Query this desk) used to live up
+              here as well as inside the "Query this desk" overview card below. The
+              upper duplicates were removed to declutter the action bar — the lower
+              card is the single source of truth for both flows now (it still hosts
+              "New Chat" + "Quick Query" buttons and the chat list for this desk).
+            */}
             {isOwner && (
               <div className="flex items-center gap-2">
                 <Button variant="outline" className="gap-2" onClick={() => void shareDesk()}>

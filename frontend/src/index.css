@@ -171,8 +171,16 @@
     @apply border-border;
   }
 
+  /*
+   * Global UI scale anchor (used by every Tailwind `rem` utility — text-xs,
+   * text-sm, padding, gap, etc.). 14px felt cramped on dense surfaces like the
+   * Home feed and KB detail; bumping to 15px is a ~7% proportional increase
+   * that improves legibility while keeping all existing layouts intact (since
+   * spacing scales together with type, no individual class needs adjusting).
+   * Both light and dark themes inherit this anchor automatically.
+   */
   html {
-    font-size: 14px;
+    font-size: 15px;
   }
 
   body {

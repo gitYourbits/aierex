@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Search,
   Sun,
@@ -32,29 +32,69 @@ import { useChatRailLayout } from "@/contexts/ChatRailLayoutContext";
 import { useShellChrome } from "@/contexts/ShellChromeContext";
 import { isChatShellPath } from "@/lib/chatShellPaths";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
-import { PLATFORM_NAME } from "@/constants/branding";
 
 export function TopBar() {
-  const [searchQuery, setSearchQuery] = useState("");
   const { user } = useAuth();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { isMobile } = useSidebar();
   const chatRail = useChatRailLayout();
   const { homeRightSidebarOpen, toggleHomeRightSidebar, isHomeRightRailApplicable } = useShellChrome();
   const isChatLayout = isChatShellPath(location.pathname);
-  const showMainSidebarTrigger = !isChatLayout && (isMobile || location.pathname === "/home");
+  const isHomePage = location.pathname === "/home";
+  const showMainSidebarTrigger = !isChatLayout && (isMobile || isHomePage);
   const unreadNotifications = useNotificationUnread(40000);
   const avatarSrc = resolveMediaUrl(user?.avatar_url);
-  const searchPlaceholder = `Stuck somewhere? Ask the platform assistant about ${PLATFORM_NAME} and your activity…`;
+  const searchPlaceholder = "Search desks, discussions, or publishers…";
+  const [searchQuery, setSearchQuery] = useState(() =>
+    isHomePage ? searchParams.get("q") ?? "" : "",
+  );
+
+  // Keep the top-bar input in sync with the Home feed's `?q=` param so navigations
+  // (back/forward, sidebar links that change the URL, etc.) reflect in the box too.
+  useEffect(() => {
+    if (isHomePage) {
+      setSearchQuery(searchParams.get("q") ?? "");
+    } else {
+      setSearchQuery("");
+    }
+  }, [isHomePage, searchParams]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const text = searchQuery.trim();
-    if (!text) return;
-    navigate(`/assistant?q=${encodeURIComponent(text)}`);
-    setSearchQuery("");
+    if (isHomePage) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (text) next.set("q", text);
+          else next.delete("q");
+          return next;
+        },
+        { replace: true },
+      );
+      return;
+    }
+    navigate(text ? `/home?q=${encodeURIComponent(text)}` : "/home");
+  };
+
+  const onSearchInputChange = (value: string) => {
+    setSearchQuery(value);
+    if (!isHomePage) return;
+    // Live-sync to URL only on /home so the feed filters as the user types,
+    // matching the previous in-page search behaviour without a second input.
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        const trimmed = value.trim();
+        if (trimmed) next.set("q", trimmed);
+        else next.delete("q");
+        return next;
+      },
+      { replace: true },
+    );
   };
 
   const handleLogout = async () => {
@@ -98,10 +138,10 @@ export function TopBar() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => onSearchInputChange(e.target.value)}
               placeholder={searchPlaceholder}
               className="pl-9 h-9 bg-secondary/50 border-0 focus-visible:ring-1 w-full"
-              aria-label="Platform assistant query"
+              aria-label="Search desks, discussions, or publishers"
             />
           </div>
         </form>

@@ -3367,6 +3367,7 @@ def _synthesize_with_openai(
     context_block: Optional[Dict[str, Any]] = None,
     router_route: Optional[str] = None,
     citation_excerpt_block: str = "",
+    refined_query: Optional[str] = None,
 ) -> Dict[str, Any]:
     api_key = (os.getenv("OPENAI_API_KEY") or os.getenv("EXPERTEASE_OPENAI_API_KEY") or "").strip()
     enabled = _env_true("EXPERTEASE_ENABLE_LLM_SYNTHESIS", default=False)
@@ -3413,6 +3414,21 @@ def _synthesize_with_openai(
         "- The beta closing paragraph (when required above) must **never** override, contradict, or dilute "
         "evidence-backed content in the main answer; it is only a brief sign-off after the substantive reply.\n\n"
         f"User message: {query}\n\n"
+    )
+    # If the upstream query refiner produced a normalized/expanded form of the
+    # user's message, hand it to the model alongside the original. This helps
+    # for vague or pronoun-heavy turns where the literal user message would be
+    # ambiguous on its own — the same refined query already drives retrieval,
+    # so feeding it to synthesis keeps both halves of the pipeline aligned.
+    refined = (refined_query or "").strip()
+    raw = (query or "").strip()
+    if refined and refined.casefold() != raw.casefold():
+        prompt += (
+            "Refined query (rewritten by the query refiner; treat as the same intent, "
+            "use it to disambiguate references and scope when the user message is vague):\n"
+            f"{refined}\n\n"
+        )
+    prompt += (
         f"Continuity (memory + prior turn + policy hints):\n{continuity_context or 'none'}\n\n"
         "Excerpts from retrieved materials (grouped by citation id; use markers exactly as specified):\n"
         + excerpt_block
@@ -4898,6 +4914,21 @@ def create_app() -> FastAPI:
         if not author:
             raise HTTPException(status_code=404, detail="Author not found")
         if not bool(author.get("author_opted_in", False)):
+            # Admins are platform-side moderators by default and don't have a publisher
+            # channel unless they explicitly opt in (`author_opted_in`). Surface that
+            # nuance directly so a viewer who lands on an admin's profile understands
+            # *why* the subscribe button is unavailable rather than seeing a generic
+            # "user has not enabled a public author channel" line that reads as if
+            # the target is a regular user yet to apply.
+            if _canonical_role(str(author.get("role", ""))) == "admin":
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "You cannot subscribe to an admin. Admin accounts are platform "
+                        "moderators and do not have a publisher channel unless the admin "
+                        "has explicitly opted in to publish desks."
+                    ),
+                )
             raise HTTPException(
                 status_code=400,
                 detail="This user has not enabled a public author channel.",
@@ -5466,8 +5497,34 @@ def create_app() -> FastAPI:
             )
             return [_annotate_kb_for_reader(runtime, principal, item, interests=interests) for item in rows]
         tenant_rows = [item for item in runtime.kb_records.values() if item.get("tenant_id") == principal["tenant_id"]]
-        if _role_can_write(principal["role"]):
-            return tenant_rows
+        # Admins are platform-wide moderators: surface every desk so they can link any desk in
+        # cross-tenant flows (e.g. Community → Start discussion KB picker), not just their own
+        # author tenant.
+        if _principal_is_admin(principal):
+            interests = _extract_interests_from_usage(
+                runtime.usage_events,
+                user_id=str(principal.get("user_id", "")),
+                tenant_id=principal["tenant_id"],
+            )
+            rows = list(runtime.kb_records.values())
+            rows.sort(
+                key=lambda kb: (
+                    1 if kb.get("tenant_id") == principal["tenant_id"] else 0,
+                    _kb_discoverability_score(kb),
+                ),
+                reverse=True,
+            )
+            return [_annotate_kb_for_reader(runtime, principal, item, interests=interests) for item in rows]
+        # Everyone else (readers AND non-admin publishers) gets the same unified
+        # discovery list: their own tenant desks (so authors keep seeing their drafts /
+        # unlisted desks even when those wouldn't pass the public visibility check) +
+        # every other desk that passes `_kb_visible_to(...)`. Previously non-admin
+        # authors were short-circuited to `tenant_rows` only, which meant a
+        # publisher could not link an admin-curated desk or a peer publisher's desk
+        # in the Community → Start discussion picker even though readers on the same
+        # platform could. The merged path keeps draft visibility intact (drafts come
+        # in via `tenant_rows`) and only widens cross-tenant reads to what is already
+        # publicly visible — no new write permissions, no exposure of private drafts.
         merged: Dict[str, Dict[str, Any]] = {str(item.get("kb_id", "")): item for item in tenant_rows}
         for item in runtime.kb_records.values():
             kb_id = str(item.get("kb_id", ""))
@@ -6382,6 +6439,92 @@ def create_app() -> FastAPI:
         seed_builtin_registry(runtime.category_registry)
         return list_categories_public(runtime.category_registry)
 
+    @app.get("/api/categories/trending")
+    def list_trending_categories(
+        request: Request,
+        limit: int = Query(8, ge=1, le=24),
+    ) -> List[Dict[str, Any]]:
+        """
+        Return platform categories ranked by *real* trending signal.
+
+        Ranking is derived from the same `feed_trending_snapshot` that powers the
+        "Trending today" KB badges and the Home feed boosts: for each KB the
+        snapshot exposes a normalized trend boost in [0, 1]; we sum those boosts
+        across visible KBs grouped by category slug. Categories with no trending
+        KBs (boost 0) are excluded so the right rail never advertises a category
+        that has nothing actually trending.
+
+        Visibility honors the same `_kb_visible_to(...)` filter the feeds use, so
+        an unauthenticated viewer never sees private/draft desks influencing the
+        rank, and authors see their own drafts contribute consistently with the
+        rest of the platform.
+
+        Falls back gracefully: when the snapshot is empty (e.g. cold start with
+        no KBs yet) we return the registry order from `list_categories_public`
+        truncated to `limit`, so the rail keeps something sensible to show.
+        """
+        runtime: WebApiState = app.state.runtime
+        principal = _authorize(request, tenant_id=None, require_write=False)
+        _apply_rate_limit(runtime, request, bucket="kb.read")
+        seed_builtin_registry(runtime.category_registry)
+
+        runtime.feed_trending_snapshot = ensure_trend_snapshot(
+            runtime.feed_trending_snapshot,
+            runtime.kb_records,
+            runtime.user_likes,
+            runtime.user_saved,
+        )
+        snap = runtime.feed_trending_snapshot or {}
+        registry = runtime.category_registry or {}
+        # Only KBs that crossed the daily trend threshold (top ~15% as defined
+        # by `compute_platform_trend_snapshot`) feed the rail — that's the same
+        # set that earns the "Trending today" badge in feeds, so the rail and
+        # the badge are guaranteed to agree.
+        trending_ids = {str(x) for x in (snap.get("trending_ids") or [])}
+
+        slug_score: Dict[str, float] = {}
+        for kid in trending_ids:
+            kb = runtime.kb_records.get(kid)
+            if not kb:
+                continue
+            if not _kb_visible_to(runtime, principal, kb):
+                continue
+            _, boost = trend_rank_and_boost(kid, snap)
+            if boost <= 0:
+                continue
+            slugs: List[str] = []
+            dom = str(kb.get("domain", "") or "").strip()
+            if dom:
+                slugs.append(slugify_category(dom))
+            for tag in kb.get("tags") or []:
+                s = slugify_category(str(tag))
+                if s and s != "general":
+                    slugs.append(s)
+            for s in {s for s in slugs if s}:
+                if s not in registry:
+                    continue
+                slug_score[s] = round(slug_score.get(s, 0.0) + float(boost), 6)
+
+        ordered = sorted(
+            slug_score.items(),
+            key=lambda kv: (-kv[1], registry.get(kv[0], kv[0]).casefold()),
+        )
+        rows: List[Dict[str, Any]] = [
+            {
+                "slug": slug,
+                "label": registry.get(slug, slug),
+                "score": score,
+            }
+            for slug, score in ordered[: max(1, min(int(limit), 24))]
+        ]
+        if rows:
+            return rows
+        # Cold-start fallback: surface the registry order so the UI never blanks.
+        return [
+            {"slug": str(c["slug"]), "label": str(c["label"]), "score": 0.0}
+            for c in list_categories_public(runtime.category_registry)[: max(1, min(int(limit), 24))]
+        ]
+
     @app.get("/api/feed/knowledgebases")
     def feed_knowledgebases(
         request: Request,
@@ -7248,6 +7391,7 @@ def create_app() -> FastAPI:
             context_block=context_block,
             router_route=str(routed_query.route) if routed_query else None,
             citation_excerpt_block=citation_excerpt_block,
+            refined_query=str(refinement_meta.get("refined_query", "") or ""),
         )
         response_payload["answer"] = _replace_doc_ids_with_titles(str(synthesis["answer"]), doc_titles)
         response_payload["metadata"]["model"] = synthesis["model"]

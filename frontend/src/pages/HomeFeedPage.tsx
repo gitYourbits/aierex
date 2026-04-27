@@ -7,7 +7,6 @@ import { likesService } from "@/services/likesService";
 import { savedService } from "@/services/savedService";
 import { useAuth } from "@/hooks/useAuth";
 import type { ActivityItem, AuthorTrust, Knowledgebase, Thread } from "@/types";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ThreadStatusPill } from "@/components/shared/ThreadStatusPill";
 import { DiscussionThreadCard } from "@/components/shared/DiscussionThreadCard";
@@ -17,7 +16,6 @@ import { TrustBadge } from "@/components/shared/TrustBadge";
 import { SkeletonList, EmptyState } from "@/components/shared/StateComponents";
 import {
   ChevronRight,
-  Search,
   MessageSquare,
   Bookmark,
   Users,
@@ -42,6 +40,19 @@ import { KbStudioCard } from "@/components/knowledgebase/KbStudioCard";
 const CATEGORY_ALL_LABEL = "All";
 
 type HomeSection = "knowledgebases" | "discussions" | "authors";
+
+/**
+ * Home category chip ordering: "All" first, the curated "Information" desk tag
+ * second (admin-curated discovery channel), then any other category in its
+ * server-provided order. Centralised so the chip strip stays deterministic
+ * across themes/devices.
+ */
+function orderHomeCategories<T extends { slug: string }>(items: T[]): T[] {
+  if (items.length === 0) return items;
+  const information = items.filter((c) => c.slug.toLowerCase() === "information");
+  const rest = items.filter((c) => c.slug.toLowerCase() !== "information");
+  return [...information, ...rest];
+}
 
 function formatDate(s: string | undefined) {
   if (!s) return "";
@@ -346,10 +357,11 @@ export default function HomeFeedPage() {
     );
   }
 
+  // The unified search input now lives in the global TopBar (`?q=` URL param);
+  // HomeFeedPage just consumes it through the `search` state synced from the URL.
+  // Sub-tab labels: "Sites" was renamed to "Publishers" on the home surface only.
   return (
     <div className="px-5 py-4 md:px-9 md:py-6 lg:px-12 max-w-5xl xl:max-w-6xl mx-auto space-y-4">
-      <h1 className="text-xl font-medium">Home Feed</h1>
-
       <div
         className="flex gap-2 overflow-x-auto overflow-y-hidden pb-2 touch-pan-x [&::-webkit-scrollbar]:hidden"
         style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
@@ -376,37 +388,29 @@ export default function HomeFeedPage() {
         >
           {CATEGORY_ALL_LABEL}
         </button>
-        {(categoryOptions.length ? categoryOptions : BUILTIN_CATEGORY_FALLBACK).slice(0, 24).map((c) => (
-          <button
-            key={c.slug}
-            type="button"
-            onClick={() => setCategoryInUrl(c.slug)}
-            className={`shrink-0 rounded-full border px-3 py-1 text-xs transition-colors ${
-              categorySlug === c.slug.toLowerCase()
-                ? "bg-background text-foreground border-foreground/30"
-                : "bg-muted/50 text-muted-foreground border-transparent hover:bg-muted hover:text-foreground"
-            }`}
-          >
-            {c.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="relative max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-        <Input
-          className="pl-9 h-9"
-          placeholder="Filter this tab (desks, discussions, or sites)…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+        {orderHomeCategories(categoryOptions.length ? categoryOptions : BUILTIN_CATEGORY_FALLBACK)
+          .slice(0, 24)
+          .map((c) => (
+            <button
+              key={c.slug}
+              type="button"
+              onClick={() => setCategoryInUrl(c.slug)}
+              className={`shrink-0 rounded-full border px-3 py-1 text-xs transition-colors ${
+                categorySlug === c.slug.toLowerCase()
+                  ? "bg-background text-foreground border-foreground/30"
+                  : "bg-muted/50 text-muted-foreground border-transparent hover:bg-muted hover:text-foreground"
+              }`}
+            >
+              {c.label}
+            </button>
+          ))}
       </div>
 
       <div className="flex gap-6 border-b border-border pb-3">
         {([
           ["knowledgebases", "Desks"],
           ["discussions", "Discussions"],
-          ["authors", "Sites"],
+          ["authors", "Publishers"],
         ] as Array<[HomeSection, string]>).map(([id, label]) => (
           <button
             key={id}
