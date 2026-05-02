@@ -29,6 +29,22 @@ export type StreamDeltaCallbacks = {
   onDeltaReset?: () => void;
 };
 
+/**
+ * Thrown when the streaming endpoint returns a non-2xx HTTP response. The
+ * ``status`` field lets callers (notably ``chatService.askInChatStream``)
+ * decide whether a non-streaming fallback is worthwhile: 4xx responses are
+ * client bugs (bad payload, auth, rate-limit) and re-running the request
+ * non-streamed cannot fix them, while 5xx responses are usually transient.
+ */
+export class StreamHttpError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "StreamHttpError";
+    this.status = status;
+  }
+}
+
 function authHeaders(): Record<string, string> {
   const token = localStorage.getItem(AUTH_TOKEN_KEY);
   const tenantId = localStorage.getItem(TENANT_KEY);
@@ -44,11 +60,13 @@ async function readSseQueryStream(
   body: Record<string, unknown>,
   onProgress: (e: StreamProgressPayload) => void,
   deltaCallbacks?: StreamDeltaCallbacks,
+  signal?: AbortSignal,
 ): Promise<QueryResponse> {
   const res = await fetch(`${API_BASE}${path}`, {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify(body),
+    signal,
   });
   if (!res.ok) {
     let message = `API ${res.status}: ${res.statusText}`;
@@ -60,7 +78,7 @@ async function readSseQueryStream(
     } catch {
       // non-JSON body
     }
-    throw new Error(message);
+    throw new StreamHttpError(message, res.status);
   }
   const reader = res.body?.getReader();
   if (!reader) {
@@ -133,11 +151,16 @@ async function readSseQueryStream(
  * exactly as before. Callers that pass ``deltaCallbacks`` additionally receive
  * incremental synthesizer text via ``onDelta`` (and ``onDeltaReset`` when the
  * synthesizer retries mid-stream), enabling token-level UI rendering.
+ *
+ * Pass an ``AbortSignal`` to cancel the in-flight stream cleanly when the user
+ * navigates away or unmounts the consumer — without it the underlying fetch
+ * keeps running until the synthesizer completes (wasting tokens / CPU).
  */
 export async function streamCoreQueryAsk(
   payload: { query: string; options?: QueryOptions; tenant_id?: string; chat_id?: string },
   onProgress: (e: StreamProgressPayload) => void,
   deltaCallbacks?: StreamDeltaCallbacks,
+  signal?: AbortSignal,
 ): Promise<QueryResponse> {
   return readSseQueryStream(
     "/query/ask/stream",
@@ -149,6 +172,7 @@ export async function streamCoreQueryAsk(
     },
     onProgress,
     deltaCallbacks,
+    signal,
   );
 }
 

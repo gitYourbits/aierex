@@ -7844,8 +7844,23 @@ def create_app() -> FastAPI:
                     q.put(("done", None))
 
             threading.Thread(target=worker, daemon=True).start()
+            # Heartbeat tunable: SSE comment frames sent during silent windows
+            # so production proxies (nginx, ALB, Cloudflare) don't terminate
+            # the connection while the synthesizer is still working. Comments
+            # are spec-defined no-ops on the client side: any line starting
+            # with ``:`` is dropped by the EventSource parser, so existing
+            # clients ignore them safely. We only emit a heartbeat when the
+            # queue has been quiet for ``heartbeat_interval_sec``.
+            heartbeat_interval_sec = float(
+                os.getenv("EXPERTEASE_LLM_SYNTH_KEEPALIVE_SEC", "15") or "15"
+            )
+            heartbeat_interval_sec = max(5.0, min(45.0, heartbeat_interval_sec))
             while True:
-                kind, payload = q.get()
+                try:
+                    kind, payload = q.get(timeout=heartbeat_interval_sec)
+                except queue.Empty:
+                    yield b": keepalive\n\n"
+                    continue
                 if kind == "progress":
                     yield sse_bytes(payload)
                 elif kind == "delta":
@@ -7857,7 +7872,28 @@ def create_app() -> FastAPI:
                 elif kind == "done":
                     break
             if exc_holder:
-                yield sse_bytes({"type": "error", "message": str(exc_holder[0])})
+                # Log the full exception server-side for observability, but
+                # surface only a short, sanitized message to the client. Raw
+                # ``str(exc)`` historically leaked internal details (file paths,
+                # SQL fragments, library tracebacks) into user-visible errors.
+                exc = exc_holder[0]
+                logger.exception("query_ask_stream worker raised", exc_info=exc)
+                client_message: str
+                if isinstance(exc, HTTPException):
+                    # FastAPI HTTPException carries a user-safe ``detail``.
+                    detail = getattr(exc, "detail", None)
+                    if isinstance(detail, str) and detail.strip():
+                        client_message = detail
+                    elif detail is not None:
+                        try:
+                            client_message = json.dumps(detail, default=str)
+                        except Exception:
+                            client_message = "Request rejected."
+                    else:
+                        client_message = "Request rejected."
+                else:
+                    client_message = "Something went wrong while preparing your reply. Please try again."
+                yield sse_bytes({"type": "error", "message": client_message})
                 return
             yield sse_bytes({"type": "result", "payload": result_holder.get("payload")})
 

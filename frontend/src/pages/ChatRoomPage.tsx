@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { NavigateFunction, useNavigate, useParams } from "react-router-dom";
 import { chatService } from "@/services/chatService";
 import { billingService } from "@/services/billingService";
@@ -38,6 +38,30 @@ function ChatAssistantTurn({
     setCitationOpen(true);
   };
 
+  /**
+   * Sources are deduplicated by ``source_title`` for display. The deeper data
+   * (``qr.citations`` and ``byCitationId``) is left intact so inline ``[c-N]``
+   * markers in the answer body still resolve to their underlying citation
+   * record — only the visible "Sources" pill row is collapsed so the user
+   * doesn't see "1. Foo" and "2. Foo" side by side. The button click target
+   * uses the *first* citation_id we saw for each unique title; the citation
+   * dialog content is identical for duplicates anyway.
+   */
+  const uniqueSources = useMemo(() => {
+    const cs = qr?.citations;
+    if (!cs || cs.length === 0) return [];
+    const seen = new Set<string>();
+    const out: typeof cs = [];
+    for (const c of cs) {
+      const key = (c.source_title || "").trim().toLowerCase();
+      if (!key) continue;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(c);
+    }
+    return out;
+  }, [qr?.citations]);
+
   return (
     <>
       <AssistantMarkdown
@@ -46,10 +70,10 @@ function ChatAssistantTurn({
         enableCitationAnchors={hasAnchors}
         onCitationAnchorClick={hasAnchors ? openCitation : undefined}
       />
-      {qr && (qr.citations?.length ?? 0) > 0 ? (
+      {uniqueSources.length > 0 ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Sources</span>
-          {qr.citations.map((c, i) => (
+          {uniqueSources.map((c, i) => (
             <Button
               key={c.citation_id}
               type="button"
@@ -119,6 +143,11 @@ export default function ChatRoomPage() {
   // frame, which both lowers React work to ~60 renders/sec max and pauses
   // automatically when the tab is hidden (rAF doesn't fire on hidden tabs).
   const draftFlushFrameRef = useRef<number | null>(null);
+  // Holds the in-flight stream's AbortController so we can cancel cleanly
+  // when the user navigates away mid-stream (the underlying fetch + SSE
+  // reader both terminate, and the synthesizer's ``on_delta`` becomes a
+  // no-op once the connection drops).
+  const inflightAbortRef = useRef<AbortController | null>(null);
   const lastTurnRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useScrollbarReveal<HTMLDivElement>();
 
@@ -139,14 +168,47 @@ export default function ChatRoomPage() {
     });
   };
 
-  // Tear down any in-flight rAF when the component unmounts mid-stream so we
-  // don't try to setState on an unmounted component.
-  useEffect(() => () => cancelDraftFlush(), []);
+  // Tear down any in-flight rAF AND any in-flight SSE stream when the
+  // component unmounts mid-stream so we don't (a) try to setState on an
+  // unmounted component or (b) leave a server-side synthesizer running when
+  // the user has navigated away (wastes tokens / CPU).
+  useEffect(
+    () => () => {
+      cancelDraftFlush();
+      const ctrl = inflightAbortRef.current;
+      if (ctrl) {
+        try {
+          ctrl.abort();
+        } catch {
+          // ignore: AbortController.abort() never throws on modern browsers,
+          // but keep the try/catch to be robust to old WebKit edge cases.
+        }
+        inflightAbortRef.current = null;
+      }
+    },
+    [],
+  );
 
-  const load = async () => {
+  /**
+   * Two-mode chat loading.
+   *
+   * - **Initial load** (``mode: "initial"``): shows the full "Loading chat…"
+   *   overlay because we have nothing to render yet. This runs exactly once
+   *   per ``chat_id`` change, on mount.
+   * - **Silent refresh** (``mode: "refresh"``): used after ``sendQuery`` to
+   *   reconcile the optimistic streaming pair with the canonical messages
+   *   from the server. Does NOT toggle the loading state, so the chat doesn't
+   *   visibly flash to "Loading chat…" between the streamed answer rendering
+   *   and the final hydrated message appearing. Errors during a refresh are
+   *   swallowed silently (we already have stale-but-valid state on screen);
+   *   they only surface if a future user action also fails.
+   */
+  const load = async (mode: "initial" | "refresh" = "initial") => {
     if (!chat_id) return;
-    setLoading(true);
-    setError(null);
+    if (mode === "initial") {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [room, items] = await Promise.all([
         chatService.getById(chat_id),
@@ -155,14 +217,17 @@ export default function ChatRoomPage() {
       setChat(room);
       setMessages(items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load chat.");
+      if (mode === "initial") {
+        setError(err instanceof Error ? err.message : "Failed to load chat.");
+      }
+      // Silent refresh failures: keep current UI; user retries naturally.
     } finally {
-      setLoading(false);
+      if (mode === "initial") setLoading(false);
     }
   };
 
   useEffect(() => {
-    void load();
+    void load("initial");
   }, [chat_id]);
 
   /** Align the end of the latest turn with the bottom of the scrollport, without smooth-scrolling on every update. */
@@ -227,6 +292,11 @@ export default function ChatRoomPage() {
     streamingDraftRef.current = "";
     cancelDraftFlush();
     setStreamingDraft(null);
+    // One AbortController per send. We expose it to the unmount cleanup so
+    // navigation-away cancels cleanly; we also abort it on completion below
+    // so the same controller isn't reused for a future send.
+    const controller = new AbortController();
+    inflightAbortRef.current = controller;
     try {
       await chatService.askInChatStream(
         chat.chat_id,
@@ -259,12 +329,34 @@ export default function ChatRoomPage() {
             setStreamingDraft("");
           },
         },
+        controller.signal,
+        () => {
+          // Streaming transport failed before any tokens arrived — chatService
+          // is about to dispatch the non-streaming ``/query/ask`` request as a
+          // transparent fallback. Clear any leftover draft state (there
+          // shouldn't be any, but be defensive) and show a brief indicator so
+          // the user understands why the live cursor stopped. The non-streamed
+          // response will resolve the awaited promise normally and ``load``
+          // below will paint the canonical message with citations.
+          cancelDraftFlush();
+          streamingDraftRef.current = "";
+          setStreamingDraft(null);
+          setSendPhase("Streaming hiccup — finishing without live tokens…");
+        },
       );
       setQuery("");
       invalidateChatsList();
-      await load();
+      // Silent refresh: hydrates citations / metadata onto the streamed message
+      // without showing the "Loading chat…" overlay between turns.
+      await load("refresh");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to send query.");
+      // Aborts are intentional (unmount / navigation) and not user errors.
+      const aborted =
+        (err instanceof DOMException && err.name === "AbortError") ||
+        (err instanceof Error && err.name === "AbortError");
+      if (!aborted) {
+        setError(err instanceof Error ? err.message : "Failed to send query.");
+      }
     } finally {
       // Clearing in this order avoids a frame where the optimistic pair
       // disappears before the canonical messages from ``load()`` paint:
@@ -277,6 +369,9 @@ export default function ChatRoomPage() {
       setStreamingDraft(null);
       setSending(false);
       setSendPhase(null);
+      if (inflightAbortRef.current === controller) {
+        inflightAbortRef.current = null;
+      }
     }
   };
 
