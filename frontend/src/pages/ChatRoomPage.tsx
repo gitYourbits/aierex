@@ -150,6 +150,13 @@ export default function ChatRoomPage() {
   const inflightAbortRef = useRef<AbortController | null>(null);
   const lastTurnRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useScrollbarReveal<HTMLDivElement>();
+  // Tracks whether the user is currently parked near the bottom of the
+  // scrollport. We use it to decide whether to auto-follow live streaming
+  // tokens: yanking the viewport while someone has scrolled up to re-read an
+  // earlier part of the conversation is a classic chat-UX regression. The
+  // 80px threshold gives us a small "close enough" zone so a single mouse
+  // wheel tick or rubber-band scroll doesn't disable auto-follow.
+  const userAtBottomRef = useRef(true);
 
   /** Cancel any pending coalesced flush so unmount / reset is race-free. */
   const cancelDraftFlush = () => {
@@ -230,11 +237,72 @@ export default function ChatRoomPage() {
     void load("initial");
   }, [chat_id]);
 
+  /**
+   * Keep ``userAtBottomRef`` in sync with where the user is currently parked
+   * inside the messages scrollport. Used by the streaming auto-follow effect
+   * below so we don't fight the user's scroll if they've moved up to re-read
+   * older turns.
+   */
+  useEffect(() => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const handleScroll = () => {
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      userAtBottomRef.current = distanceFromBottom < 80;
+    };
+    // Seed the initial value (mount races: scroll fires only on user input).
+    handleScroll();
+    el.addEventListener("scroll", handleScroll, { passive: true });
+    return () => el.removeEventListener("scroll", handleScroll);
+    // ``messagesContainerRef`` is a stable ref object; safe to omit from deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /** Align the end of the latest turn with the bottom of the scrollport, without smooth-scrolling on every update. */
   useLayoutEffect(() => {
     if (messages.length === 0) return;
     lastTurnRef.current?.scrollIntoView({ block: "end", behavior: "auto" });
+    // Reaching here means messages just changed — server canonical state. If
+    // the user wasn't actively reading older content, snap them flush to the
+    // bottom and reset the auto-follow gate.
+    userAtBottomRef.current = true;
   }, [messages]);
+
+  /**
+   * Force-scroll to the bottom the instant the user hits send. This makes
+   * the optimistic user bubble + "Sending…" indicator visible without
+   * requiring a manual scroll, which is the standard chat behaviour the user
+   * expects from Slack / ChatGPT / WhatsApp etc. We override
+   * ``userAtBottomRef`` because pressing send is an explicit "I want to see
+   * what happens next" intent regardless of where they were scrolled.
+   */
+  useLayoutEffect(() => {
+    if (!pendingUserMessage) return;
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    userAtBottomRef.current = true;
+    // ``messagesContainerRef`` is a stable ref object created once via
+    // ``useScrollbarReveal``; it never re-fires this effect.
+  }, [pendingUserMessage, messagesContainerRef]);
+
+  /**
+   * Auto-follow the live streaming draft while it grows — but only if the
+   * user is currently near the bottom. The rAF coalescer in ``onDelta``
+   * already caps these updates at one per frame so this listener fires at
+   * most ~60Hz; setting ``scrollTop`` is a cheap layout-only mutation. We
+   * deliberately don't snap when the user has scrolled up: that's the
+   * "let me read older context while the answer streams" affordance.
+   */
+  useLayoutEffect(() => {
+    if (streamingDraft === null) return;
+    if (!userAtBottomRef.current) return;
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    // ``messagesContainerRef`` is a stable ref object created once via
+    // ``useScrollbarReveal``; it never re-fires this effect.
+  }, [streamingDraft, messagesContainerRef]);
 
   useEffect(() => {
     if (!chat?.chat_id || !query.trim()) {
