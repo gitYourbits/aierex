@@ -26,7 +26,14 @@ export function PublicSiteFooter({ variant = "solid", landingExtras = false }: P
 
   return (
     <footer className={shell}>
-      <div className={cn("mx-auto grid w-full min-w-0 max-w-6xl grid-cols-2 gap-8 px-3 py-10 md:grid-cols-4 sm:px-4", bodyClass)}>
+      {/*
+        Mobile-first: ~py-7 / gap-6 on small screens so the public footer doesn't
+        visually crowd content above it on phones; expands to py-10 / gap-8 from
+        sm: upward (matches the original marketing footer rhythm). Bottom padding
+        respects iOS safe-area so the last link / link row is never obscured by
+        the home indicator.
+      */}
+      <div className={cn("mx-auto grid w-full min-w-0 max-w-6xl grid-cols-2 gap-x-5 gap-y-6 px-3 py-7 sm:gap-x-8 sm:gap-y-8 sm:px-4 sm:py-10 md:grid-cols-4 pb-[max(env(safe-area-inset-bottom),1.75rem)]", bodyClass)}>
         <div className="space-y-2 col-span-2 md:col-span-1">
           <p className={titleClass}>{PLATFORM_NAME}</p>
           <p className="text-muted-foreground">

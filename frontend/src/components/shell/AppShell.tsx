@@ -76,12 +76,19 @@ export function AppShell() {
                       </div>
                     ) : (
                       <div className="flex min-h-full flex-col">
-                        <div
-                          className={cn(
-                            "flex-1 min-w-0",
-                            isChatLayout && "min-h-0 flex flex-col",
-                          )}
-                        >
+                        {/*
+                          Page content wrapper. ``flex-1 min-w-0`` keeps it
+                          flowing in the column and lets the next sibling
+                          (footer) sit below. We deliberately do NOT add
+                          ``min-h-0`` here: that would let this wrapper
+                          collapse below its natural content height on short
+                          mobile viewports, causing tall page content to
+                          overflow visibly under the footer's backdrop-blur
+                          stacking context. Chat room detail (which needs an
+                          internal flex column for its message scroller) is
+                          handled in the branch above and never reaches here.
+                        */}
+                        <div className="flex-1 min-w-0">
                           <Outlet />
                         </div>
                         <AuthenticatedFooter />

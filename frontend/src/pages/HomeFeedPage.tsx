@@ -29,6 +29,7 @@ import {
   ThumbsUp,
   ThumbsDown,
   MapPin,
+  MessageCircleMore,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,12 @@ function formatDate(s: string | undefined) {
   if (!s) return "";
   const d = new Date(s);
   return d.toLocaleDateString("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).replace(/-/g, "-");
+}
+
+function openConsultPrompt() {
+  window.alert(
+    "You can consult the publishers in-person if their work available on the platform isn't enough to get your answers. The feature is coming soon...",
+  );
 }
 
 function activityIconForType(type: ActivityItem["type"]) {
@@ -583,51 +590,65 @@ export default function HomeFeedPage() {
             ) : (
               <>
             {filteredAuthors.map((a) => (
-              <button
+              <div
                 key={a.author_id}
-                type="button"
-                onClick={() => navigate(`/public/authors/${a.author_id}`)}
                 className="w-full rounded-xl border bg-card p-4 sm:p-5 text-left shadow-sm hover:border-primary/40 hover:bg-primary/5 transition-colors flex gap-4 items-start"
               >
-                <div className="h-14 w-14 shrink-0 rounded-full border-2 border-border/70 bg-card ring-2 ring-background shadow-sm">
-                  <AvatarOrInitial imageUrl={a.avatar_url} name={a.name || "Publisher"} className="h-14 w-14" />
-                </div>
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Publisher site</p>
-                      <p className="font-medium text-foreground text-[15px]">{a.name}</p>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/public/authors/${a.author_id}`)}
+                  className="flex min-w-0 flex-1 gap-4 items-start text-left"
+                >
+                  <div className="h-14 w-14 shrink-0 rounded-full border-2 border-border/70 bg-card ring-2 ring-background shadow-sm">
+                    <AvatarOrInitial imageUrl={a.avatar_url} name={a.name || "Publisher"} className="h-14 w-14" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Publisher site</p>
+                        <p className="font-medium text-foreground text-[15px]">{a.name}</p>
+                      </div>
+                      <TrustBadge tier={a.trust_tier} size="sm" className="shrink-0" />
                     </div>
-                    <TrustBadge tier={a.trust_tier} size="sm" className="shrink-0" />
+                    <AuthorReputationSubline score={a.trust_score} />
+                    {a.bio ? (
+                      <p className="text-xs text-muted-foreground line-clamp-3 leading-relaxed border-l-2 border-primary/25 pl-2">
+                        {a.bio}
+                      </p>
+                    ) : null}
+                    {a.location ? (
+                      <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                        <MapPin className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden />
+                        <span className="line-clamp-1">{a.location}</span>
+                      </p>
+                    ) : null}
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      <span>
+                        {(a.desk_count ?? 0)} public {(a.desk_count ?? 0) === 1 ? "desk" : "desks"}
+                      </span>
+                      <span>
+                        {a.doc_count ?? 0} docs indexed
+                      </span>
+                      <span>Primary focus · {a.domain || "General"}</span>
+                      {a.last_active ? <span>Last desk activity {formatDate(a.last_active)}</span> : null}
+                      {a.created_at ? <span>Member since {formatDate(a.created_at)}</span> : null}
+                    </div>
                   </div>
-                  <AuthorReputationSubline score={a.trust_score} />
-                  {a.bio ? (
-                    <p className="text-xs text-muted-foreground line-clamp-3 leading-relaxed border-l-2 border-primary/25 pl-2">
-                      {a.bio}
-                    </p>
-                  ) : null}
-                  {a.location ? (
-                    <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden />
-                      <span className="line-clamp-1">{a.location}</span>
-                    </p>
-                  ) : null}
-                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    <span>
-                      {(a.desk_count ?? 0)} public {(a.desk_count ?? 0) === 1 ? "desk" : "desks"}
-                    </span>
-                    <span>
-                      {a.doc_count ?? 0} docs indexed
-                    </span>
-                    <span>Primary focus · {a.domain || "General"}</span>
-                    {a.last_active ? <span>Last desk activity {formatDate(a.last_active)}</span> : null}
-                    {a.created_at ? <span>Member since {formatDate(a.created_at)}</span> : null}
-                  </div>
-                </div>
-                <div className="shrink-0 self-center pt-1">
+                </button>
+                <div className="shrink-0 self-center flex items-center gap-2 pt-1">
                   <Users className="h-4 w-4 text-muted-foreground" aria-hidden />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 border-blue-400/45 bg-blue-500/10 text-blue-700 hover:bg-blue-500/15 hover:text-blue-800 dark:border-emerald-400/45 dark:bg-emerald-500/12 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200"
+                    onClick={openConsultPrompt}
+                  >
+                    <MessageCircleMore className="h-4 w-4" />
+                    Consult
+                  </Button>
                 </div>
-              </button>
+              </div>
             ))}
             {filteredAuthors.length === 0 && (
               <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">

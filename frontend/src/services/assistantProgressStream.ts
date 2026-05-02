@@ -10,6 +10,25 @@ export type StreamProgressPayload = {
   ts?: string;
 };
 
+/**
+ * Callbacks for the optional token-level streaming surface the core KB chat
+ * exposes via ``/api/query/ask/stream``.
+ *
+ * - ``onDelta`` is invoked once per incremental text chunk emitted by the
+ *   synthesizer. Append the chunk to whatever draft buffer your UI is showing.
+ * - ``onDeltaReset`` is invoked when the synthesizer is about to retry and the
+ *   prior attempt had already forwarded text. The consumer must discard its
+ *   draft buffer before the next ``onDelta`` arrives — otherwise text from the
+ *   failed attempt and the retry will overlap on screen.
+ *
+ * Both are optional. Callers that don't pass them keep working exactly as
+ * before: the final payload still arrives in the ``result`` event.
+ */
+export type StreamDeltaCallbacks = {
+  onDelta?: (text: string) => void;
+  onDeltaReset?: () => void;
+};
+
 function authHeaders(): Record<string, string> {
   const token = localStorage.getItem(AUTH_TOKEN_KEY);
   const tenantId = localStorage.getItem(TENANT_KEY);
@@ -24,6 +43,7 @@ async function readSseQueryStream(
   path: string,
   body: Record<string, unknown>,
   onProgress: (e: StreamProgressPayload) => void,
+  deltaCallbacks?: StreamDeltaCallbacks,
 ): Promise<QueryResponse> {
   const res = await fetch(`${API_BASE}${path}`, {
     method: "POST",
@@ -49,6 +69,17 @@ async function readSseQueryStream(
   const decoder = new TextDecoder();
   let buffer = "";
   let result: QueryResponse | null = null;
+  const safeCall = <T extends unknown[]>(fn: ((...args: T) => void) | undefined, ...args: T) => {
+    if (!fn) return;
+    try {
+      fn(...args);
+    } catch (err) {
+      // A consumer error must never tear down the stream — surface to the
+      // console and keep reading. The final ``result`` event will still
+      // resolve the promise correctly.
+      console.warn("stream consumer threw", err);
+    }
+  };
   for (;;) {
     const { done, value } = await reader.read();
     if (done) {
@@ -69,12 +100,19 @@ async function readSseQueryStream(
       }
       const t = String(obj.type || "");
       if (t === "progress") {
-        onProgress({
+        safeCall(onProgress, {
           type: "progress",
           stage: String(obj.stage ?? ""),
           message: String(obj.message ?? ""),
           ts: obj.ts != null ? String(obj.ts) : undefined,
         });
+      } else if (t === "delta") {
+        const text = typeof obj.text === "string" ? obj.text : "";
+        if (text) {
+          safeCall(deltaCallbacks?.onDelta, text);
+        }
+      } else if (t === "delta_reset") {
+        safeCall(deltaCallbacks?.onDeltaReset);
       } else if (t === "error") {
         throw new Error(String(obj.message || "Stream error"));
       } else if (t === "result") {
@@ -88,10 +126,18 @@ async function readSseQueryStream(
   return result;
 }
 
-/** KB core assistant — same auth and body shape as ``POST /query/ask``. */
+/**
+ * KB core assistant — same auth and body shape as ``POST /query/ask``.
+ *
+ * Backwards compatible: callers that pass only ``onProgress`` keep working
+ * exactly as before. Callers that pass ``deltaCallbacks`` additionally receive
+ * incremental synthesizer text via ``onDelta`` (and ``onDeltaReset`` when the
+ * synthesizer retries mid-stream), enabling token-level UI rendering.
+ */
 export async function streamCoreQueryAsk(
   payload: { query: string; options?: QueryOptions; tenant_id?: string; chat_id?: string },
   onProgress: (e: StreamProgressPayload) => void,
+  deltaCallbacks?: StreamDeltaCallbacks,
 ): Promise<QueryResponse> {
   return readSseQueryStream(
     "/query/ask/stream",
@@ -102,6 +148,7 @@ export async function streamCoreQueryAsk(
       chat_id: payload.chat_id,
     },
     onProgress,
+    deltaCallbacks,
   );
 }
 

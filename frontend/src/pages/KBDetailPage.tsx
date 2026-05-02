@@ -28,7 +28,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, Heart, Bookmark, ThumbsUp, ThumbsDown, ChevronRight, Trash2, Info } from "lucide-react";
+import { ArrowLeft, Upload, FileText, Clock, CheckCircle, AlertCircle, Loader2, TrendingUp, TrendingDown, Plus, Heart, Bookmark, ThumbsUp, ThumbsDown, ChevronRight, Trash2, Info, MessageCircleMore } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { resolveMediaUrl } from "@/utils/mediaUrl";
 
@@ -58,6 +58,12 @@ function documentListSnippet(doc: KBDocument): string {
   const raw = (doc.summary || doc.description || "").trim();
   if (!raw) return "";
   return raw.length > 220 ? `${raw.slice(0, 217)}…` : raw;
+}
+
+function openConsultPrompt() {
+  window.alert(
+    "You can consult the publishers in-person if their work available on the platform isn't enough to get your answers. The feature is coming soon...",
+  );
 }
 
 /** Document rows still waiting on async worker or in-flight indexing. */
@@ -993,15 +999,31 @@ export default function KBDetailPage() {
         <TabsContent value="authors" className="mt-4">
           <div className="space-y-2">
             {authors.map((author) => (
-              <div key={author.author_id} className="flex items-center gap-4 rounded-lg border bg-card p-4">
-                <div className="w-9 h-9 rounded-full bg-gradient-primary flex items-center justify-center shrink-0">
-                  <span className="text-sm font-medium text-white">{author.name[0]}</span>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium">{author.name}</p>
-                  <AuthorReputationSubline score={author.trust_score} className="mt-1" />
-                  <p className="text-xs text-muted-foreground mt-1">{author.domain} · {author.doc_count} docs</p>
-                </div>
+              <div key={author.author_id} className="flex items-center gap-3 rounded-lg border bg-card p-4">
+                <button
+                  type="button"
+                  onClick={() => navigate(`/public/authors/${author.author_id}`)}
+                  className="flex min-w-0 flex-1 items-center gap-4 text-left"
+                >
+                  <div className="w-9 h-9 rounded-full bg-gradient-primary flex items-center justify-center shrink-0">
+                    <span className="text-sm font-medium text-white">{author.name[0]}</span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium">{author.name}</p>
+                    <AuthorReputationSubline score={author.trust_score} className="mt-1" />
+                    <p className="text-xs text-muted-foreground mt-1">{author.domain} · {author.doc_count} docs</p>
+                  </div>
+                </button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0 gap-1.5 border-blue-400/45 bg-blue-500/10 text-blue-700 hover:bg-blue-500/15 hover:text-blue-800 dark:border-emerald-400/45 dark:bg-emerald-500/12 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200"
+                  onClick={openConsultPrompt}
+                >
+                  <MessageCircleMore className="h-4 w-4" />
+                  Consult
+                </Button>
               </div>
             ))}
           </div>

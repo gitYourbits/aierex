@@ -102,8 +102,46 @@ export default function ChatRoomPage() {
   const [billingBanner, setBillingBanner] = useState<{ title: string; detail: string } | null>(null);
   const [canSendByCredits, setCanSendByCredits] = useState(true);
   const [readinessLoading, setReadinessLoading] = useState(false);
+  // Optimistic user message shown immediately on send. Cleared after the
+  // canonical messages reload from the server in ``load()`` post-stream.
+  const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null);
+  // Live token-level draft of the assistant's reply. Populated by ``onDelta``
+  // events from ``/api/query/ask/stream``. Reset on ``onDeltaReset`` (issued by
+  // the backend between synthesizer retries) and cleared after ``load()``.
+  const [streamingDraft, setStreamingDraft] = useState<string | null>(null);
+  // Refs make the streaming callbacks order-stable across rapid React renders;
+  // every delta uses ``ref.current`` instead of a stale closure over state.
+  const streamingDraftRef = useRef<string>("");
+  // requestAnimationFrame coalescer for delta -> setState. Token streams from
+  // gpt-4.1-mini commonly fire 50-100 deltas/sec; pushing each one through
+  // ``setState`` causes wasted re-renders the browser would drop anyway. We
+  // accumulate into ``streamingDraftRef`` and flush state at most once per
+  // frame, which both lowers React work to ~60 renders/sec max and pauses
+  // automatically when the tab is hidden (rAF doesn't fire on hidden tabs).
+  const draftFlushFrameRef = useRef<number | null>(null);
   const lastTurnRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useScrollbarReveal<HTMLDivElement>();
+
+  /** Cancel any pending coalesced flush so unmount / reset is race-free. */
+  const cancelDraftFlush = () => {
+    if (draftFlushFrameRef.current !== null) {
+      cancelAnimationFrame(draftFlushFrameRef.current);
+      draftFlushFrameRef.current = null;
+    }
+  };
+
+  /** Schedule a single React update for the current accumulated draft. */
+  const scheduleDraftFlush = () => {
+    if (draftFlushFrameRef.current !== null) return;
+    draftFlushFrameRef.current = requestAnimationFrame(() => {
+      draftFlushFrameRef.current = null;
+      setStreamingDraft(streamingDraftRef.current);
+    });
+  };
+
+  // Tear down any in-flight rAF when the component unmounts mid-stream so we
+  // don't try to setState on an unmounted component.
+  useEffect(() => () => cancelDraftFlush(), []);
 
   const load = async () => {
     if (!chat_id) return;
@@ -181,13 +219,18 @@ export default function ChatRoomPage() {
   const sendQuery = async () => {
     if (!chat || !query.trim() || sending) return;
     if (!canSendByCredits) return;
+    const trimmedQuery = query.trim();
     setSending(true);
     setSendPhase(null);
     setError(null);
+    setPendingUserMessage(trimmedQuery);
+    streamingDraftRef.current = "";
+    cancelDraftFlush();
+    setStreamingDraft(null);
     try {
       await chatService.askInChatStream(
         chat.chat_id,
-        query.trim(),
+        trimmedQuery,
         {
           tone: "expert",
           opposing_views: false,
@@ -197,6 +240,25 @@ export default function ChatRoomPage() {
           scope_doc_ids: chat.doc_scope === "specific" ? chat.doc_ids ?? [] : undefined,
         },
         (ev) => setSendPhase(ev.message),
+        {
+          onDelta: (text) => {
+            // Append into the ref synchronously (no order risk on rapid
+            // deltas) and coalesce the React state update via rAF.
+            streamingDraftRef.current = streamingDraftRef.current + text;
+            scheduleDraftFlush();
+            // Once the model is producing tokens, the phase indicator becomes
+            // noisy; clear it so the user's eye lands on the streaming text.
+            setSendPhase(null);
+          },
+          onDeltaReset: () => {
+            // The synthesizer is retrying after a partial-stream failure —
+            // discard everything we accumulated for the failed attempt before
+            // the next deltas start arriving.
+            cancelDraftFlush();
+            streamingDraftRef.current = "";
+            setStreamingDraft("");
+          },
+        },
       );
       setQuery("");
       invalidateChatsList();
@@ -204,6 +266,15 @@ export default function ChatRoomPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send query.");
     } finally {
+      // Clearing in this order avoids a frame where the optimistic pair
+      // disappears before the canonical messages from ``load()`` paint:
+      // (1) ``load()`` already populated ``messages``; (2) we then drop the
+      // optimistic placeholders and any pending flush that didn't run. React
+      // batches these in the same tick so there's no flicker.
+      cancelDraftFlush();
+      setPendingUserMessage(null);
+      streamingDraftRef.current = "";
+      setStreamingDraft(null);
       setSending(false);
       setSendPhase(null);
     }
@@ -309,48 +380,90 @@ export default function ChatRoomPage() {
         className="min-h-0 flex-1 overflow-y-auto scrollbar-reveal"
       >
         <div className="mx-auto w-full max-w-5xl space-y-4 px-4 pb-4 pt-2 sm:px-6">
-          {messages.length === 0 ? (
+          {messages.length === 0 && !pendingUserMessage && !streamingDraft ? (
             <div className="rounded-xl border border-dashed bg-muted/30 p-8 text-center">
               <MessageSquare className="h-10 w-10 mx-auto text-muted-foreground/60 mb-2" />
               <p className="text-sm text-muted-foreground">No messages yet.</p>
               <p className="text-xs text-muted-foreground mt-1">Ask a question below to get started.</p>
             </div>
           ) : (
-            messages.map((message, idx) => (
-              <div
-                key={message.message_id}
-                ref={idx === messages.length - 1 ? lastTurnRef : undefined}
-                className={cn(
-                  "flex flex-col gap-1",
-                  message.role === "user" ? "items-end" : "items-start",
-                )}
-              >
-                <div
-                  className={cn(
-                    "rounded-2xl px-4 py-3 max-w-[92%] shadow-sm",
-                    message.role === "user"
-                      ? "bg-primary text-primary-foreground rounded-br-md"
-                      : "bg-transparent border-0 shadow-none rounded-none px-0 py-0",
-                  )}
-                >
-                  <p className="text-xs font-medium opacity-80 mb-0.5">
-                    {message.role === "user" ? "You" : "Assistant"}
-                  </p>
-                  {message.role === "user" ? (
-                    <p className="text-sm whitespace-pre-wrap break-words">{message.content}</p>
-                  ) : (
-                    <ChatAssistantTurn
-                      message={message}
-                      navigate={navigate}
-                      onOpenDiscussion={() => createThreadFromMessage(message)}
-                    />
-                  )}
+            <>
+              {messages.map((message, idx) => {
+                const isLastCanonical = idx === messages.length - 1;
+                // Anchor the bottom-of-scrollport ref to the streaming pair when
+                // it's painted; otherwise pin to the last canonical turn.
+                const isAnchorTarget =
+                  isLastCanonical && !pendingUserMessage && !streamingDraft;
+                return (
+                  <div
+                    key={message.message_id}
+                    ref={isAnchorTarget ? lastTurnRef : undefined}
+                    className={cn(
+                      "flex flex-col gap-1",
+                      message.role === "user" ? "items-end" : "items-start",
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "rounded-2xl px-4 py-3 max-w-[92%] shadow-sm",
+                        message.role === "user"
+                          ? "bg-primary text-primary-foreground rounded-br-md"
+                          : "bg-transparent border-0 shadow-none rounded-none px-0 py-0",
+                      )}
+                    >
+                      <p className="text-xs font-medium opacity-80 mb-0.5">
+                        {message.role === "user" ? "You" : "Assistant"}
+                      </p>
+                      {message.role === "user" ? (
+                        <p className="text-sm whitespace-pre-wrap break-words">{message.content}</p>
+                      ) : (
+                        <ChatAssistantTurn
+                          message={message}
+                          navigate={navigate}
+                          onOpenDiscussion={() => createThreadFromMessage(message)}
+                        />
+                      )}
+                    </div>
+                    <span className="text-[10px] text-muted-foreground px-1">
+                      {formatMessageTime(message.created_at)}
+                    </span>
+                  </div>
+                );
+              })}
+              {pendingUserMessage ? (
+                <div className="flex flex-col gap-1 items-end">
+                  <div className="rounded-2xl px-4 py-3 max-w-[92%] shadow-sm bg-primary text-primary-foreground rounded-br-md">
+                    <p className="text-xs font-medium opacity-80 mb-0.5">You</p>
+                    <p className="text-sm whitespace-pre-wrap break-words">{pendingUserMessage}</p>
+                  </div>
+                  <span className="text-[10px] text-muted-foreground/70 px-1">Sending…</span>
                 </div>
-                <span className="text-[10px] text-muted-foreground px-1">
-                  {formatMessageTime(message.created_at)}
-                </span>
-              </div>
-            ))
+              ) : null}
+              {streamingDraft !== null ? (
+                <div
+                  ref={lastTurnRef}
+                  className="flex flex-col gap-1 items-start"
+                  aria-live="polite"
+                  aria-atomic="false"
+                >
+                  <div className="rounded-2xl max-w-[92%] bg-transparent border-0 shadow-none rounded-none px-0 py-0">
+                    <p className="text-xs font-medium opacity-80 mb-0.5">Assistant</p>
+                    {streamingDraft.length > 0 ? (
+                      <AssistantMarkdown
+                        content={streamingDraft}
+                        className="text-[13px] leading-[1.65] [&_p]:my-2 [&_ul]:my-2 [&_ol]:my-2 [&_li]:my-1.5 [&_blockquote]:my-2"
+                      />
+                    ) : (
+                      <p className="text-sm text-muted-foreground italic">Thinking…</p>
+                    )}
+                    <span
+                      className="ml-1 inline-block w-1.5 h-3.5 align-middle bg-foreground/60 animate-pulse"
+                      aria-hidden
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       </div>

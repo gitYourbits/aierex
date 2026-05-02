@@ -1,5 +1,5 @@
 import type { ChatMessage, ChatRoom, QueryOptions, QueryResponse } from "@/types";
-import type { StreamProgressPayload } from "@/services/assistantProgressStream";
+import type { StreamDeltaCallbacks, StreamProgressPayload } from "@/services/assistantProgressStream";
 import { streamCoreQueryAsk } from "@/services/assistantProgressStream";
 import { apiClient } from "./apiClient";
 
@@ -43,11 +43,20 @@ export const chatService = {
       options: options ?? {},
     });
   },
+  /**
+   * Send a chat message with progress streaming. Pass ``deltaCallbacks`` to
+   * additionally receive incremental synthesizer text for token-level UI
+   * rendering. The promise still resolves with the full ``QueryResponse``
+   * (citations, evidence, metadata) when the server emits the final ``result``
+   * event — deltas are an in-flight UX feature, not a substitute for the
+   * authoritative payload.
+   */
   askInChatStream: async (
     chatId: string,
     query: string,
     options: QueryOptions | undefined,
     onProgress: (e: StreamProgressPayload) => void,
+    deltaCallbacks?: StreamDeltaCallbacks,
   ): Promise<QueryResponse> => {
     ensureBackend();
     return streamCoreQueryAsk(
@@ -57,6 +66,7 @@ export const chatService = {
         chat_id: chatId,
       },
       onProgress,
+      deltaCallbacks,
     );
   },
 };

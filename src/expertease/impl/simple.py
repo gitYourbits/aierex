@@ -1854,10 +1854,16 @@ class SimpleAnalysis(AnalysisOrchestrator):
             combined = " ".join(item.content for item in result.bundle.evidence[:1])
         if plan.constraints.get("step_by_step"):
             combined = self._format_steps(result.bundle)
-        if plan.constraints.get("beginner_level"):
-            combined = f"Beginner-friendly: {combined}"
+        # Level prefixes are mutually exclusive: when both are inferred (rare
+        # but possible — e.g. one detector hits "uncertain" -> beginner and
+        # another later hits "expert"), prefer the more specific "expert" hint
+        # so the user gets a single coherent prefix instead of stacked ones
+        # ("Expert-level detail: Beginner-friendly: ..."). Either branch on its
+        # own continues to behave exactly as before.
         if plan.constraints.get("expert_level"):
             combined = f"Expert-level detail: {combined}"
+        elif plan.constraints.get("beginner_level"):
+            combined = f"Beginner-friendly: {combined}"
         provenance = result.bundle.metadata.get("provenance", {})
         author_note = ""
         if provenance.get("authors"):

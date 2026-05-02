@@ -59,6 +59,56 @@ class QueryRefinementResult:
     api_usage: Optional[Dict[str, Any]] = None
 
 
+# Cues that mean the user is rejecting / pivoting away from the prior assistant
+# topic. On these turns the refiner must not "expand" the message against the
+# last assistant reply (that's the very thing the user is trying to escape from)
+# — we just hand the raw message through and tag the metadata so synthesis can
+# react accordingly. Patterns are anchored at message start to avoid catching
+# substrings inside unrelated wording.
+_REDIRECT_PATTERN = re.compile(
+    r"^\s*("
+    r"no\b|not\b|nope\b|nah\b|stop\b|wait\b|hold on\b|"
+    r"i\s*did\s*n[o']?t\s*(ask|mean|want|say|request)|"
+    r"i\s*meant\b|i\s*was\s*(asking|saying)\b|"
+    r"that'?s\s*not\b|that\s*was\s*n[o']?t\b|"
+    r"you\s*(?:'?re|are)\s*wrong\b|you\s*misunderstood\b|"
+    r"why\s*(did|are)\s*you\b|why\s*would\s*you\b|"
+    r"forget\s*(that|it|this)\b|never\s*mind\b|"
+    r"different\s*(question|topic|thing)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+# Heuristic markers that the previous assistant message was the deterministic
+# "raw evidence" fallback (see ``_synthesize_with_openai`` and
+# ``SimpleAnalysis.evaluate``). We strip those out before showing them to the
+# refiner so a single bad turn doesn't poison the next turn's rewrite.
+_RAW_DUMP_MARKERS = ("Beginner-friendly:", "Expert-level detail:")
+
+
+def detect_redirect_intent(message: str) -> bool:
+    """Return True when the user message is a rejection / topic pivot cue.
+
+    Stays conservative: only fires when the cue appears at message start, so
+    "I didn't ask for X" matches but "you can ask X" does not.
+    """
+    text = (message or "").strip()
+    if not text:
+        return False
+    return bool(_REDIRECT_PATTERN.search(text))
+
+
+def _sanitise_last_assistant_for_refiner(text: str) -> str:
+    raw = (text or "").strip()
+    if not raw:
+        return ""
+    if any(raw.startswith(m) for m in _RAW_DUMP_MARKERS):
+        # Replace the dump with a neutral marker so the refiner doesn't anchor
+        # the next refined query to whatever happened to be in the chunks.
+        return "(previous reply was a degraded answer; treat as low-signal context)"
+    return raw
+
+
 def _env_enabled() -> bool:
     """
     Refinement is on by default when an OpenAI key is configured (stateless, one call per ask).
@@ -102,16 +152,40 @@ def refine_query_for_retrieval(
 ) -> QueryRefinementResult:
     """
     Produce a retrieval-optimized query string. Falls back to ``current_user_message`` if disabled or on error.
+
+    Special cases handled here so the rest of the pipeline can stay simple:
+
+    - **Redirect / negation turns** ("no, I didn't ask for that", "I meant…"):
+      we never expand the message against the previous assistant reply (that
+      reply is precisely what the user is rejecting). Returning the raw
+      message preserves retrieval intent and lets synthesis handle the redirect
+      explicitly.
+    - **Degraded-answer poisoning**: when the last assistant message is the
+      deterministic raw-evidence fallback, we sanitise it before passing to
+      the LLM refiner so a single bad turn doesn't anchor every subsequent
+      refined query to the wrong topic.
     """
     base = (current_user_message or "").strip()
     if not base:
         return QueryRefinementResult(refined_query="", used_llm=False, model="xpert-core", skipped_reason="empty_query", api_usage=None)
 
+    if detect_redirect_intent(base):
+        # Don't let the refiner re-anchor the user's escape attempt against the
+        # very topic they're trying to leave. Caller will read ``skipped_reason``
+        # and propagate ``redirect_detected`` into synthesis.
+        return QueryRefinementResult(
+            refined_query=base,
+            used_llm=False,
+            model="xpert-core",
+            skipped_reason="redirect_detected",
+            api_usage=None,
+        )
+
     if not force and not _env_enabled():
         return QueryRefinementResult(refined_query=base, used_llm=False, model="xpert-core", skipped_reason="disabled", api_usage=None)
 
     lu = (last_user_message or "").strip()[:4000]
-    la = (last_assistant_message or "").strip()[:6000]
+    la = _sanitise_last_assistant_for_refiner(last_assistant_message)[:6000]
 
     prompt = f"""You are the aierex **query refinement** step (internal only). Your output is consumed by
 search/indexing code — not shown to the user.

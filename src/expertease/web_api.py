@@ -80,9 +80,15 @@ from expertease.core.prompt_contracts import (
     build_citation_marker_synthesis_instruction,
     build_core_kb_chat_synthesis_policy_block,
     build_memory_prompt_block,
+    build_platform_nomenclature_block,
     build_router_synthesis_instruction,
 )
-from expertease.core.query_refinement import last_turn_pair_from_messages, refine_query_for_retrieval
+from expertease.core.query_refinement import (
+    detect_redirect_intent,
+    last_turn_pair_from_messages,
+    refine_query_for_retrieval,
+)
+from expertease.assistants.openai_client import openai_responses_text_streamed
 from expertease.memory import MemoryManager, TurnPair
 from expertease.memory.detectors import classify_cross_chat_with_llm, detect_cross_chat_reference
 from expertease.public_guide import get_public_guide_context, public_guide_answer
@@ -142,6 +148,27 @@ _QUERY_ASK_PROGRESS_EMIT: contextvars.ContextVar[Optional[Callable[[Dict[str, An
     "_QUERY_ASK_PROGRESS_EMIT", default=None
 )
 
+# Token-level streaming hook for the core KB chat synthesizer.
+#
+# Set inside the SSE worker thread by ``/api/query/ask/stream``. When non-None,
+# ``_synthesize_with_openai`` forwards each incremental text delta from the
+# OpenAI Responses streaming API so the frontend can render the answer as it
+# arrives. The existing ``progress`` and ``result`` events are unchanged; clients
+# that don't subscribe to the new ``delta`` event simply ignore it. The blocking
+# ``/api/query/ask`` path never sets this var, so non-streaming consumers see
+# exactly the same response shape they always did.
+_QUERY_ASK_DELTA_EMIT: contextvars.ContextVar[Optional[Callable[[str], None]]] = contextvars.ContextVar(
+    "_QUERY_ASK_DELTA_EMIT", default=None
+)
+
+# Companion to ``_QUERY_ASK_DELTA_EMIT``: invoked by the streaming OpenAI client
+# **between** retry attempts when the prior attempt had already forwarded
+# deltas. Tells the SSE consumer to discard whatever it accumulated so the
+# retry's tokens start cleanly (no duplicate / overlapping text on screen).
+_QUERY_ASK_DELTA_RESET: contextvars.ContextVar[Optional[Callable[[], None]]] = contextvars.ContextVar(
+    "_QUERY_ASK_DELTA_RESET", default=None
+)
+
 
 def _emit_core_query_progress(*, assistant_mode: str, stage: str, message: str, **extra: Any) -> None:
     """Ephemeral UX only: no persistence. Active when ``/api/query/ask/stream`` sets the context var."""
@@ -155,6 +182,39 @@ def _emit_core_query_progress(*, assistant_mode: str, stage: str, message: str, 
         cb(payload)
     except Exception:
         logger.exception("core query progress emit failed")
+
+
+def _emit_core_query_delta(text: str) -> None:
+    """Forward a synthesizer text delta to the active SSE stream, if one is set.
+
+    Always safe to call: returns silently when no stream is attached or the
+    delta is empty. Errors in the consumer are logged but never propagated so
+    a flaky receiver can't break synthesis itself.
+    """
+    if not text:
+        return
+    cb = _QUERY_ASK_DELTA_EMIT.get()
+    if cb is None:
+        return
+    try:
+        cb(text)
+    except Exception:
+        logger.exception("core query delta emit failed")
+
+
+def _emit_core_query_delta_reset() -> None:
+    """Tell the active SSE consumer to discard previously forwarded deltas.
+
+    Used between OpenAI retry attempts when the prior attempt had already
+    forwarded text. Safe to call when no stream is attached.
+    """
+    cb = _QUERY_ASK_DELTA_RESET.get()
+    if cb is None:
+        return
+    try:
+        cb()
+    except Exception:
+        logger.exception("core query delta reset emit failed")
 
 
 def _env_true(name: str, default: bool = False) -> bool:
@@ -3359,6 +3419,65 @@ def _author_guide_response(
     }
 
 
+# Heuristic: deterministic-pipeline answers can include literal "Beginner-friendly:" /
+# "Expert-level detail:" prefixes that wrap raw evidence concatenations (see
+# ``SimpleAnalysis.evaluate`` in ``impl/simple.py``). Those are useful as an
+# *internal* ``fallback_answer`` for the LLM but must never reach end users
+# verbatim — they read as raw chunk dumps. We detect that shape so we can swap
+# it for a clean degraded message when LLM synthesis is unavailable.
+_RAW_DETERMINISTIC_PREFIXES = ("Beginner-friendly:", "Expert-level detail:")
+
+
+def _looks_like_raw_evidence_dump(answer: str) -> bool:
+    text = (answer or "").strip()
+    if not text:
+        return False
+    for prefix in _RAW_DETERMINISTIC_PREFIXES:
+        if text.startswith(prefix):
+            return True
+    # Long deterministic concatenations (no Markdown structure, very long, single
+    # paragraph) also tend to read as dumps even without a prefix.
+    if len(text) > 1400 and "\n\n" not in text:
+        return True
+    return False
+
+
+def _clean_degraded_answer() -> str:
+    """User-facing message when LLM synthesis is unavailable on a turn.
+
+    Stays short, conversational, and product-aware so it never looks like an
+    error page or a copy of retrieved chunks.
+    """
+    return (
+        "I'm having trouble drafting a clean reply for this turn — likely a momentary "
+        "model hiccup on my side. Could you try the same question again? I'll usually "
+        "come back with a proper answer on the next attempt."
+    )
+
+
+# Heuristic: skip the "Refined query" injection in the synthesis prompt when the
+# user's original message is already specific enough to drive synthesis on its
+# own. The refined query still drives retrieval upstream — this only governs
+# whether we *also* hand it to the synthesizer (where it has been observed to
+# lock the model into the refiner's interpretation on negation/redirect turns).
+def _user_message_is_specific(message: str) -> bool:
+    text = (message or "").strip()
+    if len(text) < 8:
+        return False
+    # Strip punctuation and split into rough word tokens.
+    tokens = [tok for tok in re.findall(r"[A-Za-z][A-Za-z\-']{2,}", text)]
+    # Filter common pronouns / fillers that don't carry retrieval intent.
+    fillers = {
+        "this", "that", "these", "those", "it", "its", "the", "a", "an", "and",
+        "or", "for", "with", "what", "why", "how", "ok", "okay", "yes", "no",
+        "yeah", "nope", "thanks", "please", "actually", "kinda", "sorta",
+    }
+    content_tokens = [tok for tok in tokens if tok.lower() not in fillers]
+    # ≥4 substantive words → treat as specific enough that the LLM doesn't need
+    # the refiner's interpretation handed to it as a second authoritative line.
+    return len(content_tokens) >= 4
+
+
 def _synthesize_with_openai(
     *,
     query: str,
@@ -3368,13 +3487,24 @@ def _synthesize_with_openai(
     router_route: Optional[str] = None,
     citation_excerpt_block: str = "",
     refined_query: Optional[str] = None,
+    redirect_detected: bool = False,
 ) -> Dict[str, Any]:
     api_key = (os.getenv("OPENAI_API_KEY") or os.getenv("EXPERTEASE_OPENAI_API_KEY") or "").strip()
     enabled = _env_true("EXPERTEASE_ENABLE_LLM_SYNTHESIS", default=False)
     if router_route in {"full_doc_summarize", "full_doc_rewrite", "doc_compare"} and api_key:
         enabled = True
+    # Common "synthesis didn't run" return path. We never expose the raw
+    # deterministic concatenation to the user — if ``fallback_answer`` looks
+    # like a chunk dump, swap to a clean degraded message instead.
     if not enabled or not api_key:
-        return {"answer": fallback_answer, "used": False, "model": "xpert-core", "usage": None}
+        safe_fallback = _clean_degraded_answer() if _looks_like_raw_evidence_dump(fallback_answer) else fallback_answer
+        return {
+            "answer": safe_fallback,
+            "used": False,
+            "model": "xpert-core",
+            "usage": None,
+            "telemetry": {"attempts": 0, "elapsed_ms": 0, "last_error": "synthesis_disabled"},
+        }
     model = os.getenv("EXPERTEASE_OPENAI_MODEL", "gpt-4.1-mini").strip() or "gpt-4.1-mini"
     evidence_lines = []
     for item in evidence_items[:8]:
@@ -3407,6 +3537,7 @@ def _synthesize_with_openai(
         "instead of a short summary. Keep short only when the user clearly asks for brevity.\n"
         "- Stay neutral and evidence-led; do not favor any person, organization, or viewpoint without support in "
         "the retrieved material. If multiple plausible interpretations exist, present them fairly.\n\n"
+        + build_platform_nomenclature_block()
         + (router_block or "")
         + citation_marker_block
         + build_core_kb_chat_synthesis_policy_block()
@@ -3415,17 +3546,34 @@ def _synthesize_with_openai(
         "evidence-backed content in the main answer; it is only a brief sign-off after the substantive reply.\n\n"
         f"User message: {query}\n\n"
     )
-    # If the upstream query refiner produced a normalized/expanded form of the
-    # user's message, hand it to the model alongside the original. This helps
-    # for vague or pronoun-heavy turns where the literal user message would be
-    # ambiguous on its own — the same refined query already drives retrieval,
-    # so feeding it to synthesis keeps both halves of the pipeline aligned.
-    refined = (refined_query or "").strip()
-    raw = (query or "").strip()
-    if refined and refined.casefold() != raw.casefold():
+    if redirect_detected:
+        # The user is rejecting / redirecting away from the prior assistant turn.
+        # Tell the model explicitly so it doesn't keep elaborating on the locked-in
+        # topic — and so it doesn't treat any leftover anchored content from the
+        # continuity block as authoritative on this turn.
         prompt += (
-            "Refined query (rewritten by the query refiner; treat as the same intent, "
-            "use it to disambiguate references and scope when the user message is vague):\n"
+            "Redirect signal (this turn): the user is rejecting or pivoting away from the previous "
+            "assistant topic. Do **not** continue the prior subject. Read the user message at face "
+            "value, ask one tight clarifying question if intent is unclear, and feel free to ignore "
+            "any topic anchoring that appears in the continuity block below.\n\n"
+        )
+    refined = (refined_query or "").strip()
+    raw_user = (query or "").strip()
+    # Only inject the refiner's rewrite when the original message is genuinely
+    # under-specified AND no redirect was detected. Otherwise the LLM gets
+    # locked into the refiner's interpretation and can't recover from a bad
+    # refinement (e.g. pronoun-anchored to a stale prior topic).
+    if (
+        refined
+        and refined.casefold() != raw_user.casefold()
+        and not redirect_detected
+        and not _user_message_is_specific(raw_user)
+    ):
+        prompt += (
+            "Refined query (internal retrieval rewrite — guidance only, NOT canonical intent):\n"
+            "Use it to disambiguate **only** if the user message is genuinely vague (e.g. pronouns, "
+            "\"go ahead\", continuation cues). If it conflicts with the user's literal message or with "
+            "the continuity block, prefer the user's message and ignore this rewrite.\n"
             f"{refined}\n\n"
         )
     prompt += (
@@ -3433,29 +3581,69 @@ def _synthesize_with_openai(
         "Excerpts from retrieved materials (grouped by citation id; use markers exactly as specified):\n"
         + excerpt_block
     )
-    payload = {"model": model, "input": prompt}
-    req = urllib_request.Request(
-        "https://api.openai.com/v1/responses",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
+    # Streaming call: per-chunk idle deadline + larger total budget + retry-once.
+    # The frontend SSE shape is unchanged for the response payload — we still
+    # return the assembled answer as a single string at the end of the call —
+    # but if a delta-emit callback is registered for this request (only set by
+    # ``/api/query/ask/stream`` workers), each incremental text fragment is
+    # forwarded to the SSE generator so the UI can render tokens as they
+    # arrive. ``/api/query/ask`` (non-streaming) never sets this hook.
+    idle_timeout_sec = float(os.getenv("EXPERTEASE_LLM_SYNTH_IDLE_TIMEOUT_SEC", "30") or "30")
+    total_timeout_sec = float(os.getenv("EXPERTEASE_LLM_SYNTH_TOTAL_TIMEOUT_SEC", "75") or "75")
+    max_attempts = int(os.getenv("EXPERTEASE_LLM_SYNTH_MAX_ATTEMPTS", "2") or "2")
+    delta_emitter = _QUERY_ASK_DELTA_EMIT.get()
+    reset_emitter = _QUERY_ASK_DELTA_RESET.get()
+    on_delta_cb: Optional[Callable[[str], None]]
+    on_reset_cb: Optional[Callable[[], None]]
+    if delta_emitter is not None:
+        # Capture the callable up-front so the closure doesn't pay a contextvar
+        # lookup per delta. The closure is intentionally tolerant of a None
+        # delta or downstream consumer error.
+        def on_delta_cb(delta: str) -> None:  # type: ignore[no-redef]
+            if not delta:
+                return
+            try:
+                delta_emitter(delta)
+            except Exception:
+                logger.exception("synthesis delta forward failed")
+    else:
+        on_delta_cb = None
+    if reset_emitter is not None:
+        def on_reset_cb() -> None:  # type: ignore[no-redef]
+            try:
+                reset_emitter()
+            except Exception:
+                logger.exception("synthesis delta reset forward failed")
+    else:
+        on_reset_cb = None
+    text, used, model_used, usage, telemetry = openai_responses_text_streamed(
+        prompt=prompt,
+        model=model,
+        idle_timeout_sec=max(5.0, idle_timeout_sec),
+        total_timeout_sec=max(15.0, total_timeout_sec),
+        max_attempts=max(1, max_attempts),
+        on_delta=on_delta_cb,
+        on_reset=on_reset_cb,
     )
-    try:
-        with urllib_request.urlopen(req, timeout=20) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-        text = ""
-        for item in raw.get("output", []):
-            for content in item.get("content", []):
-                if content.get("type") == "output_text":
-                    text += content.get("text", "")
-        clean = _sanitize_answer_text(text) or fallback_answer
-        usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else None
-        return {"answer": clean, "used": True, "model": model, "usage": usage}
-    except (urllib_error.URLError, TimeoutError, ValueError, KeyError):
-        return {"answer": fallback_answer, "used": False, "model": "xpert-core", "usage": None}
+    if used and text:
+        clean = _sanitize_answer_text(text)
+        if clean:
+            return {
+                "answer": clean,
+                "used": True,
+                "model": model_used,
+                "usage": usage,
+                "telemetry": telemetry,
+            }
+    # LLM didn't return usable text — degrade gracefully without leaking raw evidence.
+    safe_fallback = _clean_degraded_answer() if _looks_like_raw_evidence_dump(fallback_answer) else fallback_answer
+    return {
+        "answer": safe_fallback,
+        "used": False,
+        "model": "xpert-core",
+        "usage": usage,
+        "telemetry": telemetry,
+    }
 
 
 def _persist_runtime_state(state: WebApiState) -> None:
@@ -7382,6 +7570,7 @@ def create_app() -> FastAPI:
             stage="synthesizing",
             message="Synthesizing your response",
         )
+        redirect_detected = bool(refinement_meta.get("skipped_reason") == "redirect_detected")
         synthesis = _synthesize_with_openai(
             query=body.query,
             evidence_items=evidence_items,
@@ -7390,10 +7579,21 @@ def create_app() -> FastAPI:
             router_route=str(routed_query.route) if routed_query else None,
             citation_excerpt_block=citation_excerpt_block,
             refined_query=str(refinement_meta.get("refined_query", "") or ""),
+            redirect_detected=redirect_detected,
         )
         response_payload["answer"] = _replace_doc_ids_with_titles(str(synthesis["answer"]), doc_titles)
         response_payload["metadata"]["model"] = synthesis["model"]
         response_payload["metadata"]["llm_synthesis_used"] = bool(synthesis["used"])
+        # Surface synthesis robustness telemetry for observability + frontend
+        # diagnostics. Field is opt-in: callers that don't expect it just ignore it.
+        synth_telemetry = synthesis.get("telemetry") or {}
+        if isinstance(synth_telemetry, dict) and synth_telemetry:
+            response_payload["metadata"]["llm_synthesis_attempts"] = int(synth_telemetry.get("attempts", 0) or 0)
+            response_payload["metadata"]["llm_synthesis_elapsed_ms"] = int(synth_telemetry.get("elapsed_ms", 0) or 0)
+            last_err = str(synth_telemetry.get("last_error", "") or "")
+            if last_err:
+                response_payload["metadata"]["llm_synthesis_last_error"] = last_err
+        response_payload["metadata"]["refinement_redirect_detected"] = redirect_detected
         response_payload["metadata"]["llm_context_tokens_used"] = int(context_block.get("context_tokens_used", 0))
         response_payload["metadata"]["llm_context_budget_tokens"] = int(context_block.get("context_budget_tokens", 0))
         response_payload["metadata"]["llm_context_recent_turns"] = int(context_block.get("recent_turns_included", 0))
@@ -7563,16 +7763,25 @@ def create_app() -> FastAPI:
             len(str(e.get("claim") or ""))
             for e in response_payload.get("evidence_bundle", {}).get("evidence", [])
         )
+        _md = response_payload.get("metadata", {}) or {}
         logger.info(
             "core_query_observability query_id=%s query_router_route=%s memory_route=%s confidence=%.4f "
-            "evidence_count=%d evidence_char_total=%d evidence_ids=%s",
+            "evidence_count=%d evidence_char_total=%d evidence_ids=%s "
+            "llm_synthesis_used=%s synthesis_attempts=%s synthesis_elapsed_ms=%s synthesis_last_error=%s "
+            "refinement_redirect_detected=%s refinement_skipped_reason=%s",
             query_id,
-            response_payload.get("metadata", {}).get("query_router_route"),
-            response_payload.get("metadata", {}).get("memory_route"),
+            _md.get("query_router_route"),
+            _md.get("memory_route"),
             float(response_payload.get("confidence", 0.0)),
             len(_ev_ids),
             _ev_chars,
             _ev_ids[:24],
+            _md.get("llm_synthesis_used"),
+            _md.get("llm_synthesis_attempts"),
+            _md.get("llm_synthesis_elapsed_ms"),
+            _md.get("llm_synthesis_last_error", ""),
+            _md.get("refinement_redirect_detected"),
+            (_md.get("query_refinement") or {}).get("skipped_reason"),
         )
         return response_payload
 
@@ -7608,14 +7817,30 @@ def create_app() -> FastAPI:
             def emit_progress(ev: Dict[str, Any]) -> None:
                 q.put(("progress", ev))
 
+            def emit_delta(text: str) -> None:
+                # Empty deltas are silently dropped so the wire stays tidy even
+                # if upstream produces zero-length frames.
+                if not text:
+                    return
+                q.put(("delta", text))
+
+            def emit_delta_reset() -> None:
+                # Tells the client to discard whatever it accumulated for the
+                # current draft before the synthesizer's retry begins.
+                q.put(("delta_reset", None))
+
             def worker() -> None:
-                token = _QUERY_ASK_PROGRESS_EMIT.set(emit_progress)
+                progress_token = _QUERY_ASK_PROGRESS_EMIT.set(emit_progress)
+                delta_token = _QUERY_ASK_DELTA_EMIT.set(emit_delta)
+                reset_token = _QUERY_ASK_DELTA_RESET.set(emit_delta_reset)
                 try:
                     result_holder["payload"] = _run_query_ask_pipeline(runtime, body, principal)
                 except BaseException as exc:
                     exc_holder.append(exc)
                 finally:
-                    _QUERY_ASK_PROGRESS_EMIT.reset(token)
+                    _QUERY_ASK_DELTA_RESET.reset(reset_token)
+                    _QUERY_ASK_DELTA_EMIT.reset(delta_token)
+                    _QUERY_ASK_PROGRESS_EMIT.reset(progress_token)
                     q.put(("done", None))
 
             threading.Thread(target=worker, daemon=True).start()
@@ -7623,6 +7848,12 @@ def create_app() -> FastAPI:
                 kind, payload = q.get()
                 if kind == "progress":
                     yield sse_bytes(payload)
+                elif kind == "delta":
+                    # ``payload`` is the raw delta text; wrap into a tiny JSON frame
+                    # the frontend appends to its draft buffer in order.
+                    yield sse_bytes({"type": "delta", "text": str(payload)})
+                elif kind == "delta_reset":
+                    yield sse_bytes({"type": "delta_reset"})
                 elif kind == "done":
                     break
             if exc_holder:
